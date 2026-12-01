@@ -28,8 +28,10 @@ export function bindRange(name, onSaved, onError) {
   };
   input.oninput = () => { showValue(name); editing.add(name); clearTimeout(timer); timer = setTimeout(save, 120); };
   input.onchange = () => { clearTimeout(timer); void save(); };
-  if (down) down.onclick = () => { input.stepDown(); input.oninput(); };
-  if (up) up.onclick = () => { input.stepUp(); input.oninput(); };
+  // A click is one finished step: saved at once. Only dragging waits for the slider to rest.
+  const step = move => { move(); showValue(name); editing.add(name); clearTimeout(timer); void save(); };
+  if (down) down.onclick = () => step(() => input.stepDown());
+  if (up) up.onclick = () => step(() => input.stepUp());
 }
 // The value beside the slider; a button at the end of the range is disabled.
 function showValue(name) {
