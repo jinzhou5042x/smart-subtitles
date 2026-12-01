@@ -56,12 +56,21 @@ async function profile(provider) {
 // One request to the translator in use: ChatGPT through its worker, every other one by its API.
 const translateWith = (s, p, request, signal) => s.provider === 'chatgpt' ? chatgpt('translate', { request, target: s.target }, signal) : translateRemote(s, p, request, signal);
 function cancelAll() { for (const controller of active.values()) controller.abort(); active.clear(); }
-async function broadcast(resetTranslations = false) {
+// Pages hear of changes one after another, each time with the settings as they are then: two
+// quick changes (0.75× then 0.70×) could otherwise arrive in the wrong order and leave the first.
+let broadcasts = Promise.resolve();
+function broadcast(resetTranslations = false) {
   if (resetTranslations) cancelAll();
-  const next = await settings();
-  const tabs = await chrome.tabs.query({ url: globalThis.SubtitleSites.matches });
-  await Promise.allSettled(tabs.map(tab => chrome.tabs.sendMessage(tab.id, { type: 'settingsChanged', settings: next, resetTranslations })));
-  return next;
+  const sent = broadcasts.then(async () => {
+    const next = await settings();
+    const tabs = await chrome.tabs.query({ url: globalThis.SubtitleSites.matches });
+    // A page that never answers does not hold up later changes.
+    const told = tab => Promise.race([chrome.tabs.sendMessage(tab.id, { type: 'settingsChanged', settings: next, resetTranslations }), new Promise(r => setTimeout(r, 3000))]);
+    await Promise.allSettled(tabs.map(told));
+    return next;
+  });
+  broadcasts = sent.catch(() => {});
+  return sent;
 }
 // Uses `provider` from now on; every page starts its translation again with it.
 async function switchTo(provider) {
