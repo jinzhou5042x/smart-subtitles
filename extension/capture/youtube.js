@@ -95,9 +95,26 @@
   if (typeof location === 'undefined' || !scope.SubtitleSites || scope.SubtitleSites.identify(location.href) !== 'youtube') return;
   let current = { page: '' }, api;
   const blocked = new Set();
+  // The player only gets the token that makes YouTube return captions (pot) a few seconds after
+  // the page loads; a load started earlier comes back empty. Try again, a bounded number of times.
+  const NATIVE_RETRY_MS = [3000, 6000, 12000], NATIVE_ATTEMPTS = NATIVE_RETRY_MS.length + 1;
+  // As a page loads, the CC button can read on for a moment before the viewer's preference applies.
+  // Read it only once it has held still, so restoring it afterwards puts back what the viewer chose.
+  const CC_SETTLED_MS = 1500;
+  // Choosing a track makes YouTube remember captions as on (and their language) for later videos;
+  // unloading them does not undo that. Put the viewer's saved choice back exactly as it was.
+  const PREFERENCE_KEYS = ['yt-player-caption-persistence', 'yt-player-caption-sticky-language'];
+  function savePreferences() {
+    try { const storage = scope.localStorage; return storage ? PREFERENCE_KEYS.map(key => [key, storage.getItem(key)]) : []; } catch { return []; }
+  }
+  function restorePreferences(saved) {
+    for (const [key, value] of saved) {
+      try { if (value === null) scope.localStorage.removeItem(key); else scope.localStorage.setItem(key, value); } catch { /* storage may be unavailable */ }
+    }
+  }
   function state() {
     const page = api.here();
-    if (current.page !== page) { current.bootstrap?.finish(); current = { page, received: false, duration: 0, metadata: '', observed: new Set(), reason: '', bytes: 0 }; blocked.clear(); }
+    if (current.page !== page) { current.bootstrap?.finish(); current = { page, received: false, duration: 0, metadata: '', observed: new Set(), reason: '', bytes: 0, nativeAttempts: 0, nativeAfter: 0, nativeStopped: false }; blocked.clear(); }
     return current;
   }
   function captionURL(value, page = api.here()) {
@@ -113,9 +130,13 @@
     const s = state(); s.status = value; s.detail = detail;
     emitStatus(s);
   }
+  // Whether the player can still be asked to load English captions for this video.
+  const nativePending = s => !s.received && !s.live && !!s.english && !s.nativeStopped && s.nativeCC !== null && s.nativeApi === true &&
+    (!!s.bootstrap || s.nativeAttempts < NATIVE_ATTEMPTS);
   function emitStatus(s) {
     if (s.status) api.status(s.status, { ...s.detail, nativeCC: s.nativeCC ?? null, selectedLanguage: s.language || '',
-      nativeLoad: { attempted: s.bootstrapped === true, originalCC: s.bootstrapCC ?? null, active: !!s.bootstrap } });
+      nativeLoad: { attempted: s.nativeAttempts > 0, attempts: s.nativeAttempts, originalCC: s.bootstrapCC ?? null, active: !!s.bootstrap,
+        pending: s.status === 'unavailable' && nativePending(s) } });
   }
   function metadata(data, page, context) {
     api = context;
@@ -142,31 +163,44 @@
     return true;
   }
   function loadNative(player, s) {
-    if (!api.active?.() || s.bootstrap || s.bootstrapped || s.received || s.live || !s.english || !s.reason ||
+    if (!api.active?.() || s.bootstrap || s.nativeStopped || s.nativeAttempts >= NATIVE_ATTEMPTS || Date.now() < s.nativeAfter ||
+      Date.now() - s.ccSince < CC_SETTLED_MS ||
+      s.received || s.live || !s.english || !s.reason ||
       typeof player?.setOption !== 'function' || typeof player?.getOption !== 'function' ||
       typeof player?.unloadModule !== 'function' || s.nativeCC === null ||
       player.classList?.contains('ad-showing') || player.classList?.contains('ad-interrupting')) return;
     const wasOn = s.nativeCC, page = s.page;
-    s.bootstrapped = true; s.bootstrapCC = wasOn;
+    if (!s.nativeAttempts) s.bootstrapCC = wasOn;
+    // Whatever happens, the next attempt waits; the last one leaves the video alone.
+    s.nativeAfter = Date.now() + (NATIVE_RETRY_MS[s.nativeAttempts++] ?? Infinity);
     let original, list;
     const undoRead = () => { if (!wasOn) { try { player.unloadModule('captions'); } catch {} } };
-    try { original = player.getOption('captions', 'track'); list = player.getOption('captions', 'tracklist'); }
+    // Without includeAsr the list leaves out automatic captions, the only English on most videos.
+    try { original = player.getOption('captions', 'track'); list = player.getOption('captions', 'tracklist', { includeAsr: true }); }
     catch { undoRead(); return; }
     const english = Array.isArray(list) ? list.find(t => t.languageCode === s.english.languageCode && (t.kind === 'asr') === (s.english.kind === 'asr'))
       || list.find(t => /^en(?:[-_]|$)/i.test(t.languageCode || '')) : null;
     if (!english || (wasOn && !original?.languageCode)) { undoRead(); return; }
     const sameTrack = original?.languageCode === english.languageCode && original?.kind === english.kind;
     let done = false, timer, settleTimer, style;
+    const preferences = savePreferences();
     const finish = (restore = true) => {
       if (done) return; done = true; clearTimeout(timer); clearTimeout(settleTimer);
       player.removeEventListener?.('click', intent, true); scope.removeEventListener?.('keydown', intent, true);
       style?.remove(); player.removeAttribute?.('data-smart-subtitles-caption-loading');
       s.bootstrap = null;
-      if (!restore || api.here() !== page) return;
+      // The viewer chose captions themselves: never toggle them again for this video.
+      if (!restore) s.nativeStopped = true;
+      // Wait from the end of this attempt, not its start.
+      if (s.nativeAttempts < NATIVE_ATTEMPTS) s.nativeAfter = Date.now() + NATIVE_RETRY_MS[s.nativeAttempts - 1];
+      // Even after navigating away, later videos follow the viewer's own caption choice.
+      if (restore) restorePreferences(preferences);
+      if (!restore || api.here() !== page) { emitStatus(s); return; }
       try {
         if (wasOn && !sameTrack) player.setOption('captions', 'track', original);
         else if (!wasOn) player.unloadModule('captions');
       } catch { /* A replaced player must not interrupt navigation. */ }
+      restorePreferences(preferences); // Putting back the original track saves it again.
       const cc = player.querySelector?.('.ytp-subtitles-button')?.getAttribute('aria-pressed');
       s.nativeCC = cc === 'true' ? true : cc === 'false' ? false : null;
       emitStatus(s);
@@ -200,7 +234,10 @@
     try {
       const player = document.querySelector('ytd-reel-video-renderer[is-active] .html5-video-player') || document.querySelector('#movie_player, .html5-video-player');
       const before = state(), cc = player?.querySelector?.('.ytp-subtitles-button')?.getAttribute('aria-pressed');
-      before.nativeCC = cc === 'true' ? true : cc === 'false' ? false : null;
+      const nativeCC = cc === 'true' ? true : cc === 'false' ? false : null;
+      if (before.ccSince === undefined || nativeCC !== before.nativeCC) before.ccSince = Date.now();
+      before.nativeCC = nativeCC;
+      before.nativeApi = ['setOption', 'getOption', 'unloadModule'].every(name => typeof player?.[name] === 'function');
       try {
         // Keep dormant caption-module access in the controlled bootstrap so passive
         // scans cannot accidentally load it while CC is off.
@@ -233,7 +270,10 @@
     metadata, scan,
     allowFetch: value => !!captionURL(value) && !blocked.has(value),
     stop() { current.bootstrap?.finish(); },
-    retry() { current.bootstrap?.finish(); blocked.clear(); current.metadata = ''; current.observed?.clear(); current.bootstrapped = false; },
+    retry() {
+      current.bootstrap?.finish(); blocked.clear(); current.metadata = ''; current.observed?.clear();
+      Object.assign(current, { nativeAttempts: 0, nativeAfter: 0, nativeStopped: false });
+    },
     normalize(url, text, page) {
       const parsed = captionURL(url, page); if (!parsed || page !== api.here()) return null;
       const s = state(); if (s.live) return null;

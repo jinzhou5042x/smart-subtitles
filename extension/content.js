@@ -41,6 +41,8 @@
     // Pre-roll ads: the title's subtitles are only requested once it starts.
     if (site.adBreak()) return { status: 'Waiting for the ads to finish', detail: 'Subtitles start with the episode.' };
     if (capture.state === 'noEnglish') return { status: 'No English captions available', detail: 'Choose a video with English captions or English automatic captions.' };
+    // The player is still being asked for its captions; it may not have YouTube's token yet.
+    if (capture.state === 'unavailable' && capture.nativeLoad?.pending) return { status: 'Loading YouTube captions…', detail: 'Captions are read from the player; this can take a few seconds.' };
     if (capture.state === 'unavailable') return { status: 'Could not read YouTube captions', detail: capture.captionResponse?.reason === 'empty_response' ? 'YouTube returned an empty subtitle file. Retry to check the player’s loaded captions.' : 'The subtitle response could not be parsed. Retry or copy diagnostics.', action: 'retry' };
     if (!contentStarted && !tracks.length && !capture.pending) return { status: 'Waiting for the episode to start', detail: '' };
     if (tracks.length) {
@@ -357,7 +359,8 @@
       capture.nativeCC = typeof data.detail?.nativeCC === 'boolean' ? data.detail.nativeCC : null;
       capture.nativeLoad = { attempted: data.detail?.nativeLoad?.attempted === true,
         originalCC: typeof data.detail?.nativeLoad?.originalCC === 'boolean' ? data.detail.nativeLoad.originalCC : null,
-        active: data.detail?.nativeLoad?.active === true };
+        active: data.detail?.nativeLoad?.active === true, pending: data.detail?.nativeLoad?.pending === true,
+        attempts: Math.max(0, Math.min(9, Number(data.detail?.nativeLoad?.attempts) || 0)) };
       capture.selectedLanguage = typeof data.detail?.selectedLanguage === 'string' && /^[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*$/i.test(data.detail.selectedLanguage) ? data.detail.selectedLanguage.slice(0, 32) : '';
     } else if (data.type === 'smart-subtitles-progress') {
       samePage();

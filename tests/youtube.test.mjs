@@ -58,14 +58,20 @@ test('complete declared caption tracks may end before a long silent outro; Engli
 });
 
 const sources = await Promise.all(['capture/youtube.js', 'capture.js'].map(file => readFile(new URL('../extension/' + file, import.meta.url), 'utf8')));
-async function captureFixture({ entries = [], native = false, nativeReply = captions, nativeTrack = null, enabled = true } = {}) {
+async function captureFixture({ entries = [], native = false, nativeReply = captions, nativeTrack = null, enabled = true, asrOnly = false, preferences = {} } = {}) {
+  // YouTube's saved caption choice: choosing a track remembers captions as on, unloading does not undo it.
+  const stored = new Map(Object.entries(preferences));
+  const localStorage = { getItem: key => stored.has(key) ? stored.get(key) : null, setItem: (key, value) => stored.set(key, String(value)), removeItem: key => stored.delete(key) };
   const origin = 'https://www.youtube.com', location = new URL(`${origin}/watch?v=${videoId}`);
   const listeners = new Map(), messages = [], requests = [], intervals = [];
   const response = id => ({ videoDetails: { videoId: id, lengthSeconds: '60' }, captions: { playerCaptionsTracklistRenderer: { captionTracks: [
     { baseUrl: `${origin}/api/timedtext?v=${id}&lang=es`, languageCode: 'es' },
     { baseUrl: `${origin}/api/timedtext?v=${id}&lang=en&kind=asr`, languageCode: 'en', kind: 'asr' },
-    { baseUrl: `${origin}/api/timedtext?v=${id}&lang=en-US`, languageCode: 'en-US' },
+    ...asrOnly ? [] : [{ baseUrl: `${origin}/api/timedtext?v=${id}&lang=en-US`, languageCode: 'en-US' }],
   ] } } });
+  // A clock the test moves forward, for the waits between native caption loads.
+  let now = Date.now();
+  const FakeDate = class extends Date { static now() { return now; } };
   const player = { getPlayerResponse: () => response(location.searchParams.get('v')) };
   let cc = !!nativeTrack, chosen = nativeTrack || {};
   const nativeCalls = [];
@@ -74,12 +80,14 @@ async function captureFixture({ entries = [], native = false, nativeReply = capt
     addEventListener: (name, callback) => playerListeners.set(name, callback),
     removeEventListener: name => playerListeners.delete(name),
     querySelector: () => ({ getAttribute: () => String(cc) }),
-    getOption: (module, option) => option === 'track' ? chosen : response(location.searchParams.get('v')).captions.playerCaptionsTracklistRenderer.captionTracks,
+    // Like the real player, the list leaves out automatic captions unless asked for them.
+    getOption: (module, option, settings) => option === 'track' ? chosen : response(location.searchParams.get('v')).captions.playerCaptionsTracklistRenderer.captionTracks
+      .filter(track => settings?.includeAsr === true || track.kind !== 'asr'),
     setOption(module, option, value) {
       nativeCalls.push(option);
-      if (option === 'track') chosen = value;
+      if (option === 'track') { chosen = value; stored.set('yt-player-caption-persistence', '{"data":"true"}'); stored.set('yt-player-caption-sticky-language', `{"data":"${value.languageCode}"}`); }
       cc = true;
-      void window.fetch(`https://www.youtube.com/api/timedtext?v=${location.searchParams.get('v')}&lang=${chosen.languageCode}&pot=issued-by-player`);
+      void window.fetch(`https://www.youtube.com/api/timedtext?v=${location.searchParams.get('v')}&lang=${chosen.languageCode}${chosen.kind === 'asr' ? '&kind=asr' : ''}&pot=issued-by-player`);
     },
     unloadModule() { nativeCalls.push('unload'); cc = false; chosen = {}; },
   });
@@ -94,18 +102,21 @@ async function captureFixture({ entries = [], native = false, nativeReply = capt
     postMessage(data) { messages.push(data); },
     async fetch(value) {
       const url = String(value); requests.push(url);
-      const result = new Response(url.includes('pot=issued-by-player') ? nativeReply : '', { headers: { 'content-type': 'application/json' } });
+      const result = new Response(url.includes('pot=issued-by-player') ? (typeof nativeReply === 'function' ? nativeReply() : nativeReply) : '', { headers: { 'content-type': 'application/json' } });
       Object.defineProperty(result, 'url', { value: url }); return result;
     },
   };
-  const context = vm.createContext({ window, location, SubtitleSites: S, XMLHttpRequest: XHR, URL, Response, Intl, TextDecoder, AbortController, crypto: globalThis.crypto,
+  const context = vm.createContext({ Date: FakeDate, localStorage, window, location, SubtitleSites: S, XMLHttpRequest: XHR, URL, Response, Intl, TextDecoder, AbortController, crypto: globalThis.crypto,
     performance: { getEntriesByType: () => entries },
     setTimeout, clearTimeout, setInterval(fn) { intervals.push(fn); }, document: { querySelector: () => player, querySelectorAll: () => [] } });
   for (const code of sources) vm.runInContext(code, context);
   for (const listener of listeners.get('message') || []) listener({ source: window, origin, data: { type: 'smart-subtitles-active', enabled } });
   const settle = async () => { for (let i = 0; i < 15; i++) await new Promise(resolve => setTimeout(resolve, 2)); };
   await settle();
+  now += 2000; // The CC button has held still since the page loaded.
   return { context, window, location, messages, requests, intervals, settle, response, XHR, nativeCalls, nativeCC: () => cc, nativeLanguage: () => chosen.languageCode,
+    advance(ms) { now += ms; }, stored,
+    lastState: () => messages.filter(m => m.type === 'smart-subtitles-track-state').at(-1),
     turnCaptionsOff() { playerListeners.get('click')?.({ type: 'click', isTrusted: true, target: { closest: () => ({}) } }); cc = false; } };
 }
 
@@ -155,15 +166,52 @@ test('native XHR blob captions are captured, while malformed payloads get an acc
   assert.equal(f.messages.filter(m => m.type === 'smart-subtitles-track-state').at(-1).state, 'ready');
 });
 
-for (const nativeReply of [captions, '']) test(`native bootstrap restores CC off after ${nativeReply ? 'success' : 'empty response'} without a click`, async () => {
-  const f = await captureFixture({ native: true, nativeReply });
+test('native bootstrap restores CC off after success without a click, and loads only once', async () => {
+  const f = await captureFixture({ native: true });
   f.intervals.forEach(fn => fn()); await f.settle();
   await new Promise(resolve => setTimeout(resolve, 1700));
   assert.equal(f.nativeCC(), false);
   assert.deepEqual(f.nativeCalls, ['track', 'unload']);
-  assert.equal(f.messages.some(m => m.type === 'smart-subtitles-captured'), !!nativeReply);
+  assert.ok(f.messages.some(m => m.type === 'smart-subtitles-captured'));
+  f.advance(60000); f.intervals.forEach(fn => fn()); await f.settle();
+  assert.deepEqual(f.nativeCalls, ['track', 'unload'], 'captured captions are not loaded again');
+});
+
+// Measured 2026-12-01: right after page load the player asks without its token (pot) and gets an
+// empty file; a few seconds later the same request carries it and returns the captions.
+test('an empty native response is retried a bounded number of times, restoring CC off each time', async () => {
+  const f = await captureFixture({ native: true, nativeReply: '' });
+  const attempt = async () => { f.intervals.forEach(fn => fn()); await f.settle(); await new Promise(resolve => setTimeout(resolve, 1600)); await f.settle(); };
+  await attempt();
+  assert.deepEqual(f.nativeCalls, ['track', 'unload']); assert.equal(f.nativeCC(), false);
+  assert.equal(f.lastState().state, 'unavailable');
+  assert.equal(f.lastState().detail.nativeLoad.pending, true, 'the popup says captions are loading, not failed');
+  await attempt();
+  assert.deepEqual(f.nativeCalls, ['track', 'unload'], 'the next attempt waits');
+  for (const wait of [3000, 6000, 12000]) { f.advance(wait); await attempt(); }
+  assert.deepEqual(f.nativeCalls, Array(4).fill(['track', 'unload']).flat()); assert.equal(f.nativeCC(), false);
+  assert.equal(f.lastState().detail.nativeLoad.pending, false, 'after the last attempt the error is shown');
+  f.advance(60000); await attempt();
+  assert.equal(f.nativeCalls.length, 8, 'attempts are bounded per video');
+});
+
+test('a later native attempt captures captions once the player has its token', async () => {
+  let ready = false;
+  const f = await captureFixture({ native: true, nativeReply: () => ready ? captions : '' });
+  f.intervals.forEach(fn => fn()); await f.settle(); await new Promise(resolve => setTimeout(resolve, 1600));
+  assert.equal(f.messages.some(m => m.type === 'smart-subtitles-captured'), false);
+  ready = true; f.advance(3000); f.intervals.forEach(fn => fn()); await f.settle(); await new Promise(resolve => setTimeout(resolve, 1600)); await f.settle();
+  assert.ok(f.messages.some(m => m.type === 'smart-subtitles-captured'));
+  assert.equal(f.lastState().state, 'ready'); assert.equal(f.nativeCC(), false);
+});
+
+test('native bootstrap finds automatic-only English captions', async () => {
+  const f = await captureFixture({ native: true, asrOnly: true });
   f.intervals.forEach(fn => fn()); await f.settle();
-  assert.deepEqual(f.nativeCalls, ['track', 'unload'], 'bootstrap is bounded to one attempt per video');
+  await new Promise(resolve => setTimeout(resolve, 1700)); await f.settle();
+  assert.equal(f.nativeCalls[0], 'track');
+  const captured = f.messages.find(m => m.type === 'smart-subtitles-captured');
+  assert.ok(captured); assert.equal(captured.automatic, true);
 });
 
 test('native bootstrap preserves an enabled non-English track after capturing English', async () => {
@@ -186,6 +234,8 @@ test('a viewer caption click during loading overrides automatic restoration', as
   f.intervals.forEach(fn => fn()); f.turnCaptionsOff(); await f.settle();
   await new Promise(resolve => setTimeout(resolve, 1700));
   assert.deepEqual(f.nativeCalls, ['track']); assert.equal(f.nativeCC(), false);
+  f.advance(60000); f.intervals.forEach(fn => fn()); await f.settle();
+  assert.deepEqual(f.nativeCalls, ['track'], 'after the viewer chooses, captions are not toggled again');
 });
 
 test('capture rejects another video, machine-translated tracks and non-English native captions during SPA navigation', async () => {
@@ -253,4 +303,28 @@ test('a long silence, a new speaker or a run-on line also ends a sentence, and a
   assert.equal(cues[1].text, 'growing'); assert.equal(cues[2].text.split(' ')[0], '>>');
   assert.ok(cues.slice(2).every(c => c.text.split(' ').length <= 32));
   assert.ok(cues[2].text.endsWith('word,'), 'a run-on line is cut after its comma');
+});
+
+test('native loading waits until the CC button stops changing as the page loads', async () => {
+  const f = await captureFixture({ native: true, nativeTrack: { languageCode: 'en-US' } });
+  f.turnCaptionsOff(); // The viewer's preference applies a moment after load.
+  f.intervals.forEach(fn => fn()); await f.settle();
+  assert.deepEqual(f.nativeCalls, [], 'a CC state that just changed is not taken as the viewer\'s');
+  f.advance(1600); f.intervals.forEach(fn => fn()); await f.settle();
+  await new Promise(resolve => setTimeout(resolve, 1700)); await f.settle();
+  assert.deepEqual(f.nativeCalls, ['track', 'unload']); assert.equal(f.nativeCC(), false, 'restored to the settled preference');
+});
+
+test('native loading leaves YouTube\'s saved caption choice as the viewer set it', async () => {
+  const off = '{"data":"false"}';
+  const f = await captureFixture({ native: true, preferences: { 'yt-player-caption-persistence': off } });
+  f.intervals.forEach(fn => fn()); await f.settle();
+  await new Promise(resolve => setTimeout(resolve, 1700)); await f.settle();
+  assert.ok(f.messages.some(m => m.type === 'smart-subtitles-captured'));
+  assert.equal(f.stored.get('yt-player-caption-persistence'), off, 'later videos do not start with captions on');
+  assert.equal(f.stored.has('yt-player-caption-sticky-language'), false, 'a language that was never saved is not left behind');
+  const kept = await captureFixture({ native: true, preferences: { 'yt-player-caption-persistence': off } });
+  kept.intervals.forEach(fn => fn()); kept.turnCaptionsOff(); await kept.settle();
+  await new Promise(resolve => setTimeout(resolve, 1700));
+  assert.equal(kept.stored.get('yt-player-caption-persistence'), '{"data":"true"}', 'after the viewer\'s own click, the extension does not overwrite their choice');
 });
