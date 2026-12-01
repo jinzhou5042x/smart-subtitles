@@ -13,11 +13,20 @@ export const FORMATS = { fontSize: String, playbackRate: value => `${Number(valu
 // The slider for the setting `name` (#name, with its value in #nameValue), and its − and + buttons
 // (#nameDown, #nameUp) when it has them, one step each. It saves while it moves, so the video
 // shows the change at once.
+// Sliders with a change not yet saved: a reply to an earlier save must not move them back
+// (two quick clicks on − would otherwise count once on a slow computer).
+const editing = new Set();
 export function bindRange(name, onSaved, onError) {
   const input = $(name), down = $(name + 'Down'), up = $(name + 'Up');
-  let timer;
-  const save = () => call({ type: 'saveSettings', settings: { [name]: Number(input.value) } }).then(onSaved, onError);
-  input.oninput = () => { showValue(name); clearTimeout(timer); timer = setTimeout(save, 120); };
+  let timer = null;
+  const save = () => {
+    timer = null; const sent = Number(input.value);
+    return call({ type: 'saveSettings', settings: { [name]: sent } }).then(value => {
+      if (!timer && Number(input.value) === sent) editing.delete(name);
+      onSaved(value);
+    }, e => { editing.delete(name); onError(e); });
+  };
+  input.oninput = () => { showValue(name); editing.add(name); clearTimeout(timer); timer = setTimeout(save, 120); };
   input.onchange = () => { clearTimeout(timer); void save(); };
   if (down) down.onclick = () => { input.stepDown(); input.oninput(); };
   if (up) up.onclick = () => { input.stepUp(); input.oninput(); };
@@ -31,5 +40,5 @@ function showValue(name) {
 }
 // The saved value, unless the viewer is moving the slider.
 export function showRange(name, value) {
-  if (document.activeElement !== $(name)) { $(name).value = value; showValue(name); }
+  if (document.activeElement !== $(name) && !editing.has(name)) { $(name).value = value; showValue(name); }
 }
