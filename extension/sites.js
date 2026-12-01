@@ -29,6 +29,11 @@
       watch: url => /^\/(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?(?:play|video)\/[^/]+\/?$/i.test(url.pathname),
       // Only public subtitle/manifest CDN hosts; never an account, license or media endpoint.
       resourceHosts: ['dssott.com', 'dssedge.com'] },
+    { id: 'youtube', name: 'YouTube', hosts: ['youtube.com', 'youtube-nocookie.com'], sample: 'https://www.youtube.com/watch?v=abcdefghijk',
+      watch: url => (url.pathname === '/watch' && /^[\w-]{11}$/.test(url.searchParams.get('v') || '')) || /^\/(?:shorts|embed|live)\/[\w-]{11}\/?$/.test(url.pathname),
+      key: url => url.pathname === '/watch' ? url.searchParams.get('v') || '' : /^\/(?:shorts|embed|live)\/([\w-]{11})/.exec(url.pathname)?.[1] || '',
+      captureAdapter: 'capture/youtube.js',
+      capture: { subtitle: /\/api\/timedtext(?:[?#]|$)/i, metadata: /\/youtubei\/v1\/(?:player|next|reel\/reel_item_watch|reel\/reel_watch_sequence)(?:[?#]|$)/i } },
     // The local test clip, played by the plain html5 behaviour in site.js (no adapter file).
     { id: 'demo', name: 'Video', development: true, adapter: false, sample: 'http://127.0.0.1:43127/demo',
       patterns: ['http://127.0.0.1/*'], owns: url => url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.pathname === '/demo' },
@@ -47,8 +52,8 @@
     matches: services.flatMap(service => service.patterns),
     resourcePatterns: services.flatMap(service => (service.resourceHosts || []).map(host => `https://*.${host}/*`)),
     // The scripts of each world, in loading order; the manifest and the popup's re-injection use these.
-    captureScripts: ['sites.js', 'capture.js'],
-    pageScripts: ['sites.js', 'core.js', 'ttml.js', 'site.js', ...adapters, 'tracks.js', 'builtin.js', 'session.js', 'overlay.js', 'probe.js', 'content.js'],
+    captureScripts: ['sites.js', ...services.flatMap(service => service.captureAdapter ? [service.captureAdapter] : []), 'capture.js'],
+    pageScripts: ['sites.js', 'core.js', 'ttml.js', 'site.js', ...adapters, 'tracks.js', 'builtin.js', 'units.js', 'session.js', 'overlay.js', 'probe.js', 'content.js'],
     service,
     identify: value => service(value)?.id || null,
     watching(value) { const url = parse(value), found = service(value); return !!found && (!found.watch || found.watch(url)); },

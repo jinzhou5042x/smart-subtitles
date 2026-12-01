@@ -13,7 +13,7 @@ export class ProfileStore {
     const metadata = {}, keys = { ...apiKeys };
     for (const [provider, entry] of Object.entries(sessionKeys)) if (!keys[provider] && entry?.key) keys[provider] = entry;
     for (const [provider, profile] of Object.entries(profiles)) {
-      metadata[provider] = { baseUrl: profile.baseUrl || '', model: profile.model || '' };
+      metadata[provider] = { baseUrl: profile.baseUrl || '', model: profile.model || '', ...(profile.effort ? { effort: profile.effort } : {}) };
       if (Object.hasOwn(profile, 'key')) {
         migrated = true;
         if (profile.key && !keys[provider]) keys[provider] = { baseUrl: profile.baseUrl, key: profile.key };
@@ -30,7 +30,7 @@ export class ProfileStore {
     const { profiles = {}, apiKeys = {} } = await this.#storage.local.get(['profiles', 'apiKeys']);
     const entries = await Promise.all(Object.entries(profiles).map(async ([provider, p]) => {
       const saved = apiKeys[provider];
-      return [provider, { baseUrl: p.baseUrl, model: p.model, key: saved?.baseUrl === p.baseUrl && saved.sealed ? await this.#vault.open(saved.sealed) : '' }];
+      return [provider, { baseUrl: p.baseUrl, model: p.model, effort: p.effort || '', key: saved?.baseUrl === p.baseUrl && saved.sealed ? await this.#vault.open(saved.sealed) : '' }];
     }));
     return Object.fromEntries(entries);
   }
@@ -40,7 +40,7 @@ export class ProfileStore {
       const sealed = profile?.key ? await this.#vault.seal(profile.key) : null;
       const { profiles = {}, apiKeys = {} } = await this.#storage.local.get(['profiles', 'apiKeys']);
       if (profile) {
-        profiles[provider] = { baseUrl: profile.baseUrl, model: profile.model };
+        profiles[provider] = { baseUrl: profile.baseUrl, model: profile.model, effort: profile.effort || '' };
         if (sealed) apiKeys[provider] = { baseUrl: profile.baseUrl, sealed };
         else delete apiKeys[provider];
       } else { delete profiles[provider]; delete apiKeys[provider]; }

@@ -1,14 +1,15 @@
 // Official Sign in with ChatGPT / Responses flow. Credentials live only in this worker's memory.
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import { subtitleInstructions, subtitlePrompt, parseModelSegments } from './translation.js';
+import { PROVIDERS } from './translators.js';
 import { PRIVATE_REQUEST, readJSON } from './network.js';
 
 export const AUTH_ORIGIN = 'https://auth.openai.com';
 export const API_ORIGIN = 'https://api.openai.com';
 export const CALLBACK = 'http://127.0.0.1:1455/auth/callback';
-export const DEFAULT_MODEL = 'gpt-6-luna';
+export const DEFAULT_MODEL = PROVIDERS.chatgpt.model;
 export const PLAN_SCOPE = 'chatgpt.tokens.use.direct';
-const RESOURCE = `${API_ORIGIN}/v1`;
+const RESOURCE = `${API_ORIGIN}/v1`, TOKEN_URL = `${AUTH_ORIGIN}/api/accounts/oauth/token`;
 const SCOPES = `openid profile email offline_access resource.invoke ${PLAN_SCOPE}`;
 const TERMINAL_REFRESH = new Set(['invalid_grant', 'invalid_refresh_token', 'token_expired', 'refresh_token_expired', 'refresh_token_invalidated', 'refresh_token_reused']);
 const encode = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -19,6 +20,9 @@ const transient = (message, code = '', status = 0) => Object.assign(new Error(me
 const safeCode = value => typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,100}$/.test(value) ? value : '';
 const safeText = value => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
 const planState = value => ['granted', 'denied'].includes(value) ? value : '';
+// Did the sign-in grant translation with the ChatGPT plan.
+const hasPlan = token => !!token?.scopes.includes(PLAN_SCOPE);
+const FORM = { 'Content-Type': 'application/x-www-form-urlencoded' };
 // Reasoning effort: what a model lists (supported_reasoning_levels), or for a GPT-6 model that lists
 // nothing, the levels every GPT-6 model accepts. Subtitles default to the fastest, low.
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -59,7 +63,7 @@ export class ChatGPTClient {
   status() {
     return { active: this.active, pending: !!this.#pending, login: this.#pending ? { phase: this.#pending.exchanging ? 'verifying' : 'waiting', tabId: this.#pending.tabId } : null, accounts: [...this.accounts.values()].map(a => {
       const token = this.#tokens.get(a.id), models = token?.models || [];
-      const connected = !!token, sharing = !!token?.scopes.includes(PLAN_SCOPE);
+      const connected = !!token, sharing = hasPlan(token);
       return { ...a, connected, sharing, models, ready: sharing && models.some(m => m.slug === a.model) };
     }) };
   }
@@ -77,6 +81,7 @@ export class ChatGPTClient {
     if (!response.ok) throw apiError(response.status, data, 'OpenAI request failed');
     return data;
   }
+  postForm(url, params, signal) { return this.json(url, { method: 'POST', headers: FORM, body: new URLSearchParams(params), signal }); }
   async checkConnection() {
     this.#keys = createLocalJWKSet(await this.json(`${AUTH_ORIGIN}/.well-known/jwks.json`, { signal: AbortSignal.timeout(10000) }));
     return { reachable: true };
@@ -133,14 +138,14 @@ export class ChatGPTClient {
     const previous = this.accounts.get(id);
     if (!previous) this.accounts.set(id, { id, subject: '', email: '', model: DEFAULT_MODEL, effort: DEFAULT_EFFORT, welcomed: false });
     try {
-      const data = await this.json(`${AUTH_ORIGIN}/api/accounts/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', client_id: id, code, code_verifier: attempt.verifier, redirect_uri: CALLBACK, resource: RESOURCE }), signal: AbortSignal.any([attempt.controller.signal, AbortSignal.timeout(20000)]) });
+      const data = await this.postForm(TOKEN_URL, { grant_type: 'authorization_code', client_id: id, code, code_verifier: attempt.verifier, redirect_uri: CALLBACK, resource: RESOURCE }, AbortSignal.any([attempt.controller.signal, AbortSignal.timeout(20000)]));
       const identity = await this.verify(data.id_token, id, attempt.nonce);
       if (previous?.subject && previous.subject !== identity.subject) throw fail('Sign-in returned a different ChatGPT account. Add it as a new account instead.');
       attempt.controller.signal.throwIfAborted();
       const token = this.tokenSet(data);
-      this.accounts.set(id, { ...this.accounts.get(id), ...identity, plan: token.scopes.includes(PLAN_SCOPE) ? 'granted' : 'denied' });
+      this.accounts.set(id, { ...this.accounts.get(id), ...identity, plan: hasPlan(token) ? 'granted' : 'denied' });
       this.#tokens.set(id, token); this.active = id;
-      if (token.scopes.includes(PLAN_SCOPE)) await this.models(id);
+      if (hasPlan(token)) await this.models(id);
       return this.status();
     } finally { if (this.#pending === attempt) this.#pending = null; }
   }
@@ -157,7 +162,7 @@ export class ChatGPTClient {
     if (!this.#refreshes.has(id)) {
       const refreshing = (async () => {
         try {
-          const data = await this.json(`${AUTH_ORIGIN}/api/accounts/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', client_id: id, refresh_token: token.refresh, resource: RESOURCE }) });
+          const data = await this.postForm(TOKEN_URL, { grant_type: 'refresh_token', client_id: id, refresh_token: token.refresh, resource: RESOURCE });
           if (data.id_token) {
             const identity = await this.verify(data.id_token, id);
             if (identity.subject !== this.accounts.get(id)?.subject) throw fail('OpenAI returned a different account during renewal. Sign in again.');
@@ -173,7 +178,7 @@ export class ChatGPTClient {
   }
   async models(id = this.active) {
     const token = await this.access(id);
-    if (!token.scopes.includes(PLAN_SCOPE)) throw fail('Allow ChatGPT plan usage in Translator settings first.');
+    if (!hasPlan(token)) throw fail('Allow ChatGPT plan usage in Translator settings first.');
     const data = await this.json(`${RESOURCE}/models`, { headers: { Authorization: `Bearer ${token.access}` } }).catch(e => { throw this.denied(id, e); });
     if (this.#tokens.get(id) !== token) throw fail('The ChatGPT connection changed.');
     if (!Array.isArray(data.models)) throw fail('OpenAI did not return the ChatGPT model list.');
@@ -182,7 +187,7 @@ export class ChatGPTClient {
   }
   use({ accountId = this.active, model, effort }) {
     const account = this.accounts.get(accountId), token = this.#tokens.get(accountId);
-    if (!account || !token?.scopes.includes(PLAN_SCOPE)) throw fail('Sign in and allow ChatGPT plan usage first.');
+    if (!account || !hasPlan(token)) throw fail('Sign in and allow ChatGPT plan usage first.');
     const chosen = model || account.model, listed = token.models.find(m => m.slug === chosen);
     if (!listed) throw fail('Choose an available model for this ChatGPT account.');
     // A model that lacks the chosen effort keeps the closest default rather than failing a request.
@@ -205,7 +210,7 @@ export class ChatGPTClient {
         const url = new URL(this.#discovery.revocation_endpoint);
         if (url.origin !== AUTH_ORIGIN || url.username || url.password) throw new Error('Invalid revocation endpoint');
         for (let n = 0; n < 2; n++) {
-          try { await this.json(url.href, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: token.refresh, token_type_hint: 'refresh_token', client_id: id }), signal: AbortSignal.timeout(8000) }); revoked = true; break; }
+          try { await this.postForm(url.href, { token: token.refresh, token_type_hint: 'refresh_token', client_id: id }, AbortSignal.timeout(8000)); revoked = true; break; }
           catch { if (n === 0) await new Promise(resolve => setTimeout(resolve, 500)); }
         }
       } catch {}
@@ -215,18 +220,20 @@ export class ChatGPTClient {
   async translate({ request, target }, signal) {
     const id = this.active, account = this.accounts.get(id), token = await this.access(id);
     signal?.throwIfAborted();
-    if (!token.scopes.includes(PLAN_SCOPE)) throw fail('Allow ChatGPT plan usage in Translator settings first.');
-    if (!token.models.some(m => m.slug === account.model)) throw fail('The default model is not available to this account. Choose a model in Translator settings.');
+    if (!hasPlan(token)) throw fail('Allow ChatGPT plan usage in Translator settings first.');
+    const listed = token.models.find(m => m.slug === account.model);
+    if (!listed) throw fail('The default model is not available to this account. Choose a model in Translator settings.');
+    const effort = effortFor(listed, account.effort);
     let response;
     try {
-      response = await this.fetcher(`${RESOURCE}/responses`, { ...PRIVATE_REQUEST, method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.access}` }, body: JSON.stringify({ model: account.model, instructions: subtitleInstructions, input: [{ role: 'user', content: subtitlePrompt(request, target) }], store: false, stream: true, ...(effortFor(token.models.find(m => m.slug === account.model), account.effort) ? { reasoning: { effort: effortFor(token.models.find(m => m.slug === account.model), account.effort) } } : {}) }) });
+      response = await this.fetcher(`${RESOURCE}/responses`, { ...PRIVATE_REQUEST, method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.access}` }, body: JSON.stringify({ model: account.model, instructions: subtitleInstructions, input: [{ role: 'user', content: subtitlePrompt(request, target) }], store: false, stream: true, ...(effort ? { reasoning: { effort } } : {}) }) });
     } catch (e) { if (signal?.aborted) throw e; throw transient('Could not reach OpenAI. Retry when your connection is ready.'); }
     if (!response.ok) { let data; try { data = await readJSON(response); } catch {} throw this.denied(id, apiError(response.status, data, 'ChatGPT translation failed')); }
-    return readResponsesStream(response, request.cues, signal);
+    return readResponsesStream(response, request.cues, signal, target);
   }
 }
 
-export async function readResponsesStream(response, cues, signal) {
+export async function readResponsesStream(response, cues, signal, target = '') {
   if (!response.body) throw transient('OpenAI returned no response stream.');
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let buffer = '', text = '', total = 0, usage, completed = false;
@@ -255,6 +262,6 @@ export async function readResponsesStream(response, cues, signal) {
     }
     buffer += decoder.decode(); if (buffer.trim()) event(buffer);
     if (!completed) throw transient('The ChatGPT response was interrupted. Retry this subtitle batch.');
-    return { segments: parseModelSegments(text, cues), usage };
+    return { segments: parseModelSegments(text, cues, target), usage };
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }

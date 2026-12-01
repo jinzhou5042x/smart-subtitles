@@ -1,6 +1,6 @@
 {
   "name": "smart-subtitles",
-  "version": "1.3.2",
+  "version": "1.4.6",
   "private": true,
   "type": "module",
   "engines": {
@@ -17,7 +17,9 @@
     "bump": "node scripts/version.mjs",
     "check:chatgpt": "node scripts/check-chatgpt.mjs",
     "check:chatgpt:live": "node scripts/check-chatgpt-live.mjs",
-    "check:extension": "node scripts/check-extension.mjs"
+    "check:extension": "node scripts/check-extension.mjs",
+    "check:youtube": "node scripts/check-youtube.mjs",
+    "check:youtube:live": "node scripts/check-youtube-live.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

@@ -12,7 +12,7 @@
   const xmlText = text => /^\s*(<\?xml|<(?:\w+:)?tt[\s>])/i.test(text);
 
   // Parses a captured file into a track. `parseXml` is the page's XML parser (TTML only).
-  function parse(text, { name = '', language = '', duration = 0, timeOrigin = 0, declared = false } = {}, parseXml) {
+  function parse(text, { name = '', language = '', duration = 0, timeOrigin = 0, declared = false, automatic = false } = {}, parseXml) {
     language = String(language || '').slice(0, 40);
     if (/^english$/i.test(language)) language = 'en';
     let cues;
@@ -24,7 +24,7 @@
     } else cues = C.parseSubtitles(text);
     if (cues.length > 20000) throw new Error('Too many subtitle entries');
     return {
-      name: String(name).slice(0, 150), language, detected: C.sourceLanguage(cues), declared: declared === true, cues, fingerprint: C.hash(text),
+      name: String(name).slice(0, 150), language, detected: C.sourceLanguage(cues), declared: declared === true, automatic: automatic === true, cues, fingerprint: C.hash(text),
       duration: Number.isFinite(duration) && duration > 0 && duration < 86400 ? duration : 0,
       timeOrigin: Number.isFinite(timeOrigin) && Math.abs(timeOrigin) < 100000 ? timeOrigin : 0
     };
@@ -38,20 +38,21 @@
   function assess(tracks, titleSeconds) {
     return tracks.map(track => {
       const seconds = Number(titleSeconds(track)) || 0;
-      const reason = !track.cues.length ? 'empty' : track.detected === 'other' ? 'another language' : !seconds ? 'title length unknown' : !C.coversTitle(track.cues, seconds) ? 'does not cover the title' : '';
+      const completeDuration = track.declared && track.duration >= seconds * 0.95 && track.duration <= seconds + 30;
+      const reason = !track.cues.length ? 'empty' : track.detected === 'other' ? 'another language' : !seconds ? 'title length unknown' : !(completeDuration || C.coversTitle(track.cues, seconds)) ? 'does not cover the title' : '';
       return { track, seconds, usable: !reason, reason };
     });
   }
-  // The title's English subtitles: among usable tracks, one the player declared, then English by
-  // its text, then English by its label, then the one with most lines (usually SDH).
+  // The title's English subtitles: declared tracks first, manual ahead of automatic, then English
+  // by text, English by label, and finally the fullest track (usually SDH).
   function choose(tracks, titleSeconds) {
-    const rank = t => [Number(t.declared), Number(t.detected === 'en'), Number(labeledEnglish(t)), t.cues.length];
+    const rank = t => [Number(t.declared), Number(!t.automatic), Number(t.detected === 'en'), Number(labeledEnglish(t)), t.cues.length];
     return assess(tracks, titleSeconds).filter(a => a.usable).map(a => a.track)
-      .sort((a, b) => { const x = rank(a), y = rank(b); return y[0] - x[0] || y[1] - x[1] || y[2] - x[2] || y[3] - x[3]; })[0] || null;
+      .sort((a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (y[i] !== x[i]) return y[i] - x[i]; return 0; })[0] || null;
   }
   // The same judgement as a list for diagnostics.
   function describe(tracks, titleSeconds, selected) {
-    return assess(tracks, titleSeconds).map(({ track, seconds, usable, reason }) => ({ name: track.name, language: track.language, detected: track.detected, declared: track.declared, lines: track.cues.length, ends: track.cues.at(-1)?.end, titleSeconds: seconds, usable, reason, selected: !!selected && selected.fingerprint === track.fingerprint }));
+    return assess(tracks, titleSeconds).map(({ track, seconds, usable, reason }) => ({ name: track.name, language: track.language, detected: track.detected, declared: track.declared, automatic: track.automatic === true, lines: track.cues.length, ends: track.cues.at(-1)?.end, titleSeconds: seconds, usable, reason, selected: !!selected && selected.fingerprint === track.fingerprint }));
   }
   scope.SubtitleTracks = { parse, fromTextTrack, assess, choose, describe };
 })(globalThis);

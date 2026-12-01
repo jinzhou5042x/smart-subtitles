@@ -24,7 +24,7 @@ test('a refreshing or disconnected player is not reported as an unrelated page',
     assert.equal(playerState({ url }, loading, true), loading);
     assert.equal(playerState({ url }, failure, true), failure);
   }
-  assert.equal(playerState({ url: 'https://example.com' }, null, true).status, 'Open a video on Hulu or Disney+');
+  assert.equal(playerState({ url: 'https://example.com' }, null, true).status, 'Open a video on Hulu, Disney+, or YouTube');
   assert.equal(playerState(null, null, false).status, 'Bilingual subtitles are off');
 });
 
@@ -49,7 +49,7 @@ test('missing receiver is reattached in the two script worlds and diagnostics re
   assert.deepEqual(await playerMessage(tabs, { type: 'diagnostics' }, tab, scripting), { video: true, total: 341 });
   assert.deepEqual(injections.map(i => i.world), ['MAIN', 'ISOLATED']);
   assert.deepEqual(injections[0].target, { tabId: 41, frameIds: [0] });
-  assert.deepEqual(injections[0].files, ['sites.js', 'capture.js']);
+  assert.deepEqual(injections[0].files, globalThis.SubtitleSites.captureScripts);
   assert.equal(injections[1].files.at(-1), 'content.js');
   await playerMessage(tabs, { type: 'diagnostics' }, tab, scripting);
   assert.equal(injections.length, 2);

@@ -1,0 +1,35 @@
+// What the popup and the settings page share: messages to the background, the language list and
+// the sliders (subtitle size, playback speed).
+import './languages.js';
+export const $ = id => document.getElementById(id);
+export async function call(message, fallback = 'Request failed') {
+  const r = await chrome.runtime.sendMessage(message);
+  if (!r?.ok) throw Object.assign(new Error(r?.error || fallback), { code: r?.code });
+  return r.data;
+}
+export function fillLanguages(select) { for (const language of globalThis.SubtitleLanguages.list) select.append(new Option(language.name, language.code)); }
+// How each slider writes its value beside it.
+export const FORMATS = { fontSize: String, playbackRate: value => `${Number(value).toFixed(2)}×` };
+// The slider for the setting `name` (#name, with its value in #nameValue), and its − and + buttons
+// (#nameDown, #nameUp) when it has them, one step each. It saves while it moves, so the video
+// shows the change at once.
+export function bindRange(name, onSaved, onError) {
+  const input = $(name), down = $(name + 'Down'), up = $(name + 'Up');
+  let timer;
+  const save = () => call({ type: 'saveSettings', settings: { [name]: Number(input.value) } }).then(onSaved, onError);
+  input.oninput = () => { showValue(name); clearTimeout(timer); timer = setTimeout(save, 120); };
+  input.onchange = () => { clearTimeout(timer); void save(); };
+  if (down) down.onclick = () => { input.stepDown(); input.oninput(); };
+  if (up) up.onclick = () => { input.stepUp(); input.oninput(); };
+}
+// The value beside the slider; a button at the end of the range is disabled.
+function showValue(name) {
+  const input = $(name), down = $(name + 'Down'), up = $(name + 'Up');
+  $(name + 'Value').value = FORMATS[name](input.value);
+  if (down) down.disabled = Number(input.value) <= Number(input.min);
+  if (up) up.disabled = Number(input.value) >= Number(input.max);
+}
+// The saved value, unless the viewer is moving the slider.
+export function showRange(name, value) {
+  if (document.activeElement !== $(name)) { $(name).value = value; showValue(name); }
+}

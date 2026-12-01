@@ -10,10 +10,10 @@ a{color:#13a865}
 </style></head><body><main>
 <h1>Smart Subtitles</h1>
 <nav aria-label="Project links"><a href="https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno">Install from Chrome Web Store</a> · <a href="https://github.com/jinzhou5042x/smart-subtitles#readme">User guide</a></nav>
-<p>Install the extension, open Hulu or Disney+ with English subtitles, and choose your language. On Windows, macOS and Linux, everything runs in desktop Chrome; no separate app or ZIP is needed. Browser translation needs no account. If <strong>Start subtitles</strong> appears on the video, click it; Chrome prepares the language pack there. To use your ChatGPT plan, open <strong>Settings</strong> (the gear in the popup), choose <strong>ChatGPT</strong> and click <strong>Continue with ChatGPT</strong> and sign in on OpenAI's page.</p>
+<p>Install the extension, open YouTube, Hulu or Disney+ with English subtitles, and choose your language. On Windows, macOS and Linux, everything runs in desktop Chrome; no separate app or ZIP is needed. Browser translation needs no account. If <strong>Start subtitles</strong> appears on the video, click it; Chrome prepares the language pack there. To use your ChatGPT plan, open <strong>Settings</strong> (the gear in the popup), choose <strong>ChatGPT</strong> and click <strong>Continue with ChatGPT</strong> and sign in on OpenAI's page.</p>
 <p class="note">Terms of Use and Privacy Policy · Effective October 19, 2026</p>
 
-<div class="box"><strong>Independent and unofficial.</strong> Smart Subtitles is not affiliated with, endorsed by, sponsored by or approved by any streaming service, including Hulu, LLC and The Walt Disney Company, or any of their affiliates. The names of streaming services are trademarks of their owners and are used here only to say which websites this tool works with.</div>
+<div class="box"><strong>Independent and unofficial.</strong> Smart Subtitles is not affiliated with, endorsed by, sponsored by or approved by any streaming service, including YouTube/Google, Hulu, LLC and The Walt Disney Company, or any of their affiliates. The names of streaming services are trademarks of their owners and are used here only to say which websites this tool works with.</div>
 
 <div class="box"><strong>No server of ours.</strong> Browser translation runs locally in Chrome. Cloud translation goes directly from the extension to your chosen provider. ChatGPT sign-in connects directly to OpenAI. Settings and cached translations stay in your browser profile. Cloud requests include the subtitle content and related information described below. The project does not operate a translation server, user account system or analytics service.</div>
 
@@ -21,7 +21,7 @@ a{color:#13a865}
 <p>By installing or using Smart Subtitles (the browser extension, "the Software"), you agree to these terms. If you do not agree, do not use the Software.</p>
 
 <h3>1. What the Software does</h3>
-<p>The Software works on the streaming websites listed in its description (the "supported services"; at this version Hulu and Disney+, and more may be added). It reads the English subtitles that a supported service's web player already provides to your browser, translates them with the translator you choose (Chrome's built-in translator, your ChatGPT plan, a cloud API or your local model), and shows the translation over the video. It does not download, record, copy or redistribute video, and it does not circumvent any copy protection.</p>
+<p>The Software works on the streaming websites listed in its description (the "supported services"; at this version YouTube, Hulu and Disney+, and more may be added). It reads the English subtitles that a supported service's web player already provides to your browser, translates them with the translator you choose (Chrome's built-in translator, your ChatGPT plan, a cloud API or your local model), and shows the translation over the video. It does not download, record, copy or redistribute video, and it does not circumvent any copy protection.</p>
 
 <h3>2. Personal, non-commercial use</h3>
 <p>The Software is intended for your personal, non-commercial use only, to help you understand content you are already entitled to watch.</p>
@@ -86,6 +86,10 @@ a{color:#13a865}
 <p>Completed translations are cached in the browser, with a limit of 100,000 subtitle lines. <strong>Settings → Subtitles → Clear…</strong> removes this cache. <strong>Remove</strong> deletes the selected provider configuration and its saved key. Settings, keys and translations remain in local browser storage until removed. Uninstalling the extension removes its browser storage.</p>
 <p><strong>Sign out</strong> immediately discards this extension's in-memory credentials for the selected ChatGPT account and asks OpenAI to revoke its refresh token. If remote revocation cannot be confirmed, the settings page says so. You can also manage the connection in <a href="https://chatgpt.com/settings/usage">ChatGPT usage settings</a>. Other applications' logins are independent. Non-secret account metadata remains for later sign-in; uninstalling removes it. Removing local data does not delete provider records, OpenAI website cookies or Chrome's shared language packs.</p>
 
+<h3>Optional database folder and TXT export</h3>
+<p>If you choose a subtitle database folder, the extension creates a <code>smart-subtitles-db</code> subfolder and saves readable original subtitle cues and translations there. A content hash separates each source, target language, translator, model and server. API keys and account tokens are never included. The directory handle is stored in the extension’s IndexedDB and access remains subject to Chrome’s file permissions. A disconnected or unreadable database pauses new translation until you reconnect it or select browser storage.</p>
+<p>Folder files are not subject to the browser cache’s 100,000-line limit and are not automatically deleted. Disconnecting the folder or uninstalling the extension leaves them on disk. <strong>Clear saved translations</strong> removes translation files from the connected database and browser cache, retaining original subtitle files and unrelated files. The TXT export button downloads a local copy of the current original and translation; exported files also remain until you delete them. No folder files or exports are sent to the developers.</p>
+
 <h3>Sale and sharing</h3>
 <p>The developers do not sell or rent your subtitle data. The Software sends translation requests to your selected provider as described above. You can also choose to share information through support requests.</p>
 <h3 id="limited-use">Limited Use</h3>
@@ -113,5 +117,5 @@ a{color:#13a865}
 <li><a href="https://cloud.google.com/translate">Google Cloud Translation</a> is an external service used with your own API key.</li>
 <li><a href="https://developers.openai.com/siwc/token-sharing-open-source">Sign in with ChatGPT</a> and the OpenAI API are external services. Smart Subtitles is an independent application.</li>
 </ul>
-<p class="note">Hulu and Disney+ are trademarks of their owners. All other trademarks belong to their respective owners.</p>
+<p class="note">YouTube, Hulu and Disney+ are trademarks of their owners. All other trademarks belong to their respective owners.</p>
 </main></body></html>

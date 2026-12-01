@@ -200,6 +200,12 @@ test('SSE survives UTF-8 and CRLF splits and requires a completed response', asy
   await assert.rejects(readResponsesStream(stream([{ type: 'response.output_text.delta', delta: output }]), request.cues), /interrupted/);
   await assert.rejects(readResponsesStream(stream([{ type: 'response.output_text.delta', delta: output }, { type: 'response.failed', response: { error: { code: 'subscription_sharing_usage_limit_exceeded' } } }]), request.cues), /usage limit/);
 });
+test('a completed ChatGPT response with a missing subtitle preserves count diagnostics', async () => {
+  await assert.rejects(readResponsesStream(stream([
+    { type: 'response.output_text.delta', delta: '{"segments":[]}' },
+    { type: 'response.completed', response: { usage: {} } },
+  ]), request.cues), error => error.code === 'subtitle_response_invalid' && error.diagnostic.expected === request.cues.length && error.diagnostic.received === 0);
+});
 
 test('connection errors identify the failing step without disclosing request secrets', async () => {
   const client = new ChatGPTClient({ fetcher: async () => { throw new TypeError('private-code-and-token'); } });

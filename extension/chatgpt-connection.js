@@ -3,6 +3,11 @@ import { CHATGPT_PERMISSIONS } from './chatgpt-permissions.js';
 import { withDeadline } from './async.js';
 const RULE_BASE = 100000, LOGIN_ALARM = 'chatgpt-sign-in-expired';
 let creating, initialized = false, starting = null, loginError = '';
+const stopped = () => Object.assign(new Error('The ChatGPT connection stopped. Sign in again.'), { needsUser: true });
+const toRuntime = (command, args, id = crypto.randomUUID()) => chrome.runtime.sendMessage({ target: 'chatgpt-runtime', id, command, args });
+async function closeRuntime() { initialized = false; if (await hasRuntime()) await chrome.offscreen.closeDocument(); }
+// The sign-in in `tabId` is over: its callback rule and its expiry go with it.
+async function endLogin(tabId) { await clearLoginRule(tabId); await chrome.alarms.clear(LOGIN_ALARM); }
 export async function hasRuntime() { return (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL('chatgpt-runtime.html')] })).length > 0; }
 async function runtime() {
   if (initialized && await hasRuntime()) return;
@@ -10,14 +15,10 @@ async function runtime() {
   if (!creating) creating = (async () => {
     if (!await hasRuntime()) await chrome.offscreen.createDocument({ url: 'chatgpt-runtime.html', reasons: ['WORKERS'], justification: 'Run the ChatGPT connection worker and keep its credentials in memory, without storing tokens on disk.' });
     const { chatgptMetadata = {} } = await chrome.storage.local.get('chatgptMetadata');
-    const reply = await chrome.runtime.sendMessage({ target: 'chatgpt-runtime', id: crypto.randomUUID(), command: 'initialize', args: { metadata: chatgptMetadata } });
+    const reply = await toRuntime('initialize', { metadata: chatgptMetadata });
     await persist(reply); if (!reply?.ok) throw new Error(reply?.error?.message || 'Could not start the ChatGPT connection.');
     initialized = true;
-  })().catch(async error => {
-    initialized = false;
-    if (await hasRuntime()) await chrome.offscreen.closeDocument();
-    throw error;
-  }).finally(() => { creating = null; });
+  })().catch(async error => { await closeRuntime(); throw error; }).finally(() => { creating = null; });
   await creating;
 }
 async function persist(reply) { if (reply?.metadata) await chrome.storage.local.set({ chatgptMetadata: reply.metadata }); }
@@ -29,19 +30,15 @@ export async function chatgpt(command, args = {}, signal) {
   }
   await runtime(); signal?.throwIfAborted();
   const id = crypto.randomUUID();
-  const cancel = () => { chrome.runtime.sendMessage({ target: 'chatgpt-runtime', id: crypto.randomUUID(), command: 'cancelOperation', args: { id } }).catch(() => {}); };
+  const cancel = () => { toRuntime('cancelOperation', { id }).catch(() => {}); };
   signal?.addEventListener('abort', cancel, { once: true });
   try {
     let reply;
-    try { reply = await chrome.runtime.sendMessage({ target: 'chatgpt-runtime', id, command, args }); }
-    catch { initialized = false; throw Object.assign(new Error('The ChatGPT connection stopped. Sign in again.'), { needsUser: true }); }
-    if (!reply || reply.error?.code === 'chatgpt_worker_stopped') {
-      initialized = false;
-      if (await hasRuntime()) await chrome.offscreen.closeDocument();
-      throw Object.assign(new Error('The ChatGPT connection stopped. Sign in again.'), { needsUser: true });
-    }
+    try { reply = await toRuntime(command, args, id); }
+    catch { initialized = false; throw stopped(); }
+    if (!reply || reply.error?.code === 'chatgpt_worker_stopped') { await closeRuntime(); throw stopped(); }
     await persist(reply); signal?.throwIfAborted();
-    if (!reply?.ok) throw Object.assign(new Error(reply?.error?.message || 'The ChatGPT connection stopped. Sign in again.'), reply?.error || {});
+    if (!reply.ok) throw Object.assign(new Error(reply.error?.message || stopped().message), reply.error || {});
     return reply.data;
   } finally { signal?.removeEventListener('abort', cancel); }
 }
@@ -118,10 +115,10 @@ export async function finishLogin(sender, params) {
   if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0 || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('auth-callback.html')) throw new Error('Unexpected sign-in callback.');
   try { const result = await chatgpt('finish', { ...params, tabId: sender.tab.id }); loginError = ''; return result; }
   catch (error) { loginError = error.message; throw error; }
-  finally { if (!(await chatgpt('status')).pending) { await clearLoginRule(sender.tab.id); await chrome.alarms.clear(LOGIN_ALARM); } }
+  finally { if (!(await chatgpt('status')).pending) await endLogin(sender.tab.id); }
 }
 chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === LOGIN_ALARM) void cancelLogin('Sign-in expired. Please try again.').catch(() => {}); });
 chrome.tabs.onRemoved.addListener(tabId => { void (async () => {
   if (starting?.tabId === tabId) starting.controller.abort(new Error('The sign-in page was closed. Please try again.'));
-  if (await hasRuntime() && await chatgpt('cancel', { tabId }).catch(() => false)) { loginError = 'The sign-in page was closed. Please try again.'; await clearLoginRule(tabId); await chrome.alarms.clear(LOGIN_ALARM); }
+  if (await hasRuntime() && await chatgpt('cancel', { tabId }).catch(() => false)) { loginError = 'The sign-in page was closed. Please try again.'; await endLogin(tabId); }
 })().catch(() => {}); });

@@ -1,4 +1,4 @@
-/* The popup: what is happening on this video, in one card with at most one action, then the three
+/* The popup: what is happening on this video, in one card with at most one action, then the
    choices a viewer changes while watching. Every change answers in a line below them.
    Every colour is a token with a light and a dark value. */
 :root{
@@ -13,7 +13,7 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{width:360px;margin:0;font:inherit;background:var(--bg);-webkit-font-smoothing:antialiased}
+body{width:360px;max-width:100%;max-height:600px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;margin:0;font:inherit;background:var(--bg);-webkit-font-smoothing:antialiased}
 main{padding:16px 16px 12px}
 p{margin:0}
 header{display:flex;align-items:center;gap:10px;margin-bottom:14px}
@@ -58,8 +58,21 @@ select{flex:1;min-width:0;font:inherit;color:var(--muted);border:0;border-radius
   background:transparent;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
 select:hover{color:var(--fg)}
 select option,select optgroup{background:var(--surface);color:var(--fg);text-align:left}
+.row:has(input[type=range]) label{width:44px}
 input[type=range]{flex:1;min-width:0;height:22px;margin:0;accent-color:var(--accent);cursor:pointer}
-output{flex:none;min-width:24px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+/* Shadowing: its switch sits at the row's end; the keys on the video in one quiet line. */
+.group+.group{margin-top:12px}
+.row .switch{margin-left:auto}
+.keys{display:block;padding:10px 0;font-size:12px;line-height:1.9;color:var(--muted)}
+kbd{display:inline-block;min-width:18px;padding:0 5px;font:600 11px/17px system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;color:var(--fg);background:var(--track);border-radius:4px}
+
+/* − and + beside a slider: one step each. */
+.row:has(.step){gap:8px}
+.row:has(.step) label{margin-right:6px}
+button.step{flex:none;display:grid;place-items:center;width:26px;height:26px;padding:0;border-radius:50%;font-size:16px;font-weight:500;line-height:1;color:var(--fg);background:var(--track)}
+button.step:hover:not(:disabled){filter:brightness(.95)}
+button.step:disabled{opacity:.35}
+output{flex:none;min-width:44px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
 
 #toast{min-height:20px;margin:8px 2px 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 #toast[data-tone=success]{color:var(--accent)}
@@ -69,3 +82,4 @@ footer{margin-top:8px;padding:0 2px}
 footer nav{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px}
 footer a{color:var(--faint);text-decoration:none;white-space:nowrap}
 footer a:hover{color:var(--fg)}
+.icon[data-confirm]{color:var(--fg);background:var(--track);box-shadow:inset 0 0 0 1.5px currentColor}

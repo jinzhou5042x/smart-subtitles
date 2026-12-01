@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../extension/units.js';
 import '../extension/session.js';
 const { TranslationSession, nextWindow } = globalThis.SubtitleSession;
 const cues = Array.from({ length: 600 }, (_, i) => ({ id: `c${i}`, text: `Line ${i}`, start: i * 3, end: i * 3 + 2.9 }));
@@ -55,6 +56,18 @@ test('a recovered connection carries on and resets the retry count', async () =>
  await session.run(where); advance(3000); await session.run(where);
  assert.equal(session.interrupted, ''); assert.equal(session.attempts, 0); assert.ok(session.lines.size > 0);
  assert.equal(asked.filter(m => m.type === 'translateWindow').length, 2);
+});
+test('a recovered model-format failure retains its safe diagnostic until the track changes', async () => {
+ let first = true;
+ const { session, advance } = setup(m => {
+   if (first) { first = false; throw Object.assign(new Error('Wrong response count'), { code: 'subtitle_response_invalid', diagnostic: { expected: 10, received: 9, missing: 1 } }); }
+   return { segments: segments(m.request.cues) };
+ });
+ await session.run(where);
+ assert.equal(session.errorCode, 'subtitle_response_invalid'); assert.equal(session.lastFailure.missing, 1);
+ advance(3000); await session.run(where);
+ assert.equal(session.errorCode, ''); assert.equal(session.lastFailure.received, 9); assert.equal(session.attempts, 0);
+ session.use(cues); assert.equal(session.lastFailure, null);
 });
 test('batches are bounded and resume at the earliest untranslated cue, including cache gaps', () => {
  const held = new Map([...cues.slice(0, 10), ...cues.slice(20, 40)].map(c => [c.id, {}]));

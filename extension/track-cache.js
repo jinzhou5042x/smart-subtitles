@@ -1,0 +1,116 @@
+import { cacheFolder, readCache, writeCache, deleteCache, clearCache } from './cache.js';
+import { cacheIdentity, cacheKeys, legacyCacheKeys, sourceCues, hash } from './translation.js';
+
+const problem = message => Object.assign(new Error(message), { needsUser: true, code: 'subtitle_database' });
+const folderError = () => problem('Cannot access your subtitle database. Open Settings to reconnect or choose its folder.');
+const damaged = () => problem('A subtitle database file is damaged. Repair it or choose another database folder in Settings.');
+let writes = Promise.resolve();
+function inOrder(work) { const next = writes.then(work); writes = next.catch(() => {}); return next; }
+async function directory() {
+  const root = await cacheFolder();
+  if (!root) return null;
+  try {
+    if (await root.queryPermission({ mode: 'readwrite' }) !== 'granted') throw folderError();
+    return await root.getDirectoryHandle('smart-subtitles-db', { create: true });
+  } catch { throw folderError(); }
+}
+async function readFile(dir, name) {
+  try {
+    const file = await (await dir.getFileHandle(name)).getFile();
+    if (file.size > 50_000_000) throw damaged();
+    try { return JSON.parse(await file.text()); } catch { throw damaged(); }
+  } catch (error) { if (error.name === 'NotFoundError') return null; throw error.code === 'subtitle_database' ? error : folderError(); }
+}
+async function writeFile(dir, name, value) {
+  let stream;
+  try {
+    stream = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    await stream.write(JSON.stringify(value)); await stream.close(); stream = null;
+  } catch { throw folderError(); }
+  finally { if (stream) await stream.abort().catch(() => {}); }
+}
+function record(data, identity) {
+  if (!data) return { version: 1, identity, lines: {} };
+  if (data.version !== 1 || JSON.stringify(data.identity) !== JSON.stringify(identity) || !data.lines || typeof data.lines !== 'object' || Array.isArray(data.lines)) throw damaged();
+  if (Object.entries(data.lines).some(([key, text]) => !/^[a-f0-9]{64}$/.test(key) || typeof text !== 'string' || !text.trim() || text.length > 6000)) throw damaged();
+  return data;
+}
+const segment = (cue, text) => typeof text === 'string' && text.trim() && text.length <= 6000 ? { sourceIds: [cue.id], start: cue.start, end: cue.end, text } : undefined;
+
+// Restore the entire source before starting the translation queue. Source identity contains no
+// signed URL, video route, cue ID or temporary session identifier.
+export async function restoreTrack(request, settings, profile, signal) {
+  const source = sourceCues(request.cues);
+  const sourceHash = await hash(source);
+  request = { ...request, sourceHash };
+  const identity = cacheIdentity(sourceHash, settings, profile), trackKey = await hash(identity);
+  const keys = await cacheKeys(request, settings, profile);
+  const dir = await directory();
+  const data = dir ? record(await readFile(dir, `translation-${trackKey}.json`), identity) : null;
+  const saved = await readCache(keys);
+  let restored = saved.map((value, i) => segment(request.cues[i], data?.lines[keys[i]] ?? value?.text));
+  // Reuse versions through 1.3.4 once, without paying to translate old records again.
+  if (restored.some(value => !value)) {
+    const previous = await readCache(await legacyCacheKeys(request, settings, profile));
+    restored = restored.map((value, i) => value || segment(request.cues[i], previous[i]?.text));
+  }
+  const found = restored.flatMap((value, i) => value ? [i] : []);
+  await inOrder(async () => {
+    signal?.throwIfAborted();
+    if (found.length) await writeCache(found.map(i => keys[i]), found.map(i => restored[i]));
+    if (!dir) return;
+    const current = record(await readFile(dir, `translation-${trackKey}.json`), identity);
+    for (const i of found) current.lines[keys[i]] = restored[i].text;
+    // Keep an inspectable original, separately from each language/translator's translations.
+    const original = await readFile(dir, `source-${sourceHash}.json`);
+    if (!original) await writeFile(dir, `source-${sourceHash}.json`, { version: 1, sourceHash, cues: source });
+    else if (original.sourceHash !== sourceHash || await hash(original.cues) !== sourceHash) throw damaged();
+    signal?.throwIfAborted(); await writeFile(dir, `translation-${trackKey}.json`, current);
+  });
+  return { sourceHash, segments: restored.filter(Boolean), info: { trackKey, storage: dir ? 'folder' : 'browser', restored: found.length, total: source.length } };
+}
+
+export async function saveTrackLines(request, settings, profile, keys, segments, signal) {
+  // Preserve a successful result even if its disk mirror cannot be written. A retry can restore it.
+  await inOrder(async () => {
+    signal?.throwIfAborted(); await writeCache(keys, segments);
+    const dir = await directory(); if (!dir) return;
+    if (!request.sourceHash) throw problem('Reload the video to initialize its subtitle database.');
+    const identity = cacheIdentity(request.sourceHash, settings, profile), trackKey = await hash(identity);
+    const current = record(await readFile(dir, `translation-${trackKey}.json`), identity);
+    keys.forEach((key, i) => { current.lines[key] = segments[i].text; });
+    signal?.throwIfAborted(); await writeFile(dir, `translation-${trackKey}.json`, current);
+  });
+}
+
+export async function checkTrackStorage(sourceHash) {
+  if (await directory() && !/^[a-f0-9]{64}$/.test(sourceHash || '')) throw problem('Reload the video to initialize its subtitle database.');
+}
+
+// This video's translations for the translator, model and language in use, in the browser and the
+// folder; its original subtitles, and other translators' or languages' records, stay.
+export async function clearTrack(request, settings, profile, signal) {
+  const sourceHash = await hash(sourceCues(request.cues));
+  request = { ...request, sourceHash };
+  const keys = await cacheKeys(request, settings, profile), legacy = await legacyCacheKeys(request, settings, profile);
+  const trackKey = await hash(cacheIdentity(sourceHash, settings, profile));
+  return inOrder(async () => {
+    signal?.throwIfAborted();
+    const saved = await readCache(keys), dir = await directory();
+    const file = dir ? await readFile(dir, `translation-${trackKey}.json`).catch(() => null) : null;
+    const cleared = keys.filter((key, i) => saved[i] || file?.lines?.[key]).length;
+    await deleteCache([...keys, ...legacy]);
+    if (file) try { await dir.removeEntry(`translation-${trackKey}.json`); } catch (error) { if (error.name !== 'NotFoundError') throw folderError(); }
+    return { cleared };
+  });
+}
+
+export async function clearTrackCache() {
+  await inOrder(async () => {
+    const dir = await directory();
+    if (dir) for await (const [name, handle] of dir.entries()) {
+      if (handle.kind === 'file' && /^translation-[a-f0-9]{64}\.json$/.test(name)) await dir.removeEntry(name);
+    }
+    await clearCache();
+  });
+}

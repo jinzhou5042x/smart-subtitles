@@ -43,7 +43,7 @@ const server = http.createServer(async (req, res) => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
-await writeFile(path.join(extension, 'browser-test-clock.js'), `globalThis.__testPlayback = { time: 900, paused: false, seeking: false }; Object.defineProperties(HTMLMediaElement.prototype, { duration: { configurable: true, get: () => 1800 }, currentTime: { configurable: true, get: () => globalThis.__testPlayback.time }, paused: { configurable: true, get: () => globalThis.__testPlayback.paused }, seeking: { configurable: true, get: () => globalThis.__testPlayback.seeking } });`);
+await writeFile(path.join(extension, 'browser-test-clock.js'), `globalThis.__testPlayback = { time: 900, paused: false, seeking: false }; Object.defineProperties(HTMLMediaElement.prototype, { duration: { configurable: true, get: () => 1800 }, currentTime: { configurable: true, get: () => globalThis.__testPlayback.time, set: time => { globalThis.__testPlayback.time = time; } }, paused: { configurable: true, get: () => globalThis.__testPlayback.paused }, seeking: { configurable: true, get: () => globalThis.__testPlayback.seeking }, play: { configurable: true, value: async () => { globalThis.__testPlayback.paused = false; } }, pause: { configurable: true, value: () => { globalThis.__testPlayback.paused = true; } } });`);
 const context = await chromium.launchPersistentContext('', { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
 context.on('console', message => {
   if (/Content Security Policy/i.test(message.text())) errors.push(message.text());
@@ -85,14 +85,40 @@ try {
   assert.equal(calls.length, 1, 'forward and backward seeks must keep the in-flight batch');
   assert.equal(firstAborted, false, 'a seek must not abort the current API request');
   assert.equal((await snapshot()).translation.working, true);
+  // Export is a snapshot: unfinished translations keep every original, without spending quota.
+  const partialPopup = await context.newPage(); await partialPopup.goto(`chrome-extension://${id}/popup.html`);
+  await page.bringToFront();
+  await partialPopup.waitForFunction(() => !document.querySelector('#export').disabled);
+  const partialDownload = partialPopup.waitForEvent('download');
+  await partialPopup.evaluate(() => document.querySelector('#export').click());
+  const partial = await partialDownload;
+  assert.equal(partial.suggestedFilename(), 'Test episode - en.txt');
+  const partialBytes = await readFile(await partial.path());
+  assert.deepEqual([...partialBytes.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'TXT is UTF-8 with BOM');
+  const partialText = partialBytes.toString('utf8');
+  assert.equal(partialText, '\uFEFF' + Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`).join(' ') + '\r\n');
+  assert.ok(partialText.indexOf('Dialogue 0 ') < partialText.indexOf('Dialogue 599\r\n'));
+  assert.equal(calls.length, 1, 'exporting does not request translations');
+  await partialPopup.close();
+  // Settings persist independently and never restart an in-flight translation.
+  assert.equal(await settings.locator('#exportTimestamps').isChecked(), false);
+  assert.equal(await settings.locator('#exportTranslation').isChecked(), false);
+  await settings.locator('#exportTranslation').check();
+  await settings.waitForFunction(() => document.querySelector('#exportResult').textContent.includes('Translation included'));
+  await settings.reload();
+  assert.equal(await settings.locator('#exportTranslation').isChecked(), true);
+  assert.equal(await settings.locator('#exportTimestamps').isChecked(), false);
+  assert.equal(calls.length, 1);
+  assert.equal(firstAborted, false);
   releaseFirst(); await setPlayback(5, true);
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   assert.deepEqual(calls.flatMap(p => p.cues.map(c => c.text)), Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`), 'translate every cue exactly once in order, even while paused');
   assert.ok(calls.every(p => p.cues.length <= 12), 'requests stay bounded');
   assert.equal(calls[1].contextOnly.find(c => c.text === 'Dialogue 0').translation, 'Translated Dialogue 0', 'carry accepted earlier translations into the next batch');
-  const before = calls.length; await page.reload(); await setPlayback(900);
+  let before = calls.length; await page.reload(); await setPlayback(900);
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   assert.equal(calls.length, before, 'reloading reuses IndexedDB translations');
+  assert.equal((await snapshot()).cache.restored, 600, 'the entire cached track is restored before the translation queue runs');
   await setPlayback(1500);
   await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.subtitleTime === '1500');
   assert.equal(calls.length, before, 'seeking does not restart completed translation');
@@ -106,8 +132,208 @@ try {
   console.log('Native browser Translator:', builtin);
   const popup = await context.newPage(); await popup.goto(`chrome-extension://${id}/popup.html`);
   await popup.locator('#provider').waitFor(); await mkdir('dist/checks', { recursive: true });
+  await page.bringToFront();
+  await popup.waitForFunction(() => !document.querySelector('#export').disabled);
+  const fullDownload = popup.waitForEvent('download');
+  await popup.evaluate(() => document.querySelector('#export').click());
+  const full = await fullDownload;
+  await full.saveAs('dist/checks/export-bilingual.txt');
+  const fullText = (await readFile(await full.path())).toString('utf8');
+  assert.equal(full.suggestedFilename(), 'Test episode - en-zh-CN.txt');
+  assert.doesNotMatch(fullText, /-->|lines translated/);
+  assert.match(fullText, /Dialogue 0\r\nTranslated Dialogue 0/);
+  assert.match(fullText, /Dialogue 599\r\nTranslated Dialogue 599/);
+  assert.doesNotMatch(fullText, /Not translated yet/);
+  assert.equal(calls.length, before, 'export uses the current track and saved translations');
+  // Changing either setting updates an already-open popup and the next download.
+  for (const [timestamps, translation] of [[true, true], [true, false], [false, false]]) {
+    await settings.locator('#exportTimestamps').setChecked(timestamps);
+    await settings.waitForFunction(v => chrome.runtime.sendMessage({ type: 'settings' }).then(r => r.data.exportTimestamps === v), timestamps);
+    await settings.locator('#exportTranslation').setChecked(translation);
+    await popup.waitForFunction(v => document.querySelector('#export').title === (v ? 'Export original + translation (.txt)' : 'Export original subtitles (.txt)'), translation);
+    await page.bringToFront();
+    const downloaded = popup.waitForEvent('download');
+    await popup.evaluate(() => document.querySelector('#export').click());
+    const file = await downloaded, text = (await readFile(await file.path())).toString('utf8');
+    assert.equal(text.includes('[00:00:00.000 --> 00:00:03.000]'), timestamps);
+    assert.equal(text.includes('Translated Dialogue 0'), translation);
+    assert.equal(calls.length, before, 'export settings must reuse translations');
+    await popup.waitForFunction(() => !document.querySelector('#export').disabled);
+  }
+  await popup.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('TXT download started'));
   await popup.locator('body').screenshot({ path: 'dist/checks/popup.png' });
   await settings.screenshot({ path: 'dist/checks/settings.png', fullPage: true });
+  // Translate this video again: the first click only asks; the second clears its saved lines and the
+  // whole track is translated once more, from the first line.
+  await popup.waitForFunction(() => !document.querySelector('#retranslate').disabled);
+  await popup.locator('#retranslate').click();
+  await popup.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('Click again'));
+  assert.equal(calls.length, before, 'the first click changes nothing');
+  await popup.locator('#retranslate').click();
+  await popup.waitForFunction(() => document.querySelector('#toast').textContent === 'Cleared 600 saved lines. Translating from the start.', null, { timeout: 20000 });
+  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
+  const again = calls.slice(before);
+  assert.equal(again[0].cues[0].text, 'Dialogue 0', 'translation starts again from the first line');
+  assert.deepEqual(again.flatMap(p => p.cues.map(c => c.text)), Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`), 'every line is translated again, once');
+  before = calls.length;
+  // Playback speed: the popup's slider sets the video, survives the player resetting it, and
+  // leaves a speed picked in the player's own controls alone until the slider moves again.
+  const rate = () => page.evaluate(() => document.querySelector('video').playbackRate);
+  const rateIs = value => page.waitForFunction(v => document.querySelector('video').playbackRate === v, value, { timeout: 5000 });
+  assert.equal(await popup.locator('#playbackRateValue').innerText(), '1.00×'); assert.equal(await rate(), 1);
+  await popup.locator('#playbackRate').fill('1.25'); await rateIs(1.25);
+  assert.equal(await popup.locator('#playbackRateValue').innerText(), '1.25×');
+  await page.evaluate(() => { document.querySelector('video').playbackRate = 1; }); await rateIs(1.25);
+  await page.evaluate(() => { document.querySelector('video').playbackRate = 1.5; }); await delay(1500); assert.equal(await rate(), 1.5, 'the player\'s own speed choice is kept');
+  await popup.locator('#playbackRate').fill('0.75'); await rateIs(0.75);
+  await popup.locator('#playbackRateUp').click(); await rateIs(0.8);
+  await popup.locator('#playbackRateDown').click(); await popup.locator('#playbackRateDown').click(); await rateIs(0.7);
+  assert.equal(await popup.locator('#playbackRateValue').innerText(), '0.70×');
+  await popup.locator('#playbackRate').fill('2'); await rateIs(2); assert.equal(await popup.locator('#playbackRateUp').isDisabled(), true, '+ stops at 2×');
+  const saved = async value => (await settings.evaluate(async v => (await chrome.runtime.sendMessage({ type: 'saveSettings', settings: { playbackRate: v } })).data.playbackRate, value));
+  assert.equal(await saved(3.7), 2); assert.equal(await saved(0.53), 0.55); assert.equal(await saved(0.1), 0.5);
+  await rateIs(0.5); assert.equal(await saved(1), 1); await rateIs(1);
+  // Speed keys use the actual player rate, persist it and update an already open popup.
+  await popup.locator('#playbackRate').blur();
+  await page.bringToFront();
+  const speedKey = async (key, value) => {
+    await page.keyboard.press(key);
+    try { await rateIs(value); } catch (error) { assert.equal(await rate(), value, `Speed after ${key}: ${error.message}`); }
+    await popup.waitForFunction(v => document.querySelector('#playbackRateValue').value === `${v.toFixed(2)}×`, value);
+    assert.equal((await snapshot()).settings.playbackRate, value);
+  };
+  await speedKey('=', 1.05); await speedKey('-', 1);
+  await speedKey('Shift+Equal', 1.05);
+  await speedKey('NumpadAdd', 1.1); await speedKey('NumpadSubtract', 1.05);
+  await speedKey('0', 1);
+  await page.evaluate(() => { document.querySelector('video').playbackRate = 1.5; });
+  await speedKey('-', 1.45);
+  await speedKey('0', 1);
+  await page.evaluate(() => { document.querySelector('video').playbackRate = 1.5; });
+  await speedKey('0', 1); // saved 1× must still override a different player rate
+  await page.keyboard.press('='); await page.keyboard.press('='); await page.keyboard.press('='); await rateIs(1.15);
+  assert.equal(await saved(2), 2); await rateIs(2); await speedKey('=', 2); await speedKey('-', 1.95);
+  assert.equal(await saved(0.5), 0.5); await rateIs(0.5); await speedKey('-', 0.5); await speedKey('=', 0.55);
+  await speedKey('0', 1);
+  // Typing (including inputs inside shadow DOM), IME and browser shortcuts are left alone.
+  await page.evaluate(() => {
+    for (const tag of ['input', 'textarea', 'select', 'div']) {
+      const element = document.createElement(tag); element.id = `typing-${tag}`;
+      if (tag === 'div') element.contentEditable = 'true';
+      document.body.append(element);
+    }
+    const host = document.createElement('div'); host.id = 'typing-shadow'; document.body.append(host);
+    host.attachShadow({ mode: 'open' }).append(document.createElement('input'));
+  });
+  for (const selector of ['#typing-input', '#typing-textarea', '#typing-select', '#typing-div', '#typing-shadow input']) {
+    await page.locator(selector).focus(); await page.keyboard.press('=');
+  }
+  await page.locator('#typing-input').blur();
+  const ignoredKeys = await page.evaluate(() => [
+    { ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }, { isComposing: true }, { repeat: true },
+  ].map(extra => {
+    const event = new KeyboardEvent('keydown', { key: '=', code: 'Equal', bubbles: true, cancelable: true, ...extra });
+    window.dispatchEvent(event); return event.defaultPrevented;
+  }));
+  assert.deepEqual(ignoredKeys, Array(6).fill(false));
+  await delay(300); assert.equal(await rate(), 1);
+  await page.evaluate(() => { document.querySelectorAll('[id^="typing-"]').forEach(element => element.remove()); });
+  // A missing subtitle clock does not block speed; ads and the extension's off switch do.
+  const playerMode = mode => worker.evaluate(async mode => {
+    const [tab] = await chrome.tabs.query({ url: 'http://127.0.0.1/*' });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [mode], func: mode => {
+      const site = globalThis.SubtitleSite;
+      globalThis.__speedTestSite ||= { adBreak: site.adBreak, subtitleTime: site.subtitleTime };
+      site.adBreak = mode === 'ad' ? () => true : globalThis.__speedTestSite.adBreak;
+      site.subtitleTime = mode === 'unknown' ? () => NaN : globalThis.__speedTestSite.subtitleTime;
+    } });
+  }, mode);
+  await playerMode('unknown'); await delay(200); await speedKey('=', 1.05);
+  await playerMode('ad'); await rateIs(1); await page.keyboard.press('='); await delay(300);
+  assert.equal(await rate(), 1); assert.equal((await snapshot()).settings.playbackRate, 1.05);
+  await playerMode('normal'); await rateIs(1.05); await speedKey('0', 1);
+  await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { enabled: false } }));
+  await page.keyboard.press('='); await delay(300); assert.equal(await rate(), 1);
+  await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { enabled: true } }));
+  // Shadowing on the demo's lines (each 3 s, back to back): pause near each line's end, A/S/D
+  // on the video, and each line played again before moving on.
+  await page.bringToFront();
+  const playback = () => worker.evaluate(async () => { const [tab] = await chrome.tabs.query({ url: 'http://127.0.0.1/*' }); return (await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => globalThis.__testPlayback }))[0].result; });
+  const playbackIs = async (time, paused) => { const deadline = Date.now() + 5000; let seen; while (Date.now() < deadline) { seen = await playback(); if (Math.abs(seen.time - time) < 0.001 && seen.paused === paused) return; await delay(50); } assert.fail(`expected ${time} ${paused ? 'paused' : 'playing'}, saw ${JSON.stringify(seen)}`); };
+  const shadowing = changes => settings.evaluate(async c => (await chrome.runtime.sendMessage({ type: 'saveSettings', settings: c })).data, changes);
+  await shadowing({ pauseAfterLine: true, repeatLine: 1 });
+  await setPlayback(901.6); await delay(1200); await setPlayback(902.95); await playbackIs(902.95, true);
+  // A player that starts again by itself right after the pause is paused again.
+  await setPlayback(902.95); await playbackIs(902.95, true);
+  assert.equal((await snapshot()).line.resumedByPlayer, 1);
+  // One line at a time: Space after a line plays the next one, Backspace the previous one; Space
+  // in the middle of a line is the player's own.
+  await page.keyboard.press('Space'); await playbackIs(903, false);
+  await page.keyboard.press('Backspace'); await playbackIs(900, false);
+  await setPlayback(901); await delay(300); await page.keyboard.press('Space'); await delay(300); await playbackIs(901, false);
+  await page.keyboard.press('p'); await delay(500); assert.equal((await snapshot()).settings.pauseAfterLine, false);
+  await page.keyboard.press('p'); await delay(500); assert.equal((await snapshot()).settings.pauseAfterLine, true);
+  await page.keyboard.press('s'); await playbackIs(900, false);
+  await setPlayback(901.6); await delay(1200); await setPlayback(902.95); await playbackIs(902.95, true);
+  await page.keyboard.press('d'); await playbackIs(903, false);
+  await page.keyboard.press('a'); await playbackIs(900, false);
+  await page.keyboard.press('a'); await playbackIs(897, false);
+  await shadowing({ pauseAfterLine: false, repeatLine: 2 });
+  await setPlayback(901.6); await delay(1200); await setPlayback(902.95); await playbackIs(900, false);
+  await setPlayback(901.6); await delay(1200); await setPlayback(902.95); await delay(1200); await playbackIs(902.95, false);
+  assert.equal((await shadowing({ repeatLine: 4 })).repeatLine, 2, 'only the offered repeat counts are saved');
+  await shadowing({ pauseAfterLine: false, repeatLine: 1 });
+  // Use a genuine directory handle; only the chooser is replaced by an origin-private fixture.
+  // Handles and files must survive worker restart, and disk data must restore a missing browser cache.
+  const fileSystemSupport = await settings.evaluate(() => typeof showDirectoryPicker);
+  assert.equal(fileSystemSupport, 'function', 'folder selection is available in the full Settings tab');
+  await settings.evaluate(() => { window.showDirectoryPicker = async () => navigator.storage.getDirectory(); });
+  await settings.locator('#chooseFolder').click();
+  await settings.getByText('Database folder connected. Saved subtitles will be reused automatically.', { exact: true }).waitFor();
+  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600);
+  const diskData = () => settings.evaluate(async () => {
+    const { cacheFolder } = await import('./cache.js');
+    const root = await cacheFolder(), dir = await root.getDirectoryHandle('smart-subtitles-db');
+    const files = []; for await (const [name] of dir.entries()) files.push(name);
+    const read = async prefix => JSON.parse(await (await (await dir.getFileHandle(files.find(name => name.startsWith(prefix)))).getFile()).text());
+    return { files, source: await read('source-'), translations: await read('translation-') };
+  });
+  const disk = await diskData();
+  assert.equal(disk.source.cues.length, 600); assert.equal(disk.source.cues[0].text, 'Dialogue 0');
+  assert.equal(Object.keys(disk.translations.lines).length, 600);
+  assert.equal(disk.translations.identity.target, 'zh-CN');
+  assert.doesNotMatch(JSON.stringify(disk), /synthetic-api-key|sealed|Bearer/);
+  await settings.evaluate(async () => {
+    const { clearCache, cacheFolder } = await import('./cache.js'); await clearCache();
+    const dir = await (await cacheFolder()).getDirectoryHandle('smart-subtitles-db');
+    const stream = await (await dir.getFileHandle('keep-unrelated.txt', { create: true })).createWritable();
+    await stream.write('Keep this file'); await stream.close();
+  });
+  await cdp.send('ServiceWorker.stopAllWorkers');
+  await page.reload();
+  worker = context.serviceWorkers().find(w => !w.isClosed?.()) || await context.waitForEvent('serviceworker');
+  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 10000 });
+  assert.equal((await snapshot()).cache.storage, 'folder'); assert.equal((await snapshot()).cache.restored, 600);
+  assert.equal(calls.length, before, 'the selected directory and its database restore without a translation request');
+  await settings.evaluate(async () => {
+    const { cacheFolder } = await import('./cache.js');
+    const dir = await (await cacheFolder()).getDirectoryHandle('smart-subtitles-db');
+    for await (const [name] of dir.entries()) if (name.startsWith('translation-')) {
+      const stream = await (await dir.getFileHandle(name)).createWritable(); await stream.write('{damaged'); await stream.close();
+    }
+    await chrome.runtime.sendMessage({ type: 'cacheFolderChanged' });
+  });
+  await page.waitForFunction(() => /database file is damaged/.test(document.querySelector('#smart-subtitles')?.dataset.error || ''));
+  assert.equal((await snapshot()).popup.action, 'database', 'database failures lead to folder settings, not account sign-in');
+  assert.equal(calls.length, before, 'a damaged database pauses instead of silently buying another translation');
+  await settings.evaluate(async disk => {
+    const { cacheFolder } = await import('./cache.js');
+    const dir = await (await cacheFolder()).getDirectoryHandle('smart-subtitles-db');
+    const name = disk.files.find(name => name.startsWith('translation-'));
+    const stream = await (await dir.getFileHandle(name)).createWritable(); await stream.write(JSON.stringify(disk.translations)); await stream.close();
+    await chrome.runtime.sendMessage({ type: 'cacheFolderChanged' });
+  }, disk);
+  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.translated === '600');
   // Content scripts cannot read provider credentials from extension storage.
   const isolated = await worker.evaluate(async () => { const [tab] = await chrome.tabs.query({ url: 'http://127.0.0.1/*' }); return chrome.scripting.executeScript({ target: { tabId: tab.id }, func: async () => {
     for (const area of ['local', 'session']) { try { await chrome.storage[area].get(null); return false; } catch {} } return true;
@@ -135,6 +361,12 @@ try {
   assert.equal((await settings.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'cacheStats' })).data)).count, 31100);
   await settings.locator('#clear').click(); await settings.locator('#confirmClear').click(); await settings.getByText('Saved translations cleared.', { exact: true }).waitFor();
   await waitForCall(before + 1); assert.equal(calls[before].cues[0].text, 'Dialogue 0', 'clearing the cache starts fresh at the beginning');
+  await settings.evaluate(async () => {
+    const { cacheFolder } = await import('./cache.js');
+    const dir = await (await cacheFolder()).getDirectoryHandle('smart-subtitles-db');
+    const kept = await (await (await dir.getFileHandle('keep-unrelated.txt')).getFile()).text();
+    if (kept !== 'Keep this file') throw new Error('Clearing translations changed an unrelated file');
+  });
   await settings.locator('[data-provider=builtin]').click(); await settings.locator('#use').click();
   await settings.getByText('Now using browser translation.').waitFor();
   await popup.reload(); await popup.locator('#provider').waitFor();
@@ -142,5 +374,5 @@ try {
   await popup.locator('body').screenshot({ path: 'dist/checks/popup.png' });
   await settings.screenshot({ path: 'dist/checks/settings.png', fullPage: true });
   assert.deepEqual(errors, []);
-  console.log(`Extension passed: direct API, sequential 30-minute track, seeks during an active request, paused playback, cache after reload and worker restart, popup and settings (${calls.length} bounded model requests).`);
+  console.log(`Extension passed: direct API, sequential 30-minute track, seeks during an active request, paused playback, cache after reload and worker restart, playback speed, shadowing, popup and settings (${calls.length} bounded model requests).`);
 } finally { releaseFirst?.(); await context.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

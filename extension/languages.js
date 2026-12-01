@@ -1,5 +1,4 @@
-// Target languages shared by the extension (popup, background) and the local service.
-// The extension build copies this file into the extension as languages.js.
+// Target languages, shared by the popup, settings and the background worker.
 // Subtitles are always translated from English. `code` is the stored setting, the Google
 // Cloud Translation code and part of the episode hash; `name` is shown in the UI and used in
 // model prompts.

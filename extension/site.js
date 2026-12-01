@@ -17,6 +17,7 @@
 //   subtitleTime(video, origin)  seconds on the subtitle track's timeline, or NaN: show nothing
 //   awaitingClock(video)         only the viewer can help the clock now (show the prompt)
 //   clockPolicy, clockState(video)   which clock this is and what it currently believes
+//   pause(video), play(video)       native controls when the player needs stateful playback
 //
 // An adapter is a plain object passed to SubtitlePlayers.register; whatever it leaves out comes
 // from `html5`, the behaviour of an ordinary page with one <video> whose currentTime is the
@@ -82,11 +83,13 @@
     subtitleTime(video) { return this.adBreak() || video.seeking || !Number.isFinite(video.currentTime) ? NaN : video.currentTime; },
     awaitingClock: () => false,
     clockState: video => ({ mediaTime: video?.currentTime }),
+    pause: video => video.pause(),
+    play: video => video.play(),
   };
   const adapters = [];
   const current = () => adapters.find(a => globalThis.SubtitleSites.identify(location.href) === a.id) || html5;
   const site = { get name() { return current().name; }, get id() { return current().id; }, get clockPolicy() { return current().clockPolicy; }, get lengthFrom() { return current().lengthFrom; }, get captionLinger() { return current().captionLinger; } };
-  for (const method of ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'adBreak', 'timelineSeconds', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState']) site[method] = (...args) => current()[method](...args);
+  for (const method of ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'adBreak', 'timelineSeconds', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState', 'pause', 'play']) site[method] = (...args) => current()[method](...args);
   // Only playback pages have a title on screen.
   const contentVideo = site.contentVideo; site.contentVideo = () => site.isWatchPage() ? contentVideo() : undefined;
   scope.SubtitlePlayers = { register(adapter) { adapters.push(Object.setPrototypeOf(adapter, html5)); }, html5, shown, deepFind, largestVideo, adWatcher, markedAd };

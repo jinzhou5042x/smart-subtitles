@@ -11,8 +11,8 @@
     map.set(key, value);
     if (map.size > 64) map.delete(map.keys().next().value);
   }
-  const downloads = new Set(); let stopped = false;
-  function stop() { stopped = true; for (const controller of downloads) controller.abort(); downloads.clear(); }
+  const downloads = new Set(); let stopped = false, active = false;
+  function stop() { stopped = true; captureAdapter?.stop?.(); for (const controller of downloads) controller.abort(); downloads.clear(); }
   window.addEventListener('pagehide', stop);
   const fetchOriginal = window.fetch, openOriginal = XMLHttpRequest.prototype.open;
   const requests = new WeakMap();
@@ -26,6 +26,7 @@
   }
   // What the service's registry entry adds to the general rules below.
   const hints = globalThis.SubtitleSites.service(location.href)?.capture || {};
+  const captureAdapter = globalThis.SubtitleCaptureAdapters?.[globalThis.SubtitleSites.identify(location.href)];
   const subtitleURL = url => /\.(webvtt|vtt|ttml|dfxp|srt|smi)(?:[?#]|$)/i.test(url) || /(?:caption|subtitle)[^?#]*\.xml/i.test(url) || !!hints.subtitle?.test(url);
   const subtitleType = mime => /text\/vtt|application\/(?:ttml|dfxp)\+xml/i.test(mime);
   const metadataURL = url => (/(?:playback|playlist|manifest|asset|\/media\/|\/scenarios\/)/i.test(url) || !!hints.metadata?.test(url)) &&!/\.(mp4|m4s|ts|mpd|m3u8)(?:[?#]|$)/i.test(url);
@@ -34,15 +35,23 @@
   const hlsType = mime => /mpegurl/i.test(mime), dashType = mime => /dash\+xml/i.test(mime);
   // Keys under which playback metadata lists subtitle files whose URLs do not end in a subtitle extension.
   const subtitleKey = key => /caption|subtitle|transcript|timedtext|texttrack/i.test(key);
-  const otherFile = url => /\.(woff2?|ttf|otf|png|jpe?g|gif|webp|svg|css|js|json|mp4|m4s|m4a|ts|aac|mp3)(?:[?#]|$)/i.test(url);
+  // What a response the player received is to us: a subtitle file, a stream manifest, playback metadata, or nothing.
+  const responseKind = (url, mime) => subtitleURL(url) || subtitleType(mime) ? 'subtitle'
+    : hlsURL(url) || hlsType(mime) || dashURL(url) || dashType(mime) ? 'manifest'
+    : metadataURL(url) && /json/i.test(mime) ? 'metadata' : '';
+  const otherFile = url =>/\.(woff2?|ttf|otf|png|jpe?g|gif|webp|svg|css|js|json|mp4|m4s|m4a|ts|aac|mp3)(?:[?#]|$)/i.test(url);
   function emit(data) { if (!stopped && data.page === here()) window.postMessage(data, location.origin); }
   // `declared`: the player's own data named this file as a subtitle track.
   function publish(url, text, page, language = '', duration = 0, timeOrigin = 0, declared = false) {
-    if (typeof text !== 'string' || text.length > 5_000_000 || page !== here()) return;
+    if (typeof text !== 'string' || text.length > 5_000_000 || page !== here()) return false;
+    const normalized = captureAdapter ? captureAdapter.normalize(url, text, page) : null;
+    if (captureAdapter && !normalized) return false;
+    if (normalized) ({ text, language, duration, declared } = normalized);
     let name; try { name = new URL(url, location.href).pathname.split('/').at(-1); } catch { name = 'captions'; }
-    const data = { type: 'smart-subtitles-captured', page, name, text, language, duration, timeOrigin, declared };
+    const data = { type: 'smart-subtitles-captured', page, name: normalized?.name || name, text, language, duration, timeOrigin, declared, automatic: normalized?.automatic === true };
     buffer.push(data); if (buffer.length > 12) buffer.shift(); emit(data);
     report(page, { received: 1 });
+    return true;
   }
   function remote(url) {
     let parsed; try { parsed = new URL(url, location.href); } catch { return null; }
@@ -74,6 +83,7 @@
   async function fetchSubtitle(url, page, language, listed = false, declared = listed) {
     const parsed = remote(url); if (!parsed) return;
     if (!listed && !subtitleURL(parsed.href)) return;
+    if (captureAdapter?.allowFetch(parsed.href) === false) return;
     const key = page + '|' + parsed.href;
     remember(discovered, key, { url: parsed.href, page, language, listed, declared });
     if (stopped || requested.has(key) || Date.now() < (failures.get(key)?.after || 0)) return; requested.add(key);
@@ -85,7 +95,7 @@
       const text = await response.text();
       // A listed URL may also be an HLS playlist of subtitle segments.
       if (/^#EXTM3U/.test(text)) await segments(parsed.href, text, page, language, controller.signal, declared);
-      else publish(parsed.href, text, page, language, 0, 0, declared);
+      else if (!publish(parsed.href, text, page, language, 0, 0, declared)) throw new Error('No usable subtitle content');
       failures.delete(key);
     } catch {
       const count = (failures.get(key)?.count || 0) + 1;
@@ -180,6 +190,7 @@
   // Only inspect playback metadata already returned to the player, and only follow explicit subtitle URLs.
   function metadata(data, page) {
     report(page, { metadata: 1 });
+    if (captureAdapter?.metadata(data, page, captureAPI)) return;
     let count = 0;
     function visit(value, language = '', depth = 0, key = '') {
       if (++count > 40000 || depth > 16 || value === null) return;
@@ -201,24 +212,26 @@
     const page = here(), result = Reflect.apply(fetchOriginal, this, args);
     result.then(response => {
       if (!response.ok || Number(response.headers.get('content-length') || 0) > 5_000_000) return;
-      const mime = response.headers.get('content-type') || '';
-      if (subtitleURL(response.url) || subtitleType(mime)) response.clone().text().then(text => publish(response.url, text, page)).catch(() => {});
-      else if (hlsURL(response.url) || hlsType(mime) || dashURL(response.url) || dashType(mime)) response.clone().text().then(text => inspect(response.url, text, page, mime)).catch(() => {});
-      else if (metadataURL(response.url) && /json/i.test(mime)) response.clone().json().then(data => metadata(data, page)).catch(() => {});
+      const mime = response.headers.get('content-type') || '', kind = responseKind(response.url, mime);
+      if (kind === 'subtitle') response.clone().text().then(text => publish(response.url, text, page)).catch(() => {});
+      else if (kind === 'manifest') response.clone().text().then(text => inspect(response.url, text, page, mime)).catch(() => {});
+      else if (kind === 'metadata') response.clone().json().then(data => metadata(data, page)).catch(() => {});
     }).catch(() => {}); return result;
   };
   XMLHttpRequest.prototype.open = function (...args) {
     requests.set(this, { url: String(args[1]), page: here() });
     this.addEventListener('load', () => {
       const request = requests.get(this); if (!request || this.status < 200 || this.status >= 300) return;
-      const url = this.responseURL || request.url, mime = this.getResponseHeader('content-type') || '';
+      const url = this.responseURL || request.url, mime = this.getResponseHeader('content-type') || '', kind = responseKind(url, mime);
       try {
-        if (subtitleURL(url) || subtitleType(mime)) {
+        if (kind === 'subtitle') {
           if (!this.responseType || this.responseType === 'text') publish(url, this.responseText, request.page);
+          else if (this.responseType === 'json') publish(url, JSON.stringify(this.response), request.page);
           else if (this.responseType === 'arraybuffer' && this.response.byteLength < 5_000_000) publish(url, new TextDecoder().decode(this.response), request.page);
-        } else if (hlsURL(url) || hlsType(mime) || dashURL(url) || dashType(mime)) {
+          else if (this.responseType === 'blob' && this.response?.size <= 5_000_000) this.response.text().then(text => publish(url, text, request.page)).catch(() => {});
+        } else if (kind === 'manifest') {
           if (!this.responseType || this.responseType === 'text') inspect(url, this.responseText, request.page, mime);
-        } else if (metadataURL(url) && /json/i.test(mime)) {
+        } else if (kind === 'metadata') {
           if (this.responseType === 'json') metadata(this.response, request.page);
           else if (!this.responseType || this.responseType === 'text') metadata(JSON.parse(this.responseText), request.page);
         }
@@ -227,7 +240,11 @@
     return Reflect.apply(openOriginal, this, args);
   };
   // A <track src> can be loaded directly without touching its enabled/disabled mode.
-  function scanTracks() { for (const t of document.querySelectorAll('video track[src]')) void fetchSubtitle(t.src, here(), t.srclang || '', false, true); }
+  function scanTracks() {
+    try { captureAdapter?.scan(captureAPI); } catch { /* player startup or navigation */ }
+    for (const t of document.querySelectorAll('video track[src]')) void fetchSubtitle(t.src, here(), t.srclang || '', false, true);
+  }
+  const captureAPI = { here, fetchSubtitle, active: () => active, status: (state, detail) => emit({ type: 'smart-subtitles-track-state', page: here(), state, detail }) };
   function retryDiscovered() {
     for (const item of [...discovered.values()]) {
       if (item.page === here()) void fetchSubtitle(item.url, item.page, item.language, item.listed, item.declared);
@@ -235,23 +252,32 @@
   }
   let lastReplay = 0;
   window.addEventListener('message', e => {
-    if (e.source === window && e.origin === location.origin) {
-      if (e.data?.type === 'smart-subtitles-resource-result') {
-        const pending = resourceRequests.get(e.data.id);
-        if (pending && pending.page === e.data.page && e.data.page === here() && (e.data.error || (typeof e.data.text === 'string' && e.data.text.length <= 5_000_000))) pending.finish(e.data.error ? new Error(e.data.error) : null, e.data);
-        return;
-      }
-      if (e.data?.type === 'smart-subtitles-stop') { stop(); return; }
-      if (e.data?.type === 'smart-subtitles-resume') { stopped = false; for (const data of buffer) emit(data); retryDiscovered(); scanTracks(); return; }
+    if (e.source !== window || e.origin !== location.origin) return;
+    const message = e.data;
+    if (message?.type === 'smart-subtitles-active') {
+      active = message.enabled === true; if (!active) captureAdapter?.stop?.();
+      return;
     }
-    if (e.source !== window || e.origin !== location.origin || e.data?.type !== 'smart-subtitles-replay' || Date.now() - lastReplay < 1000) return;
+    if (message?.type === 'smart-subtitles-resource-result') {
+      const pending = resourceRequests.get(message.id);
+      if (pending && pending.page === message.page && message.page === here() && (message.error || (typeof message.text === 'string' && message.text.length <= 5_000_000))) pending.finish(message.error ? new Error(message.error) : null, message);
+      return;
+    }
+    if (message?.type === 'smart-subtitles-stop') { stop(); return; }
+    if (message?.type === 'smart-subtitles-resume') { stopped = false; for (const data of buffer) emit(data); retryDiscovered(); scanTracks(); return; }
+    if (message?.type !== 'smart-subtitles-replay' || Date.now() - lastReplay < 1000) return;
     lastReplay = Date.now();
-    if (e.data.retry) {
+    if (message.retry) {
       stopped = false; failures.clear();
+      captureAdapter?.retry();
       for (const item of [...manifestCopies.values()]) if (item.page === here()) inspect(item.url, item.text, item.page, item.mime);
       retryDiscovered();
     }
     for (const data of buffer) emit(data); scanTracks(); report(here());
   });
   setInterval(() => { if (!stopped) { scanTracks(); retryDiscovered(); } }, 2000);
+  scanTracks();
+  for (const event of ['yt-navigate-finish', 'yt-player-updated', 'yt-page-data-updated']) {
+    if (captureAdapter) window.addEventListener(event, () => { if (!stopped) scanTracks(); });
+  }
 })();

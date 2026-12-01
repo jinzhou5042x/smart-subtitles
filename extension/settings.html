@@ -6,7 +6,11 @@
   <header class="top"><h1>Smart Subtitles</h1><span id="version" class="version"></span></header>
 
   <section aria-labelledby="translatorHeading">
-    <h2 id="translatorHeading">Translator</h2>
+    <h2 id="translatorHeading">Translation</h2>
+    <div class="group">
+      <div class="item"><label for="target">Translate into</label><select id="target" class="inline"></select></div>
+    </div>
+    <p id="targetResult" class="feedback" role="status" aria-live="polite"></p>
     <div id="kinds"></div>
 
     <!-- The open provider's setup; settings.js places it under that provider's row. -->
@@ -32,7 +36,8 @@
       <form class="panel" id="cloud" hidden novalidate>
         <div class="fields">
           <div class="field" id="keyRow"><label for="key">API key</label><div class="stack"><p id="keySaved" class="saved" hidden><span id="keyMask"></span><span class="key-actions"><button id="changeKey" type="button" class="link">Change</button><button id="remove" type="button" class="link">Remove</button></span></p><input id="key" type="password" autocomplete="new-password" spellcheck="false"><span class="hint" id="keyHint"><a id="guide" target="_blank" rel="noopener">Get a key&nbsp;↗</a><button id="cancelKey" type="button" class="link" hidden>Cancel</button></span></div></div>
-          <div class="field" id="modelRow"><label for="model">Model</label><input id="model" autocomplete="off" spellcheck="false" placeholder="Model name from your provider"></div>
+          <div class="field" id="modelRow"><label for="modelChoice">Model</label><div class="stack"><select id="modelChoice"></select><input id="model" autocomplete="off" spellcheck="false" placeholder="Model name from your provider" aria-label="Model name"></div></div>
+          <div class="field" id="cloudEffortRow"><label for="cloudEffort">Effort</label><select id="cloudEffort"></select></div>
           <div class="field" id="regionRow"><label for="region">Region</label><select id="region"></select></div>
           <div class="field" id="endpointRow"><label for="baseUrl">Server</label><div class="stack"><input id="baseUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://your-provider.example/v1"><span id="endpointHelp" class="hint"></span></div></div>
         </div>
@@ -49,15 +54,38 @@
   <section aria-labelledby="subtitlesHeading">
     <h2 id="subtitlesHeading">Subtitles</h2>
     <div class="group">
-      <div class="item"><label for="target">Translate into</label><select id="target" class="inline"></select></div>
       <div class="item"><label for="fontSize">Size</label><div class="range"><input id="fontSize" type="range" min="18" max="100"><output id="fontSizeValue" for="fontSize"></output></div></div>
-      <div class="item storage"><p>Saved translations <span id="cacheBytes" class="muted">Checking…</span></p><button id="clear" type="button" class="secondary" aria-haspopup="dialog">Clear…</button></div>
+      <figure class="preview" aria-label="Preview">
+        <div class="screen" id="preview"><p class="line translated" id="previewTranslated" dir="auto"></p><p class="line original" id="previewOriginal">I don’t think we should go there tonight.</p></div>
+        <figcaption>As it looks on a 1280-pixel-wide player. Drag the subtitles on the video to move them.</figcaption>
+      </figure>
     </div>
     <p id="subtitlesResult" class="feedback" role="status" aria-live="polite"></p>
   </section>
 
+  <section aria-labelledby="exportHeading">
+    <h2 id="exportHeading">TXT export</h2>
+    <p class="intro">Download from the <svg class="glyph" viewBox="0 0 20 20" aria-label="download"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg> button in the popup.</p>
+    <div class="group">
+      <div class="item"><label for="exportTimestamps"><span>Include timestamps</span><span class="sub">Each subtitle with its start and end time.</span></label><span class="switch"><input id="exportTimestamps" type="checkbox" role="switch"><span aria-hidden="true"></span></span></div>
+      <div class="item"><label for="exportTranslation"><span>Include translation</span><span class="sub">The translation under each original line.</span></label><span class="switch"><input id="exportTranslation" type="checkbox" role="switch"><span aria-hidden="true"></span></span></div>
+    </div>
+    <p class="hint below">With both off, the original text reads as paragraphs of about 100 words.</p>
+    <p id="exportResult" class="feedback" role="status" aria-live="polite"></p>
+  </section>
+
+  <section aria-labelledby="databaseHeading">
+    <h2 id="databaseHeading">Saved subtitles</h2>
+    <p class="intro">Reloading a video reuses its saved translations instead of translating again.</p>
+    <div class="group">
+      <div class="item"><p class="label"><span>Stored in</span><span class="sub" id="cacheFolderStatus">Checking…</span></p><span class="item-actions"><button id="browserStorage" type="button" class="link" hidden>Use browser</button><button id="reconnectFolder" type="button" class="primary" hidden>Reconnect</button><button id="chooseFolder" type="button" class="secondary">Choose folder…</button></span></div>
+      <div class="item"><p class="label"><span>Translations</span><span class="sub" id="cacheBytes">Checking…</span></p><button id="clear" type="button" class="secondary" aria-haspopup="dialog">Clear…</button></div>
+    </div>
+    <p class="hint below">A folder keeps originals and translations as readable files outside this browser, grouped by subtitles, language and translator.</p>
+    <p id="databaseResult" class="feedback" role="status" aria-live="polite"></p>
+  </section>
   <footer><a href="https://github.com/jinzhou5042x/smart-subtitles#readme" target="_blank" rel="noopener">User guide</a><a href="legal.html" target="_blank">Privacy</a><a href="https://github.com/jinzhou5042x/smart-subtitles/issues" target="_blank" rel="noopener">Feedback</a></footer>
 </main>
-<dialog id="clearDialog"><h2>Clear saved translations?</h2><p>Videos will be translated again. Sign-ins and keys stay.</p><div class="actions"><button id="cancelClear" type="button" class="secondary">Keep</button><button id="confirmClear" type="button" class="primary destructive">Clear</button></div></dialog>
+<dialog id="clearDialog"><h2>Clear saved translations?</h2><p>Deletes translations from browser storage and your connected database folder. Original subtitle files, sign-ins and keys stay. Videos will be translated again.</p><div class="actions"><button id="cancelClear" type="button" class="secondary">Keep</button><button id="confirmClear" type="button" class="primary destructive">Clear</button></div></dialog>
 <script type="module" src="settings.js"></script>
 </body></html>

@@ -22,7 +22,7 @@ const shot = (page, file, width, height, scale = 1) => execFileSync(chrome, ['--
 // The real popup, rendered with sample settings and status.
 // height: the popup's rendered height for this state, so the image ends where the popup does.
 async function popup(target, info, height) {
-  const stub = `globalThis.chrome = { runtime: { sendMessage: async m => m.type === 'settings' ? { ok: true, data: { enabled: true, target: '${target}', provider: 'builtin', fontSize: 60 } } : { ok: true, data: {} } },
+  const stub = `globalThis.chrome = { runtime: { sendMessage: async m => m.type === 'settings' ? { ok: true, data: { enabled: true, target: '${target}', provider: 'builtin', fontSize: 60, playbackRate: 1, pauseAfterLine: false, repeatLine: 1 } } : { ok: true, data: {} } },
     tabs: { query: async () => [{ id: 1, url: 'https://www.hulu.com/watch/sample' }], sendMessage: async () => (${JSON.stringify({ video: true, ...info })}), create() {} } };`;
   const html = (await readFile(path.join(root, 'extension/popup.html'), 'utf8'))
     .replace('href="popup.css"', `href="${ext('popup.css')}"`).replace('src="icon.svg"', `src="${ext('icon.svg')}"`)
@@ -43,16 +43,16 @@ body{margin:0;width:1280px;height:800px;overflow:hidden;font-family:system-ui,"S
 .popup{position:absolute;right:40px;top:96px;width:360px;border-radius:14px;box-shadow:0 18px 50px #0008;overflow:hidden}
 .popup img{display:block;width:360px}
 h1{position:absolute;left:40px;top:28px;margin:0;font-size:30px;font-weight:650}
-p{position:absolute;left:40px;top:612px;width:860px;margin:0;font-size:22px;line-height:1.5;color:#c9d1d9}
+p{position:absolute;left:40px;top:612px;width:820px;margin:0;font-size:22px;line-height:1.5;color:#c9d1d9}
 .mark{color:#3fd18b}
 </style></head><body><h1>${title}</h1>
 <div class="video"><div class="skyline"></div><div class="subs"><div class="t">${translation}</div><div class="o">${original}</div></div></div>
 <div class="popup"><img src="${popupImage}"></div><p>${caption}</p></body></html>`;
 
 const screens = [
-  ['screenshot-1.png', 'Understand every line, <span class="mark">in your language</span>', 'Il m’a fait porter le chapeau.', 'He threw me under the bus.', await popup('fr', { tone: 'done', status: 'Subtitles ready', detail: 'Saved in this browser', total: 2310, translated: 2310, complete: true, elapsedMs: 452000, usage: { input: 61840, cachedInput: 38200, output: 70510, reasoning: 3120 } }, 343),
+  ['screenshot-1.png', 'Understand every line, <span class="mark">in your language</span>', 'Il m’a fait porter le chapeau.', 'He threw me under the bus.', await popup('fr', { tone: 'done', status: 'Subtitles ready', detail: 'Saved in this browser', total: 2310, translated: 2310, complete: true, elapsedMs: 452000, usage: { input: 61840, cachedInput: 38200, output: 70510, reasoning: 3120 } }, 600),
     'The original English subtitles stay on screen, with a natural translation right above them. Use browser translation or connect your own cloud translator.'],
-  ['screenshot-2.png', 'Choose <span class="mark">your translator</span>', 'Genial. Justo lo que me faltaba.', 'Oh, great. Just what I needed.', await popup('es', { tone: 'working', status: 'Translating subtitles…', detail: '412 / 2,310 lines, in order from the start', total: 2310, translated: 412, elapsedMs: 92000, usage: { input: 30920, cachedInput: 0, output: 12580, reasoning: 640 } }, 357),
+  ['screenshot-2.png', 'Choose <span class="mark">your translator</span>', 'Genial. Justo lo que me faltaba.', 'Oh, great. Just what I needed.', await popup('es', { tone: 'working', status: 'Translating subtitles…', detail: '412 / 2,310 lines, in order from the start', total: 2310, translated: 412, elapsedMs: 92000, usage: { input: 30920, cachedInput: 0, output: 12580, reasoning: 640 } }, 600),
     'Pick a language and a translator. Subtitles translate in order from the beginning; drag them up or down, and set the size you like.']
 ];
 for (const [file, title, translation, original, popupImage, caption] of screens) {

@@ -32,7 +32,7 @@ test('SRT and VTT parsing preserves timing and strips markup', () => {
 });
 test('playhead respects half-open intervals after forward/backward seeks', () => {
   const cues = [C.cue(0, 2, 'a'), C.cue(2, 4, 'b')];
-  assert.equal(C.active(cues, 2)[0].text, 'b'); assert.equal(C.active(cues, 0)[0].text, 'a'); assert.deepEqual(C.active(cues, 4), []);
+  assert.equal(C.onScreen(cues, 2)[0].text, 'b'); assert.equal(C.onScreen(cues, 0)[0].text, 'a'); assert.deepEqual(C.onScreen(cues, 4), []);
   // Subtitles written one frame apart do not blink off between them; real pauses stay empty.
   const timed = [{ id: 'a', start: 5.007, end: 6.34 }, { id: 'b', start: 6.373, end: 8.273 }, { id: 'c', start: 9, end: 10 }];
   const at = time => C.onScreen(timed, time).map(c => c.id).join();
@@ -46,18 +46,13 @@ test('playhead respects half-open intervals after forward/backward seeks', () =>
   const overlapping = [{ id: 'x', start: 1, end: 3 }, { id: 'y', start: 2, end: 3 }, { id: 'z', start: 3.05, end: 4 }];
   assert.deepEqual(C.onScreen(overlapping, 3.02).map(c => c.id), ['x', 'y'], 'everything that ended together is held together');
 });
-test('lookahead skips expired/cached cues and does not merge across scene gaps', () => {
-  const cues = [C.cue(0, 2, 'old'), C.cue(3, 5, 'current'), C.cue(6, 8, 'next'), C.cue(30, 33, 'new scene')];
-  const batch = C.batch(cues, 4, new Map([[cues[1].id, true]]), 60);
-  assert.deepEqual(batch.map(c => c.text), ['next']);
-});
 test('the source subtitle language is decided by its text: English passes, Spanish does not', () => {
   const cues = lines => lines.map((text, i) => C.cue(i * 2, i * 2 + 1, text));
   const english = cues(["So you leave your couch for Ben and not for me, huh?", "I don't think I've ever introduced myself to you.", '[man coughing]', "What are you guys up to today?", "It's called a murder."]);
   const spanish = cues(['¿Así que dejas tu sofá por Ben y no por mí?', 'No creo que me haya presentado.', '[hombre tose]', '¿Qué van a hacer hoy?', 'Se llama un asesinato.']);
-  assert.ok(C.englishShare(english) > 0.3); assert.equal(C.isEnglish(english), true);
-  assert.ok(C.englishShare(spanish) < 0.05); assert.equal(C.isEnglish(spanish), false);
-  assert.equal(C.isEnglish(cues(['♪ ♪', '[music]'])), false);
+  assert.equal(C.sourceLanguage(english), 'en');
+  assert.equal(C.sourceLanguage(spanish), 'other');
+  assert.notEqual(C.sourceLanguage(cues(['♪ ♪', '[music]'])), 'en');
 });
 test('only subtitles clearly in another language are rejected; undecided text falls back to English', () => {
   const cues = lines => lines.map((text, i) => C.cue(i * 2, i * 2 + 1, text));

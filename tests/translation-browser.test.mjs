@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { endpoint, validateWindow, validateSegments, cacheKeys, translateRemote } from '../extension/translation.js';
+import { endpoint, PROVIDERS, effortFor, effortsOf, effortLabels } from '../extension/translators.js';
+import { validateWindow, validateSegments, cacheKeys, translateRemote, parseModelSegments } from '../extension/translation.js';
 const cues = [{ id: 'a', text: 'Hello\nthere & you.', start: 1, end: 3 }, { id: 'b', text: 'Fine.', start: 3, end: 4 }];
 const request = { cues, session: 'video1', epoch: 'one', context: [], title: 'Test' };
 test('custom endpoints require HTTPS except explicit loopback; presets cannot leak keys to another host', () => {
@@ -16,6 +17,10 @@ test('cache identity includes source, timestamps, language, provider, model and 
   assert.deepEqual(keys, await cacheKeys(request, s, { ...p, key: 'replacement' }));
   for (const changed of [{ ...p, model: 'two' }, { ...p, baseUrl: 'http://localhost:1234/v1' }]) assert.notDeepEqual(keys, await cacheKeys(request, s, changed));
   assert.notDeepEqual(keys, await cacheKeys(request, { ...s, target: 'zh-CN' }, p));
+  assert.notDeepEqual(keys, await cacheKeys(request, { ...s, provider: 'openai' }, p));
+  assert.notDeepEqual(keys, await cacheKeys({ ...request, sourceHash: 'a'.repeat(64) }, s, p));
+  assert.notDeepEqual(keys, await cacheKeys(request, s, { ...p, effort: 'high' }));
+  assert.deepEqual(keys, await cacheKeys({ ...request, session: 'new-signed-route', epoch: 'new', title: 'Changed title', cues: cues.map(c => ({ ...c, id: 'new-' + c.id })) }, s, p), 'temporary session and cue IDs cannot invalidate content-based cache');
 });
 test('Google uses direct API, counts Unicode characters and preserves cue timing', async () => {
   let sent;
@@ -39,6 +44,20 @@ test('cloud adapters parse provider output with exact IDs and reject missing or 
 test('API error messages do not expose provider responses or credentials', async () => {
   await assert.rejects(translateRemote({ provider: 'google', target: 'es' }, { key: 'secret-key' }, request, undefined, async () => new Response('secret-key', { status: 401 })), error => !error.message.includes('secret-key') && error.needsUser);
 });
+test('model diagnostics distinguish a missing array, missing lines and extra lines without recording reply text', () => {
+  const cases = [
+    [{ translations: ['private-response'] }, { reason: 'missing_segments_array', received: null }],
+    [{ segments: [{ id: 'a', text: 'private-response' }] }, { reason: 'count_mismatch', received: 1, missing: 1 }],
+    [{ segments: [...cues.map(c => ({ id: c.id, text: 'private-response' })), { id: 'other', text: 'private-response' }] }, { reason: 'count_mismatch', received: 3, unexpected: 1 }],
+  ];
+  for (const [body, expected] of cases) {
+    assert.throws(() => parseModelSegments(JSON.stringify(body), cues), error => {
+      assert.equal(error.code, 'subtitle_response_invalid'); assert.equal(error.diagnostic.expected, 2);
+      for (const [key, value] of Object.entries(expected)) assert.equal(error.diagnostic[key], value);
+      assert.doesNotMatch(JSON.stringify(error.diagnostic) + error.message, /private-response|Hello|Fine/); return true;
+    });
+  }
+});
 test('validated context retains bounded accepted translations and drops unrelated fields', () => {
  const r = validateWindow({ ...request, context: [{ ...cues[0], translation: '译文', credential: 'never-send' }, { ...cues[1], translation: 'x'.repeat(7000) }] });
  assert.equal(r.context[0].translation, '译文'); assert.equal(r.context[1].translation.length, 6000);
@@ -49,7 +68,7 @@ const ok = provider => provider === 'claude' ? { content: [{ type: 'text', text:
   : provider === 'openai' ? { status: 'completed', output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(reply) }] }] }
   : { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(reply) } }] };
 const profileFor = provider => ({ key: 'k', ...(provider === 'qwen' ? { baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' } : {}) });
-async function sent(provider) { let body; await translateRemote({ provider, target: 'es' }, profileFor(provider), request, undefined, async (url, o) => { body = { url, ...JSON.parse(o.body), headers: o.headers }; return Response.json(ok(provider)); }); return body; }
+async function sent(provider, extra = {}) { let body; await translateRemote({ provider, target: 'es' }, { ...profileFor(provider), ...extra }, request, undefined, async (url, o) => { body = { url, ...JSON.parse(o.body), headers: o.headers }; return Response.json(ok(provider)); }); return body; }
 test('each provider gets its documented request: JSON output, no default thinking, current models', async () => {
   const openai = await sent('openai');
   assert.equal(openai.url, 'https://api.openai.com/v1/responses'); assert.equal(openai.text.format.type, 'json_schema'); assert.equal(openai.text.format.strict, true); assert.equal(openai.reasoning.effort, 'low'); assert.equal(openai.store, false);
@@ -62,6 +81,35 @@ test('each provider gets its documented request: JSON output, no default thinkin
   assert.equal(qwen.model, 'qwen3.8-flash'); assert.equal(qwen.enable_thinking, false); assert.equal(qwen.response_format.type, 'json_object');
   assert.match(JSON.stringify(qwen.messages), /JSON/, 'JSON mode requires the word JSON in the prompt');
   assert.throws(() => endpoint('qwen', { baseUrl: 'https://evil.example/compatible-mode/v1' }));
+});
+test('each API provider lists its models with the effort levels they accept; the chosen effort reaches the request', async () => {
+  for (const id of ['openai', 'claude', 'deepseek', 'qwen']) {
+    const preset = PROVIDERS[id];
+    assert.ok(preset.models.some(([model]) => model === preset.model), `${id}: the default model is listed`);
+    for (const [model, , levels] of preset.models) assert.ok(levels.length && levels.includes(effortFor(id, model)), `${id} ${model}: a valid default effort`);
+  }
+  assert.equal(effortFor('openai', 'gpt-6.2-sol', 'none'), 'low', 'a level the model rejects falls back to the default');
+  assert.equal(effortFor('openai', 'gpt-6-luna', 'high'), 'high');
+  assert.equal(effortFor('claude', 'claude-next-model', 'high'), '', 'a model entered by name gets no effort');
+  assert.deepEqual(effortsOf('google', ''), []); assert.deepEqual(effortsOf('custom', 'llama'), []);
+  assert.deepEqual(effortLabels(['low', 'medium', 'max']).map(([, label]) => label), ['Low · fastest', 'Medium', 'Max · slowest']);
+
+  assert.equal((await sent('claude', { model: 'claude-opus-5-5', effort: 'xhigh' })).output_config.effort, 'xhigh');
+  assert.equal((await sent('claude', { model: 'claude-next-model' })).output_config, undefined, 'an unknown family gets neither effort nor schema');
+  assert.equal((await sent('openai', { model: 'gpt-6-luna', effort: 'none' })).reasoning.effort, 'none');
+  const deep = await sent('deepseek', { model: 'deepseek-v4-pro', effort: 'high' });
+  assert.deepEqual(deep.thinking, { type: 'enabled' }); assert.equal(deep.reasoning_effort, 'high'); assert.equal(deep.max_tokens, undefined, 'room for reasoning');
+  const deepOff = await sent('deepseek', { effort: 'none' });
+  assert.deepEqual(deepOff.thinking, { type: 'disabled' }); assert.equal(deepOff.reasoning_effort, undefined); assert.equal(deepOff.max_tokens, 8192);
+  const qwen = await sent('qwen', { model: 'qwen4-max', effort: 'medium' });
+  assert.equal(qwen.enable_thinking, true); assert.equal(qwen.reasoning_effort, 'medium'); assert.equal(qwen.response_format.type, 'json_object');
+});
+test('choosing the provider default effort keeps the saved translations; another effort keeps its own', async () => {
+  const s = { target: 'es', provider: 'claude' }, before = await cacheKeys(request, s, { model: 'claude-haiku-5-5' });
+  assert.deepEqual(before, await cacheKeys(request, s, { model: 'claude-haiku-5-5', effort: 'low' }));
+  assert.notDeepEqual(before, await cacheKeys(request, s, { model: 'claude-haiku-5-5', effort: 'high' }));
+  const ds = { target: 'es', provider: 'deepseek' };
+  assert.deepEqual(await cacheKeys(request, ds, { model: 'deepseek-flash' }), await cacheKeys(request, ds, { model: 'deepseek-flash', effort: 'none' }));
 });
 async function failed(provider, status, body, headers = {}) {
   return translateRemote({ provider, target: 'es' }, profileFor(provider), request, undefined, async () => Response.json(body, { status, headers })).then(() => null, e => e);
@@ -92,4 +140,11 @@ test('cut-off, refused and empty replies are retried rather than shown', async (
     const error = await translateRemote({ provider, target: 'es' }, profileFor(provider), request, undefined, async () => Response.json(body)).then(() => null, e => e);
     assert.ok(error && error.needsUser === false, `${provider} ${JSON.stringify(body)}`);
   }
+});
+test('a line returned in English is rejected as untranslated before anything is saved', () => {
+  const lines = [{ id: 'a', text: 'dollars, which are things like stocks,', start: 0, end: 1 }, { id: 'b', text: 'OK.', start: 1, end: 2 }];
+  const reply = JSON.stringify({ segments: [{ id: 'a', text: 'Dollars, which are things like stocks' }, { id: 'b', text: 'OK.' }] });
+  assert.throws(() => parseModelSegments(reply, lines, 'zh-CN'), e => e.diagnostic.reason === 'untranslated' && e.diagnostic.copied === 1 && !JSON.stringify(e.diagnostic).includes('stocks'));
+  assert.equal(parseModelSegments(reply, lines, 'en').length, 2, 'not for an English target');
+  assert.equal(parseModelSegments(JSON.stringify({ segments: [{ id: 'a', text: '美元，比如股票，' }, { id: 'b', text: 'OK.' }] }), lines, 'zh-CN').length, 2, 'a short line may stay as it is');
 });

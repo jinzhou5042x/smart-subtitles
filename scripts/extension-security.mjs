@@ -3,8 +3,12 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 // An explicit release inventory prevents local files and native helpers entering the ZIP.
-const files = new Set(`THIRD_PARTY_LICENSE.txt async.js auth-callback.html auth-callback.js background.js builtin.js cache.js capture.js chatgpt-connection.js chatgpt-permissions.js chatgpt-runtime.html chatgpt-runtime.js chatgpt-worker.js content.js core.js icon.svg icons/icon-128.png icons/icon-16.png icons/icon-32.png icons/icon-48.png languages.js legal.html manifest.json network.js overlay.js players/disney.js players/hulu.js popup-player.js popup.css popup.html popup.js probe.js profiles.js session.js settings.css settings.html settings.js site.js sites.js subtitle-resource.js tracks.js vault.js translation.js ttml.js`.split(' '));
-const hosts = ['https://*.hulu.com/*', 'https://hulu.com/*', 'https://*.disneyplus.com/*', 'https://disneyplus.com/*', 'https://*.dssott.com/*', 'https://*.dssedge.com/*'];
+const files = new Set(`THIRD_PARTY_LICENSE.txt async.js auth-callback.html auth-callback.js background.js builtin.js cache.js capture.js chatgpt-connection.js chatgpt-permissions.js chatgpt-runtime.html chatgpt-runtime.js chatgpt-worker.js content.js core.js icon.svg icons/icon-128.png icons/icon-16.png icons/icon-32.png icons/icon-48.png languages.js legal.html manifest.json network.js overlay.js players/disney.js players/hulu.js popup-player.js popup.css popup.html popup.js probe.js profiles.js session.js settings.css settings.html settings.js site.js sites.js subtitle-resource.js tracks.js vault.js translation.js translators.js ttml.js ui.js units.js`.split(' '));
+files.add('subtitle-export.js');
+files.add('track-cache.js');
+files.add('capture/youtube.js'); files.add('players/youtube.js');
+const pageHosts = ['https://*.hulu.com/*', 'https://hulu.com/*', 'https://*.disneyplus.com/*', 'https://disneyplus.com/*', 'https://*.youtube.com/*', 'https://youtube.com/*', 'https://*.youtube-nocookie.com/*', 'https://youtube-nocookie.com/*'];
+const hosts = [...pageHosts, 'https://*.dssott.com/*', 'https://*.dssedge.com/*'];
 export async function checkExtensionSecurity(directory) {
   const manifest = JSON.parse(await readFile(path.join(directory, 'manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
@@ -13,7 +17,7 @@ export async function checkExtensionSecurity(directory) {
   assert.ok(!manifest.externally_connectable && !manifest.update_url && !manifest.sandbox, 'No external messaging, private updater, or sandboxed remote code');
   assert.ok(!manifest.optional_permissions?.length);
   assert.deepEqual([...(manifest.optional_host_permissions || [])].sort(), ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*'].sort());
-  for (const script of manifest.content_scripts) assert.ok(script.matches.every(host => hosts.slice(0, 4).includes(host)), 'Content scripts must stay on supported video sites');
+  for (const script of manifest.content_scripts) assert.ok(script.matches.every(host => pageHosts.includes(host)), 'Content scripts must stay on supported video sites');
   assert.deepEqual(manifest.web_accessible_resources, [{ resources: ['auth-callback.html'], matches: ['https://auth.openai.com/*', 'http://127.0.0.1/*'] }]);
   const csp = manifest.content_security_policy?.extension_pages || '';
   assert.deepEqual(csp.split(';').map(s => s.trim()).filter(s => s.startsWith('connect-src')), ['connect-src https: http://localhost:* http://127.0.0.1:*'], 'Connection policy must use browser-supported sources and restrict HTTP to loopback');

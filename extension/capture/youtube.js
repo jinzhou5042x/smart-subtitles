@@ -1,0 +1,259 @@
+// YouTube's own captions, not a scraping service or a second player client.
+// Measured 2026-10-27: watch uses ?v= identity, video.html5-main-video has no TextTracks,
+// initial player data declares English ASR at /api/timedtext, and its bare signed URL can
+// return an empty body while native captions work. Capture the player's actual response too;
+// never generate tokens, switch accounts, or change the player's requests. If necessary,
+// briefly load its caption module and restore the viewer's caption preference afterwards.
+(function (scope) {
+  const stamp = seconds => {
+    const ms = Math.max(0, Math.round(seconds * 1000)), pad = (n, width = 2) => String(n).padStart(width, '0');
+    return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}.${pad(ms % 1000, 3)}`;
+  };
+  const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Automatic captions break lines anywhere ("…marking the / biggest US bank collapse in nearly 2 /
+  // years."). A translator given fragments moves words between lines or merges them, so the words are
+  // joined into sentences, each shown from its first word until the next sentence (or shortly after
+  // its last word's caption). A new speaker (>>), a long silence or a very long sentence also ends one.
+  const SENTENCE_END = /[.?!…]["'”’)\]]*$/, ABBREVIATION = /^(?:mr|mrs|ms|dr|st|jr|sr|vs|etc|e\.g|i\.e)\.$|^(?:[a-z]\.){2,}$/i;
+  const MAX_WORDS = 32, SILENCE = 2.5;
+  function wordsOf(cue) {
+    const words = (cue.words || []).filter(w => Number.isFinite(w.t));
+    // One time for the whole line (manual-style or XML captions): spread its words over the line.
+    if (new Set(words.map(w => w.t)).size > 1) return words.map(w => ({ ...w, t: Math.min(Math.max(w.t, cue.start), cue.end), end: cue.end }));
+    const tokens = cue.text.split(/\s+/).filter(Boolean), total = tokens.reduce((n, w) => n + w.length + 1, 0);
+    let done = 0;
+    return tokens.map(text => { const t = cue.start + (cue.end - cue.start) * done / total; done += text.length + 1; return { t, text, end: cue.end }; });
+  }
+  function sentences(cues) {
+    const groups = []; let group = [];
+    const flush = () => { if (group.length) groups.push(group); group = []; };
+    for (const word of cues.flatMap(wordsOf)) {
+      const last = group.at(-1);
+      if (last && (word.text.startsWith('>>') || word.t - last.t > SILENCE)) flush();
+      group.push(word);
+      if (SENTENCE_END.test(word.text) && !ABBREVIATION.test(word.text)) flush();
+      else if (group.length >= MAX_WORDS) {
+        // Too long to read at once: cut after its last comma, or here.
+        const comma = group.findLastIndex((w, i) => i >= 8 && /[,;:]$/.test(w.text));
+        const rest = comma >= 0 ? group.splice(comma + 1) : [];
+        flush(); group = rest;
+      }
+    }
+    flush();
+    return groups.map((words, i) => {
+      const start = words[0].t, last = words.at(-1), next = groups[i + 1]?.[0].t ?? Infinity;
+      const end = Math.min(next, Math.max(last.end, last.t + 0.3));
+      return { start, end: Math.max(end, Math.min(next, start + 0.3)), text: words.map(w => w.text).join(' ') };
+    }).filter(cue => cue.end > cue.start);
+  }
+  function parseCaptions(text, automatic = false, parseXml = value => new DOMParser().parseFromString(value, 'application/xml')) {
+    if (!text.trim() || text.length > 5_000_000) throw new Error('Empty or oversized captions');
+    let cues = [];
+    if (/^\s*\{/.test(text)) {
+      const data = JSON.parse(text);
+      if (!Array.isArray(data.events) || data.events.length > 50000) throw new Error('Invalid JSON3 captions');
+      for (const event of data.events) {
+        if (!Array.isArray(event.segs)) continue;
+        const value = event.segs.map(seg => typeof seg.utf8 === 'string' ? seg.utf8 : '').join('');
+        if (!value.trim()) continue;
+        const start = Number(event.tStartMs) / 1000, end = start + Number(event.dDurationMs) / 1000;
+        // Automatic captions time every word (tOffsetMs); kept to cut sentences at the right moment.
+        const words = event.segs.flatMap(seg => typeof seg.utf8 === 'string' ? seg.utf8.split(/\s+/).filter(Boolean).map(text => ({ t: start + (Number(seg.tOffsetMs) || 0) / 1000, text })) : []);
+        const previous = cues.at(-1);
+        if (event.aAppend && previous && previous.window === event.wWinId && start <= previous.end && end - previous.start <= 12) {
+          previous.text += value; previous.end = Math.max(previous.end, end); previous.words.push(...words);
+        } else cues.push({ start, end, text: value, window: event.wWinId, words });
+      }
+    } else if (/^\s*</.test(text)) {
+      const xml = parseXml(text);
+      if (!xml || xml.querySelector('parsererror')) throw new Error('Invalid caption XML');
+      const legacy = xml.documentElement.localName === 'transcript';
+      if (!legacy && xml.documentElement.localName !== 'timedtext') throw new Error('Not YouTube captions');
+      const content = node => node.nodeType === 3 ? node.nodeValue : node.localName === 'br' ? '\n' : [...node.childNodes].map(content).join('');
+      cues = [...xml.getElementsByTagName(legacy ? 'text' : 'p')].map(node => {
+        const scale = legacy ? 1 : 1000, start = Number(node.getAttribute(legacy ? 'start' : 't')) / scale;
+        return { start, end: start + Number(node.getAttribute(legacy ? 'dur' : 'd')) / scale, text: content(node) };
+      });
+    } else if (/^\s*WEBVTT/.test(text)) return text;
+    else throw new Error('Unsupported captions');
+    cues = cues.filter(cue => Number.isFinite(cue.start) && Number.isFinite(cue.end) && cue.start >= 0 && cue.end > cue.start && cue.end - cue.start <= 120 && cue.text.trim()).sort((a, b) => a.start - b.start);
+    const result = [];
+    for (const cue of cues) {
+      cue.text = cue.text.replace(/\r/g, '').trim();
+      const previous = result.at(-1);
+      if (automatic && previous && cue.start < previous.end) {
+        if (cue.text === previous.text) { previous.end = Math.max(previous.end, cue.end); continue; }
+        previous.end = Math.min(previous.end, cue.start);
+      }
+      result.push(cue);
+    }
+    const usable = automatic ? sentences(result.filter(cue => cue.end > cue.start)) : result.filter(cue => cue.end > cue.start);
+    if (!usable.length || usable.length > 20000) throw new Error('No usable captions');
+    return 'WEBVTT\n\n' + usable.map(cue => `${stamp(cue.start)} --> ${stamp(cue.end)}\n${escape(cue.text)}`).join('\n\n') + '\n';
+  }
+  scope.SubtitleYoutubeCaptions = { parse: parseCaptions };
+  if (typeof location === 'undefined' || !scope.SubtitleSites || scope.SubtitleSites.identify(location.href) !== 'youtube') return;
+  let current = { page: '' }, api;
+  const blocked = new Set();
+  function state() {
+    const page = api.here();
+    if (current.page !== page) { current.bootstrap?.finish(); current = { page, received: false, duration: 0, metadata: '', observed: new Set(), reason: '', bytes: 0 }; blocked.clear(); }
+    return current;
+  }
+  function captionURL(value, page = api.here()) {
+    try {
+      const url = new URL(value, location.href);
+      return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+        (url.hostname === 'youtube.com' || url.hostname.endsWith('.youtube.com')) && url.pathname === '/api/timedtext' &&
+        url.searchParams.get('v') === page && /^en(?:[-_]|$)/i.test(url.searchParams.get('lang') || '') &&
+        !url.searchParams.has('tlang') && !url.searchParams.has('start') && !url.searchParams.has('end') ? url : null;
+    } catch { return null; }
+  }
+  function status(value, detail) {
+    const s = state(); s.status = value; s.detail = detail;
+    emitStatus(s);
+  }
+  function emitStatus(s) {
+    if (s.status) api.status(s.status, { ...s.detail, nativeCC: s.nativeCC ?? null, selectedLanguage: s.language || '',
+      nativeLoad: { attempted: s.bootstrapped === true, originalCC: s.bootstrapCC ?? null, active: !!s.bootstrap } });
+  }
+  function metadata(data, page, context) {
+    api = context;
+    if (page !== api.here()) return true;
+    const response = data?.playerResponse || data?.response?.playerResponse || data;
+    if (response?.videoDetails?.videoId !== page) return true;
+    const s = state();
+    if (response.videoDetails.isLive === true || response.microformat?.playerMicroformatRenderer?.liveBroadcastDetails?.isLiveNow === true) {
+      s.live = true; status('live'); return true;
+    }
+    s.live = false;
+    const tracks = response.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+    const signature = JSON.stringify([response.videoDetails.lengthSeconds, tracks]);
+    if (s.metadata === signature) return true;
+    s.metadata = signature; s.duration = Number(response.videoDetails.lengthSeconds) || 0;
+    const english = tracks.filter(track => /^en(?:[-_]|$)/i.test(track.languageCode || '') && captionURL(track.baseUrl, page))
+      .sort((a, b) => Number(a.kind === 'asr') - Number(b.kind === 'asr'));
+    s.english = null;
+    if (!english.length) { if (!s.received) status('noEnglish'); return true; }
+    s.english = english[0];
+    if (!s.received) status('waiting');
+    // One preferred English track. Native requests may additionally provide a valid ASR track.
+    void api.fetchSubtitle(english[0].baseUrl, page, english[0].languageCode, true, true);
+    return true;
+  }
+  function loadNative(player, s) {
+    if (!api.active?.() || s.bootstrap || s.bootstrapped || s.received || s.live || !s.english || !s.reason ||
+      typeof player?.setOption !== 'function' || typeof player?.getOption !== 'function' ||
+      typeof player?.unloadModule !== 'function' || s.nativeCC === null ||
+      player.classList?.contains('ad-showing') || player.classList?.contains('ad-interrupting')) return;
+    const wasOn = s.nativeCC, page = s.page;
+    s.bootstrapped = true; s.bootstrapCC = wasOn;
+    let original, list;
+    const undoRead = () => { if (!wasOn) { try { player.unloadModule('captions'); } catch {} } };
+    try { original = player.getOption('captions', 'track'); list = player.getOption('captions', 'tracklist'); }
+    catch { undoRead(); return; }
+    const english = Array.isArray(list) ? list.find(t => t.languageCode === s.english.languageCode && (t.kind === 'asr') === (s.english.kind === 'asr'))
+      || list.find(t => /^en(?:[-_]|$)/i.test(t.languageCode || '')) : null;
+    if (!english || (wasOn && !original?.languageCode)) { undoRead(); return; }
+    const sameTrack = original?.languageCode === english.languageCode && original?.kind === english.kind;
+    let done = false, timer, settleTimer, style;
+    const finish = (restore = true) => {
+      if (done) return; done = true; clearTimeout(timer); clearTimeout(settleTimer);
+      player.removeEventListener?.('click', intent, true); scope.removeEventListener?.('keydown', intent, true);
+      style?.remove(); player.removeAttribute?.('data-smart-subtitles-caption-loading');
+      s.bootstrap = null;
+      if (!restore || api.here() !== page) return;
+      try {
+        if (wasOn && !sameTrack) player.setOption('captions', 'track', original);
+        else if (!wasOn) player.unloadModule('captions');
+      } catch { /* A replaced player must not interrupt navigation. */ }
+      const cc = player.querySelector?.('.ytp-subtitles-button')?.getAttribute('aria-pressed');
+      s.nativeCC = cc === 'true' ? true : cc === 'false' ? false : null;
+      emitStatus(s);
+    };
+    const intent = event => {
+      if (!event.isTrusted) return;
+      const typing = event.target?.closest?.('input,textarea,[contenteditable=true]');
+      if ((event.type === 'keydown' && !typing && !event.ctrlKey && !event.altKey && !event.metaKey && event.code === 'KeyC') ||
+        (event.type === 'click' && event.target?.closest?.('.ytp-subtitles-button, .ytp-menuitem'))) finish(false);
+    };
+    // The native response handler may finish asynchronously after our network hook.
+    // Restore after it settles, rather than having it re-enable CC after restoration.
+    s.bootstrap = { finish, finishSoon() { settleTimer ||= setTimeout(() => finish(), 1500); } };
+    player.addEventListener?.('click', intent, true); scope.addEventListener?.('keydown', intent, true);
+    // Avoid briefly showing a second subtitle overlay while the native module loads.
+    style = document.createElement?.('style');
+    if (style) {
+      style.textContent = '[data-smart-subtitles-caption-loading] .ytp-caption-window-container{visibility:hidden!important}';
+      player.setAttribute?.('data-smart-subtitles-caption-loading', ''); player.appendChild?.(style);
+    }
+    timer = setTimeout(() => finish(), 8000);
+    try {
+      if (wasOn && sameTrack) player.setOption('captions', 'reload', true);
+      else player.setOption('captions', 'track', english);
+    } catch { finish(); }
+  }
+  function scan(context) {
+    api = context;
+    if (!api.here()) return;
+    state();
+    try {
+      const player = document.querySelector('ytd-reel-video-renderer[is-active] .html5-video-player') || document.querySelector('#movie_player, .html5-video-player');
+      const before = state(), cc = player?.querySelector?.('.ytp-subtitles-button')?.getAttribute('aria-pressed');
+      before.nativeCC = cc === 'true' ? true : cc === 'false' ? false : null;
+      try {
+        // Keep dormant caption-module access in the controlled bootstrap so passive
+        // scans cannot accidentally load it while CC is off.
+        const language = before.nativeCC === true ? player?.getOption?.('captions', 'track')?.languageCode : '';
+        before.language = typeof language === 'string' && /^[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*$/i.test(language) ? language.slice(0, 32) : '';
+      } catch { /* The captions module may not be available yet. */ }
+      const response = player?.getPlayerResponse?.();
+      if (response) metadata(response, api.here(), api);
+      else if (scope.ytInitialPlayerResponse) metadata(scope.ytInitialPlayerResponse, api.here(), api);
+      const s = state();
+      // A native response can predate our hooks (cached captions, an extension reload,
+      // or YouTube retaining its own fetch reference). Replay only exact URLs already
+      // requested by this player, including its issued request parameters unchanged.
+      if (!s.received && !s.live) {
+        const entries = scope.performance?.getEntriesByType?.('resource') || [];
+        for (const entry of entries.slice(-256).reverse()) {
+          const url = captionURL(entry.name);
+          if (!url || s.observed.has(url.href) || blocked.has(url.href) || s.observed.size >= 4) continue;
+          s.observed.add(url.href);
+          void api.fetchSubtitle(url.href, s.page, url.searchParams.get('lang'), true, true);
+        }
+      }
+      loadNative(player, s);
+      // The content world can start after metadata/failures arrive, or reset during
+      // SPA navigation. Replay state as well as counters, even for unchanged metadata.
+      emitStatus(s);
+    } catch { /* Startup or a replaced player must not interrupt playback. */ }
+  }
+  const adapter = {
+    metadata, scan,
+    allowFetch: value => !!captionURL(value) && !blocked.has(value),
+    stop() { current.bootstrap?.finish(); },
+    retry() { current.bootstrap?.finish(); blocked.clear(); current.metadata = ''; current.observed?.clear(); current.bootstrapped = false; },
+    normalize(url, text, page) {
+      const parsed = captionURL(url, page); if (!parsed || page !== api.here()) return null;
+      const s = state(); if (s.live) return null;
+      try {
+        const automatic = parsed.searchParams.get('kind') === 'asr';
+        const normalized = parseCaptions(text, automatic);
+        s.received = true; s.reason = ''; blocked.delete(url); status('ready');
+        s.bootstrap?.finishSoon();
+        return { text: normalized, language: parsed.searchParams.get('lang'), duration: s.duration, declared: true, automatic,
+          name: automatic ? 'English automatic captions' : 'English captions' };
+      } catch {
+        blocked.add(url);
+        if (!s.received) {
+          s.reason = text.trim() ? 'invalid_caption_format' : 'empty_response'; s.bytes = text.length;
+          status('unavailable', { reason: s.reason, bytes: s.bytes, observedRequests: s.observed.size });
+          s.bootstrap?.finishSoon();
+        }
+        return null;
+      }
+    },
+  };
+  (scope.SubtitleCaptureAdapters ||= {}).youtube = adapter;
+})(globalThis);

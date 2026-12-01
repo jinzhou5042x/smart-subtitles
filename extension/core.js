@@ -41,17 +41,6 @@
     for (const c of cues) { if (c.end <= time) ended = Math.max(ended, c.end); else if (c.start > time) next = Math.min(next, c.start); }
     return next - ended <= bridge || time - ended < linger ? cues.filter(c => c.end === ended) : [];
   }
-  function batch(cues, time, translated, lookAhead = 60, limit = 10) {
-    const missing = cues.filter(c => c.end > time && c.start <= time + lookAhead && !translated.has(c.id));
-    if (!missing.length) return [];
-    const result = [];
-    for (const c of missing) {
-      if (result.length && c.start - result.at(-1).end > 5) break;
-      result.push(c);
-      if (result.length >= limit || (result.length >= 5 && /[.!?。！？]["'”’]?\s*$/.test(c.text))) break;
-    }
-    return result;
-  }
   function mediaDuration(duration, timelineMax) {
     if (Number.isFinite(duration) && duration > 0) return duration;
     const fallback = Number(timelineMax);
@@ -102,7 +91,6 @@
     }
     return { english: total ? english / total : 0, other: total ? Math.max(...other) / total : 0, nonLatin: letters ? 1 - latin / letters : 0 };
   }
-  const englishShare = cues => analyse(cues).english;
   // 'en', 'other' (clearly another language) or 'unknown' (treated as English).
   function sourceLanguage(cues) {
     const { english, other, nonLatin } = analyse(cues);
@@ -110,6 +98,5 @@
     if (other >= 0.15 || nonLatin > 0.5) return 'other';
     return 'unknown';
   }
-  const isEnglish = cues => sourceLanguage(cues) === 'en';
-  scope.SubtitleCore = { hash, clean, cue, timestamp, ttmlTime, parseSubtitles, active, onScreen, batch, mediaDuration, coversTitle, pictureRect, englishShare, sourceLanguage, isEnglish };
+  scope.SubtitleCore = { hash, clean, cue, ttmlTime, parseSubtitles, onScreen, mediaDuration, coversTitle, pictureRect, sourceLanguage };
 })(globalThis);
