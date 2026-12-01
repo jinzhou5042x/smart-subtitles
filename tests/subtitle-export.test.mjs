@@ -85,14 +85,12 @@ test('partial TXT keeps every original and marks missing translations; an empty 
   assert.match(result.text, /Two\.\r\n\[Not translated yet\]/);
   assert.throws(() => bilingualText({ cues: [] }), /No subtitles to export yet/);
 });
-test('lines translated as one sentence export as one block with the translation once', async () => {
+test('every subtitle exports as its own block, even when two share a translation', async () => {
   const { bilingualText } = await import('../extension/subtitle-export.js');
-  const sentence = '联邦监管机构刚刚查封并关闭了联合忠诚银行。';
   const { text } = bilingualText({ title: 'T', target: 'zh-CN', cues: [
-    { start: 0, end: 2, text: 'Federal regulators just seized and shut', translation: sentence },
-    { start: 2, end: 4, text: 'down United Fidelity Bank.', translation: sentence },
-    { start: 4, end: 6, text: 'Next.', translation: '下一个。' },
+    { start: 0, end: 2, text: 'Thank you.', translation: '谢谢。' },
+    { start: 2, end: 4, text: 'Thank you.', translation: '谢谢。' },
   ] }, { includeTimestamps: true, includeTranslation: true });
-  assert.equal(text.split(sentence).length - 1, 1);
-  assert.match(text, /\[00:00:00\.000 --> 00:00:04\.000\]\r\nFederal regulators just seized and shut\r\ndown United Fidelity Bank\.\r\n联邦/);
+  assert.equal(text.split('谢谢。').length - 1, 2);
+  assert.match(text, /\[00:00:00\.000 --> 00:00:02\.000\]\r\nThank you\.\r\n谢谢。\r\n\r\n\[00:00:02\.000 --> 00:00:04\.000\]/);
 });

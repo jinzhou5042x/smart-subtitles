@@ -5,25 +5,16 @@
   // failing paid translator is never called without end.
   const RETRY_PAUSES = [3000, 15000, 60000];
   // A reply in the wrong shape (lines missing, extra or out of order) is answered at once with a
-  // batch half the size, down to one sentence, which cannot come back in the wrong shape. Each
+  // batch half the size, down to one line, which cannot come back in the wrong shape. Each
   // success doubles it again, up to 12 lines.
   const BATCH = 12;
-  // The next lines to translate, in order: whole sentences only (units.js), at most `limit` lines
-  // (but always one sentence) starting within 30 seconds of the first.
+  // The next lines to translate, in order: at most `limit` lines (at least one) starting within
+  // 30 seconds of the first. Each line is translated on its own (units.js).
   function nextWindow(cues, lines, limit = BATCH) {
-    const index = new Map(cues.map((c, i) => [c, i]));
     const candidates = cues.filter(c => !lines.has(c.id));
     if (!candidates.length) return [];
-    const start = candidates[0].start, window = [];
-    const near = candidates.filter(c => c.start < start + 30).slice(0, limit + scope.SubtitleUnits.MAX_LINES);
-    for (const unit of scope.SubtitleUnits.units(near, (a, b) => index.get(b) === index.get(a) + 1)) {
-      if (window.length && window.length + unit.length > limit) break;
-      // A sentence that goes on past the lines considered here waits for the next batch.
-      const last = unit.at(-1), after = cues[index.get(last) + 1];
-      if (window.length && unit.length < scope.SubtitleUnits.MAX_LINES && after && !lines.has(after.id) && !near.includes(after) && scope.SubtitleUnits.continues(last, after)) break;
-      window.push(...unit);
-    }
-    return window;
+    const start = candidates[0].start;
+    return candidates.filter(c => c.start < start + 30).slice(0, Math.max(1, limit));
   }
   class TranslationSession {
     constructor({ send, now = Date.now, id = () => crypto.randomUUID(), builtin } = {}) {
@@ -77,8 +68,7 @@
         this.awaiting = e.awaiting || ''; this.episode = { status: 'error' };
         // Wrong shape: the same lines again in a smaller batch, without waiting or counting a failure.
         if (e.code === 'subtitle_response_invalid' && window.length > 1 && this.limit > 1) {
-          const sentences = scope.SubtitleUnits.units(window).length;
-          if (sentences > 1) { this.limit = Math.max(1, Math.min(this.limit, window.length) >> 1); this.interrupted = 'Retrying translation in smaller parts…'; this.retryAt = this.now() + 250; return; }
+          this.limit = Math.max(1, Math.min(this.limit, window.length) >> 1); this.interrupted = 'Retrying translation in smaller parts…'; this.retryAt = this.now() + 250; return;
         }
         this.attempts++;
         // What only the viewer can fix (a key, a sign-in, a quota, a language pack) waits for them.

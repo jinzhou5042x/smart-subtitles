@@ -14,7 +14,7 @@
     // smaller and lighter. Padding and corners are in em, so they scale with the chosen size.
     style.textContent = `:host{all:initial;position:fixed;z-index:2147483646;pointer-events:none;display:none}*{box-sizing:border-box}
 .wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;flex-direction:column;padding:0 2% 5%;text-align:center;font-family:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"PingFang SC","Hiragino Sans","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif;-webkit-font-smoothing:antialiased}
-.line{display:flex;align-items:center;justify-content:center;text-align:center;max-width:none;width:max-content;flex-shrink:0;white-space:nowrap;unicode-bidi:plaintext;line-height:1.22;border-radius:.22em;padding:.1em .5em .14em;color:#fff;font-size:var(--subtitle-size,26px);font-weight:600;letter-spacing:.005em;background:rgba(10,12,16,.58);-webkit-backdrop-filter:blur(8px) saturate(1.2);backdrop-filter:blur(8px) saturate(1.2);box-shadow:0 .08em .5em rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.06);text-shadow:0 1px 2px rgba(0,0,0,.6);transition:box-shadow .15s}
+.line{display:block;text-align:center;max-width:100%;width:max-content;flex-shrink:0;white-space:normal;overflow-wrap:anywhere;unicode-bidi:plaintext;line-height:1.22;border-radius:.22em;padding:.1em .5em .14em;color:#fff;font-size:var(--subtitle-size,26px);font-weight:600;letter-spacing:.005em;background:rgba(10,12,16,.58);-webkit-backdrop-filter:blur(8px) saturate(1.2);backdrop-filter:blur(8px) saturate(1.2);box-shadow:0 .08em .5em rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.06);text-shadow:0 1px 2px rgba(0,0,0,.6);transition:box-shadow .15s}
 .original{font-size:var(--original-size,18px);color:rgba(255,255,255,.88);margin-top:calc(var(--original-size,18px)*.3);font-weight:450;background:rgba(10,12,16,.42)}
 .line:empty{display:none}.line{pointer-events:auto;cursor:grab;user-select:none;touch-action:none}
 .dragging .line{cursor:grabbing;box-shadow:0 .08em .5em rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.06),0 0 0 2px rgba(47,194,125,.65)}
@@ -52,24 +52,40 @@
     }
     const fitted = new WeakMap();
     function fitLine(element, text, size, width) {
-      const singleLine = text.replace(/\s+/g, ' ').trim();
+      const normalizedText = text.replace(/\s+/g, ' ').trim();
       const available = Math.max(1, Math.floor(width * 0.96));
-      const key = JSON.stringify([singleLine, size, available]);
+      const key = JSON.stringify([normalizedText, size, available]);
       if (fitted.get(element) === key) return;
       element.replaceChildren();
       element.style.transform = '';
       element.style.fontSize = `${size}px`;
-      if (singleLine) {
-        const ending = singleLine.match(/[\p{P}]+$/u)?.[0] || '';
-        const body = singleLine.slice(0, singleLine.length - ending.length);
+      if (normalizedText) {
+        const ending = normalizedText.match(/[\p{P}]+$/u)?.[0] || '';
+        const body = normalizedText.slice(0, normalizedText.length - ending.length);
         const punctuation = document.createElement('span');
         // Keep punctuation visible, but align the text before it to the video center.
-        element.append(document.createTextNode(body || singleLine));
+        element.append(document.createTextNode(body || normalizedText));
         if (body && ending) { punctuation.textContent = ending; element.append(punctuation); }
-        const natural = element.getBoundingClientRect().width;
-        const tail = punctuation.getBoundingClientRect().width;
-        if (natural + tail > available) element.style.fontSize = `${Math.max(1, Math.floor(size * Math.max(1, available - 20) / Math.max(1, natural + tail - 20) * 100) / 100)}px`;
-        element.style.transform = `translateX(${punctuation.getBoundingClientRect().width / 2}px)`;
+        // Keep the preferred size unless the wrapped text needs a third row.
+        const fitsTwoRows = () => {
+          const css = getComputedStyle(element);
+          const textHeight = element.getBoundingClientRect().height - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+          return textHeight <= 2 * parseFloat(css.lineHeight) + 1;
+        };
+        if (!fitsTwoRows()) {
+          let low = 0, high = size;
+          while (high - low > 0.1) {
+            const candidate = (low + high) / 2;
+            element.style.fontSize = `${candidate}px`;
+            if (fitsTwoRows()) low = candidate;
+            else high = candidate;
+          }
+          element.style.fontSize = `${low}px`;
+        }
+        const lineWidth = element.getBoundingClientRect().width;
+        const spareWidth = Math.max(0, available - lineWidth);
+        const offset = Math.min(punctuation.getBoundingClientRect().width, spareWidth) / 2;
+        element.style.transform = `translateX(${offset}px)`;
       }
       fitted.set(element, key);
     }

@@ -200,7 +200,7 @@ async function translateWindow(message, sender) {
     if (missing.length) await checkTrackStorage(request.sourceHash);
     if (!missing.length || s.provider === 'builtin') return { segments: cached.filter(Boolean), missing, cached: !missing.length };
     if (s.provider !== 'chatgpt' && !p.key && s.provider !== 'custom') throw Object.assign(new Error('Add your API key in Translator settings'), { needsUser: true });
-    // Whole sentences go to the translator; each of their lines gets the sentence's translation.
+    // Each line goes to the translator on its own and gets its own translation.
     const units = globalThis.SubtitleUnits.toUnits(missing);
     const result = await translateWith(s, p, { ...request, cues: units.cues }, signal);
     signal.throwIfAborted();

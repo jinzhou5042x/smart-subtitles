@@ -32,15 +32,8 @@ export function bilingualText({ title = '', target = '', cues = [] }, { includeT
     return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}.${pad(ms % 1000, 3)}`;
   };
   const sorted = [...cues].sort((a, b) => a.start - b.start || a.end - b.end);
-  // Lines translated as one sentence share its translation: one block, the translation once.
-  const ordered = includeTranslation ? sorted.reduce((blocks, cue) => {
-    const last = blocks.at(-1), text = cue.translation?.trim();
-    if (last && text && last.translation?.trim() === text) blocks[blocks.length - 1] = { ...last, end: Math.max(last.end, cue.end), text: `${last.text}
-${cue.text}` };
-    else blocks.push(cue);
-    return blocks;
-  }, []) : sorted;
-  const blocks = !includeTimestamps && !includeTranslation ? paragraphs(ordered) : ordered.map(cue => [
+  // One block per subtitle, each with its own translation.
+  const blocks = !includeTimestamps && !includeTranslation ? paragraphs(sorted) : sorted.map(cue => [
     ...(includeTimestamps ? [`[${timestamp(cue.start)} --> ${timestamp(cue.end)}]`] : []), cue.text,
     ...(includeTranslation ? [cue.translation?.trim() || '[Not translated yet]'] : []),
   ].join('\n'));

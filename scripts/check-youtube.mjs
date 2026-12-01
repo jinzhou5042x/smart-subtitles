@@ -148,10 +148,10 @@ try {
   const pending = popup.waitForEvent('download'); await popup.evaluate(() => document.querySelector('#export').click());
   const download = await pending; const text = (await readFile(await download.path())).toString('utf8');
   assert.match(text, /the second video/); assert.doesNotMatch(text, /译文：|-->|the first video/);
-  // The split sentence reached the translator as one item and both of its lines show its translation.
-  const joined = prompts.flatMap(p => p.cues).find(c => c.text === 'What do you think about the second video, line 1?');
-  assert.ok(joined, 'one sentence over two lines is sent as one unit');
-  assert.ok(!prompts.flatMap(p => p.cues).some(c => c.text === 'What do you think about'), 'never as a fragment');
+  // A sentence split over two lines reaches the translator as two lines, each translated on its own.
+  const sent = prompts.flatMap(p => p.cues).map(c => c.text);
+  assert.ok(sent.includes('What do you think about') && sent.includes('the second video, line 1?'), 'every line is sent on its own');
+  assert.ok(!sent.includes('What do you think about the second video, line 1?'), 'lines are never joined');
   await popup.locator('body').screenshot({ path: 'dist/checks/youtube-popup.png' });
   // The same source is reusable across top-level watch/Shorts/embed routes.
   for (const route of [`/shorts/${secondId}`, `/embed/${secondId}`]) {
