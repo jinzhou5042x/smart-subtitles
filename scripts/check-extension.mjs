@@ -179,7 +179,15 @@ try {
   // Playback speed: the popup's slider sets the video, survives the player resetting it, and
   // leaves a speed picked in the player's own controls alone until the slider moves again.
   const rate = () => page.evaluate(() => document.querySelector('video').playbackRate);
-  const rateIs = value => page.waitForFunction(v => document.querySelector('video').playbackRate === v, value, { timeout: 5000 });
+  // On a timeout, say where the speed stopped: the slider, the saved setting or the video.
+  const rateIs = async value => {
+    try { await page.waitForFunction(v => document.querySelector('video').playbackRate === v, value, { timeout: 5000 }); }
+    catch (e) {
+      const stored = await settings.evaluate(async () => (await chrome.storage.local.get('preferences')).preferences?.playbackRate).catch(String);
+      const shown = await settings.evaluate(async () => { const [tab] = await chrome.tabs.query({ url: '*://*/demo*' }); const d = await chrome.tabs.sendMessage(tab.id, { type: 'diagnostics' }); return { setting: d.settings?.playbackRate, video: d.video?.playbackRate }; }).catch(e => String(e));
+      throw new Error(`speed ${value} not reached: video ${await rate()}, slider ${await popup.locator('#playbackRate').inputValue()}, label ${await popup.locator('#playbackRateValue').innerText()}, saved ${stored}, page ${JSON.stringify(shown)}`, { cause: e });
+    }
+  };
   assert.equal(await popup.locator('#playbackRateValue').innerText(), '1.00×'); assert.equal(await rate(), 1);
   await popup.locator('#playbackRate').fill('1.25'); await rateIs(1.25);
   assert.equal(await popup.locator('#playbackRateValue').innerText(), '1.25×');
