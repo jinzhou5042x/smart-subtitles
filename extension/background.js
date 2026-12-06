@@ -18,7 +18,9 @@ const isUI = sender => ['popup.html', 'settings.html'].some(file => pathOf(sende
 const clientOf = sender => `tab-${sender.tab.id}-${sender.frameId || 0}`;
 async function settings() {
   const { preferences = {} } = await chrome.storage.local.get('preferences');
-  return { ...DEFAULTS, ...preferences };
+  // The original's size follows the translation's until the viewer sets it.
+  const merged = { ...DEFAULTS, ...preferences };
+  return { ...merged, originalFontSize: merged.originalFontSize ?? merged.fontSize };
 }
 // Every change to the preferences reads and writes them in turn, so a dragged subtitle position
 // and a setting saved at the same moment cannot overwrite each other.
@@ -87,7 +89,8 @@ async function saveSettings({ settings: changes = {} }) {
     if (typeof changes.enabled === 'boolean') next.enabled = changes.enabled;
     if (changes.target !== undefined) next.target = changes.target;
     if (changes.provider !== undefined) next.provider = changes.provider;
-    if (Number.isFinite(changes.fontSize)) next.fontSize = Math.max(18, Math.min(100, Math.round(changes.fontSize)));
+    // Sizes of the translation and the original line, each set on its own (18–100 px on a 1280-px player).
+    for (const key of ['fontSize', 'originalFontSize']) if (Number.isFinite(changes[key])) next[key] = Math.max(18, Math.min(100, Math.round(changes[key])));
     // Playback speed: 0.5× to 2× in steps of 0.05.
     if (Number.isFinite(changes.playbackRate)) next.playbackRate = Math.max(0.5, Math.min(2, Math.round(changes.playbackRate * 20) / 20));
     // Shadowing: pause after each line; play each line 1, 2, 3 or 5 times, or 0: until the viewer moves on.

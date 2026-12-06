@@ -10,12 +10,12 @@
     const host = document.createElement('div'); host.id = ID;
     const shadow = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
-    // Each line sits on its own soft, blurred backing; the translation leads and the original follows
-    // smaller and lighter. Padding and corners are in em, so they scale with the chosen size.
+    // Each line sits on its own soft, blurred backing; the translation and the original have the
+    // same weight and each its own size (owner, 2026-12-01), the original slightly lighter. Padding and corners are in em, so they scale with the chosen size.
     style.textContent = `:host{all:initial;position:fixed;z-index:2147483646;pointer-events:none;display:none}*{box-sizing:border-box}
 .wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;flex-direction:column;padding:0 2% 5%;text-align:center;font-family:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"PingFang SC","Hiragino Sans","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif;-webkit-font-smoothing:antialiased}
 .line{display:block;text-align:center;max-width:100%;width:max-content;flex-shrink:0;white-space:normal;overflow-wrap:anywhere;unicode-bidi:plaintext;line-height:1.22;border-radius:.22em;padding:.1em .5em .14em;color:#fff;font-size:var(--subtitle-size,26px);font-weight:600;letter-spacing:.005em;background:rgba(10,12,16,.58);-webkit-backdrop-filter:blur(8px) saturate(1.2);backdrop-filter:blur(8px) saturate(1.2);box-shadow:0 .08em .5em rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.06);text-shadow:0 1px 2px rgba(0,0,0,.6);transition:box-shadow .15s}
-.original{font-size:var(--original-size,18px);color:rgba(255,255,255,.88);margin-top:calc(var(--original-size,18px)*.3);font-weight:450;background:rgba(10,12,16,.42)}
+.original{font-size:var(--original-size,26px);color:rgba(255,255,255,.88);margin-top:calc(var(--original-size,26px)*.3);background:rgba(10,12,16,.42)}
 .line:empty{display:none}.line{pointer-events:auto;cursor:grab;user-select:none;touch-action:none}
 .dragging .line{cursor:grabbing;box-shadow:0 .08em .5em rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.06),0 0 0 2px rgba(47,194,125,.65)}
 .badge{position:absolute;top:16px;left:16px;color:#fff;background:#101820b5;padding:6px 10px;border-radius:6px;font:12px system-ui;max-width:calc(100% - 32px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.badge:empty{display:none}`;
@@ -89,17 +89,17 @@
       }
       fitted.set(element, key);
     }
-    // view: { parent, rect (the picture), fontSize, translated, original, notice }
+    // view: { parent, rect (the picture), fontSize, originalSize, translated, original, notice }
     function draw(view) {
       last = view;
-      const { parent, rect, fontSize } = view;
+      const { parent, rect, fontSize } = view, originalSize = view.originalSize || fontSize;
       host.style.setProperty('--subtitle-size', `${fontSize}px`);
-      host.style.setProperty('--original-size', `${Math.round(fontSize * 0.7)}px`);
+      host.style.setProperty('--original-size', `${originalSize}px`);
       if (parent && host.parentNode !== parent) parent.append(host);
       wrap.style.paddingBottom = `${Math.max(12, rect.height * 0.035) + (drag ? drag.at : position) * rect.height}px`;
       Object.assign(host.style, { display: 'block', left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px' });
       fitLine(translatedLine, view.translated || '', fontSize, rect.width);
-      fitLine(originalLine, view.original || '', Math.round(fontSize * 0.7), rect.width);
+      fitLine(originalLine, view.original || '', originalSize, rect.width);
       badge.textContent = view.notice || '';
     }
     return {

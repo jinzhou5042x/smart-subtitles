@@ -9,7 +9,7 @@ export async function call(message, fallback = 'Request failed') {
 }
 export function fillLanguages(select) { for (const language of globalThis.SubtitleLanguages.list) select.append(new Option(language.name, language.code)); }
 // How each slider writes its value beside it.
-export const FORMATS = { fontSize: String, playbackRate: value => `${Number(value).toFixed(2)}×` };
+export const FORMATS = { fontSize: String, originalFontSize: String, playbackRate: value => `${Number(value).toFixed(2)}×` };
 // The slider for the setting `name` (#name, with its value in #nameValue), and its − and + buttons
 // (#nameDown, #nameUp) when it has them, one step each. It saves while it moves, so the video
 // shows the change at once.

@@ -110,7 +110,14 @@
   }
 
   // ---- Drawing ----
-  const visible = time => C.onScreen(session.cues, time, { linger: site.captionLinger }).filter(c => session.lines.has(c.id));
+  // While the video is held after a line (Pause after each line), that line stays on screen even
+  // when the pause landed just past its end: a player stops a frame or two after it is asked to
+  // (measured on Netflix 2026-12-06: 0.14 s late, past a line's end).
+  const held = time => video?.paused && pausedAt && line.done && line.cue && session.lines.has(line.cue.id) && time >= line.cue.start && time - line.cue.end < 1.5 ? line.cue : null;
+  const visible = time => {
+    const on = C.onScreen(session.cues, time, { linger: site.captionLinger }).filter(c => session.lines.has(c.id)), cue = held(time);
+    return cue && !on.includes(cue) ? [...on, cue].sort((a, b) => a.start - b.start) : on;
+  };
   // The player's clock is read every 150 ms (`tick`); drawn only then, a subtitle appeared up to
   // 150 ms after its time. Between two readings the title's time moves with the element's own, so
   // every frame checks with the last known offset whether another subtitle is due, and draws it
@@ -132,7 +139,9 @@
       complete: session.complete, timeOrigin: selected?.timeOrigin || 0, files: JSON.stringify(tracks.map(t => ({ name: t.name, language: t.language, count: t.cues.length, end: t.cues.at(-1)?.end, declared: t.declared }))) });
     if (!settings?.enabled || !video || site.adBreak()) { clockOffset = null; overlay.hide(); return; }
     const videoStyle = getComputedStyle(video), bounds = video.getBoundingClientRect();
-    const rect = videoStyle.objectPosition === '50% 50%' ? C.pictureRect(bounds, video.videoWidth, video.videoHeight, videoStyle.objectFit) : bounds;
+    const picture = videoStyle.objectPosition === '50% 50%' ? C.pictureRect(bounds, video.videoWidth, video.videoHeight, videoStyle.objectFit) : bounds;
+    // A player may make the element larger than what it shows and crop it: only the part on screen counts.
+    const clip = site.pictureClip(video)?.getBoundingClientRect(), rect = clip ? C.cropRect(picture, clip) : picture;
     const time = site.subtitleTime(video, selected?.timeOrigin || 0), known = Number.isFinite(time);
     overlay.describe({ clockPolicy: site.clockPolicy, mediaTime: video.currentTime, subtitleTime: known ? time : '', clockOffset: known ? video.currentTime - time : '' });
     const active = known ? visible(time) : [];
@@ -140,7 +149,8 @@
     clockOffset = known ? video.currentTime - time : null; drawn = active.map(c => c.id).join();
     if (known) followLine(time);
     overlay.position = settings.subtitleOffset;
-    overlay.draw({ parent: site.overlayParent(), rect, fontSize: Math.max(18, Math.min(100, Number(settings.fontSize) || 60)),
+    const size = value => Math.max(18, Math.min(100, Number(value) || 60));
+    overlay.draw({ parent: site.overlayParent(), rect, fontSize: size(settings.fontSize), originalSize: size(settings.originalFontSize ?? settings.fontSize),
       translated: [...new Set(active.map(c => session.lines.get(c.id).text))].join(' '), original: active.map(c => c.text).join(' '),
       notice: Date.now() < flash.until ? flash.text : cues.length && site.awaitingClock(video) ? 'Move your pointer over the video or pause once to sync subtitles' : problemNotice(info) });
   }
@@ -206,7 +216,7 @@
     if (next && next !== cue) { line = { cue: next, plays: 1, done: time >= next.end - STOP_EARLY }; pausedAt = 0; }
   }
   function playLine(cue, plays = 1) {
-    video.currentTime = cue.start + clockOffset;
+    site.seek(video, cue.start, cue.start + clockOffset);
     line = { cue, plays, done: false }; pausedAt = 0;
     if (video.paused) site.play(video)?.catch(() => {});
   }

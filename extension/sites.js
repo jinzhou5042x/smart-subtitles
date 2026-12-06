@@ -34,6 +34,14 @@
       key: url => url.pathname === '/watch' ? url.searchParams.get('v') || '' : /^\/(?:shorts|embed|live)\/([\w-]{11})/.exec(url.pathname)?.[1] || '',
       captureAdapter: 'capture/youtube.js',
       capture: { subtitle: /\/api\/timedtext(?:[?#]|$)/i, metadata: /\/youtubei\/v1\/(?:player|next|reel\/reel_item_watch|reel\/reel_watch_sequence)(?:[?#]|$)/i } },
+    // Netflix plays a title on /watch/<id>; the next episode moves to its own id. Subtitle files come
+    // from its video CDN as `https://<server>.nflxvideo.net/?o=…`, listed by the playback manifest
+    // (capture/netflix.js); video segments there use /range/ paths and are never matched.
+    { id: 'netflix', name: 'Netflix', hosts: ['netflix.com'], sample: 'https://www.netflix.com/watch/81234567',
+      watch: url => /^\/watch\/\d+\/?$/.test(url.pathname),
+      key: url => /^\/watch\/(\d+)/.exec(url.pathname)?.[1] || url.pathname,
+      captureAdapter: 'capture/netflix.js',
+      capture: { subtitle: /^https:\/\/[\w.-]+\.nflxvideo\.net\/\?o=/i } },
     // The local test clip, played by the plain html5 behaviour in site.js (no adapter file).
     { id: 'demo', name: 'Video', development: true, adapter: false, sample: 'http://127.0.0.1:43127/demo',
       patterns: ['http://127.0.0.1/*'], owns: url => url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.pathname === '/demo' },

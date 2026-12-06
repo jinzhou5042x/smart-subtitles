@@ -8,6 +8,7 @@
 //   episodeKey()        identifies the title on screen; changes when another one starts; from sites.js
 //   contentVideo()      the title's own <video>, or undefined while there is none
 //   overlayParent()     where the overlay must live to stay visible (full screen)
+//   pictureClip(video)  the element that crops the <video> when the player makes it larger than it shows, or null
 //   adBreak()           is an ad on screen now
 //   titleSeconds(video, track)   the title's length, to judge whether a track covers it; 0 if unknown
 //   lengthFrom          'player' or 'track': where titleSeconds comes from (what the viewer waits for)
@@ -18,6 +19,8 @@
 //   awaitingClock(video)         only the viewer can help the clock now (show the prompt)
 //   clockPolicy, clockState(video)   which clock this is and what it currently believes
 //   pause(video), play(video)       native controls when the player needs stateful playback
+//   seek(video, time, mediaTime)    go to `time` on the subtitle track's timeline (`mediaTime` on the
+//                                   element's own); a player that breaks when a page sets currentTime seeks itself
 //
 // An adapter is a plain object passed to SubtitlePlayers.register; whatever it leaves out comes
 // from `html5`, the behaviour of an ordinary page with one <video> whose currentTime is the
@@ -76,6 +79,7 @@
     episodeKey: () => globalThis.SubtitleSites.pageKey(location.href),
     contentVideo: largestVideo,
     overlayParent: () => document.fullscreenElement || document.body,
+    pictureClip: () => null,
     adBreak: () => false,
     timelineSeconds: () => null,
     titleSeconds(video) { return globalThis.SubtitleCore.mediaDuration(video?.duration, this.timelineSeconds()); },
@@ -85,11 +89,12 @@
     clockState: video => ({ mediaTime: video?.currentTime }),
     pause: video => video.pause(),
     play: video => video.play(),
+    seek: (video, time, mediaTime) => { video.currentTime = mediaTime; },
   };
   const adapters = [];
   const current = () => adapters.find(a => globalThis.SubtitleSites.identify(location.href) === a.id) || html5;
   const site = { get name() { return current().name; }, get id() { return current().id; }, get clockPolicy() { return current().clockPolicy; }, get lengthFrom() { return current().lengthFrom; }, get captionLinger() { return current().captionLinger; } };
-  for (const method of ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'adBreak', 'timelineSeconds', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState', 'pause', 'play']) site[method] = (...args) => current()[method](...args);
+  for (const method of ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'pictureClip', 'adBreak', 'timelineSeconds', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState', 'pause', 'play', 'seek']) site[method] = (...args) => current()[method](...args);
   // Only playback pages have a title on screen.
   const contentVideo = site.contentVideo; site.contentVideo = () => site.isWatchPage() ? contentVideo() : undefined;
   scope.SubtitlePlayers = { register(adapter) { adapters.push(Object.setPrototypeOf(adapter, html5)); }, html5, shown, deepFind, largestVideo, adWatcher, markedAd };

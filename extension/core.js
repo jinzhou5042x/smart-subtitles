@@ -64,6 +64,12 @@
     }
     return { left, top, width, height };
   }
+  // The part of `rect` inside `clip` (the element that crops the picture); `rect` itself if they do not overlap.
+  function cropRect(rect, clip) {
+    const left = Math.max(rect.left, clip.left), top = Math.max(rect.top, clip.top);
+    const right = Math.min(rect.left + rect.width, clip.left + clip.width), bottom = Math.min(rect.top + rect.height, clip.top + clip.height);
+    return right > left && bottom > top ? { left, top, width: right - left, height: bottom - top } : rect;
+  }
   // Language labels in Hulu's metadata are missing or keyed in ways that are easy to miss, so the
   // source file is checked by its text. English dialogue is about a third common English function
   // words. A file is 'other' only when it is clearly another language: common words of a frequent
@@ -98,5 +104,5 @@
     if (other >= 0.15 || nonLatin > 0.5) return 'other';
     return 'unknown';
   }
-  scope.SubtitleCore = { hash, clean, cue, ttmlTime, parseSubtitles, onScreen, mediaDuration, coversTitle, pictureRect, sourceLanguage };
+  scope.SubtitleCore = { hash, clean, cue, ttmlTime, parseSubtitles, onScreen, mediaDuration, coversTitle, pictureRect, cropRect, sourceLanguage };
 })(globalThis);

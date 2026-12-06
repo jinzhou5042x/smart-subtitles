@@ -176,6 +176,14 @@ try {
   assert.equal(again[0].cues[0].text, 'Dialogue 0', 'translation starts again from the first line');
   assert.deepEqual(again.flatMap(p => p.cues.map(c => c.text)), Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`), 'every line is translated again, once');
   before = calls.length;
+  // Sizes: the translation and the original each follow their own slider.
+  const sizes = () => page.evaluate(() => { const s = document.querySelector('#smart-subtitles').style; return [s.getPropertyValue('--subtitle-size'), s.getPropertyValue('--original-size')]; });
+  assert.equal(await popup.locator('#originalFontSizeValue').innerText(), await popup.locator('#fontSizeValue').innerText(), 'the original starts at the translation size');
+  await popup.locator('#fontSize').fill('72'); await popup.locator('#originalFontSize').fill('40');
+  await page.waitForFunction(() => { const s = document.querySelector('#smart-subtitles').style; return s.getPropertyValue('--subtitle-size') === '72px' && s.getPropertyValue('--original-size') === '40px'; }, null, { timeout: 5000 })
+    .catch(async e => { throw new Error(`sizes not applied: ${JSON.stringify(await sizes())}`, { cause: e }); });
+  await popup.locator('#fontSize').fill('60'); await popup.locator('#originalFontSize').fill('60');
+  await page.waitForFunction(() => document.querySelector('#smart-subtitles').style.getPropertyValue('--original-size') === '60px', null, { timeout: 5000 });
   // Playback speed: the popup's slider sets the video, survives the player resetting it, and
   // leaves a speed picked in the player's own controls alone until the slider moves again.
   const rate = () => page.evaluate(() => document.querySelector('video').playbackRate);

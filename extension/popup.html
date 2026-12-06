@@ -6,13 +6,14 @@
 <div class="group">
 <div class="row"><label for="target">Language</label><select id="target"></select></div>
 <div class="row"><label for="provider">Translator</label><select id="provider"></select></div>
-<div class="row"><label for="fontSize">Size</label><input id="fontSize" type="range" min="18" max="100" value="60"><output id="fontSizeValue" for="fontSize">60</output></div>
+<div class="row"><label for="fontSize">Translation</label><input id="fontSize" type="range" min="18" max="100" value="60" title="Size of the translation"><output id="fontSizeValue" for="fontSize">60</output></div>
+<div class="row"><label for="originalFontSize">Original</label><input id="originalFontSize" type="range" min="18" max="100" value="60" title="Size of the original subtitle"><output id="originalFontSizeValue" for="originalFontSize">60</output></div>
 <div class="row" title="On the video: − / + changes speed by 0.05×; 0 resets to 1×"><label for="playbackRate">Speed</label><button id="playbackRateDown" class="step" type="button" title="Slower (− on the video)" aria-label="Slower">−</button><input id="playbackRate" type="range" min="0.5" max="2" step="0.05" value="1"><button id="playbackRateUp" class="step" type="button" title="Faster (+ or = on the video)" aria-label="Faster">+</button><output id="playbackRateValue" for="playbackRate" title="Press 0 on the video to reset to 1×">1.00×</output></div>
 </div>
 <div class="group">
 <div class="row"><label for="pauseAfterLine">Pause after each line</label><label class="switch"><input id="pauseAfterLine" type="checkbox" role="switch"><span aria-hidden="true"></span></label></div>
 <div class="row"><label for="repeatLine">Repeat each line</label><select id="repeatLine"><option value="1">Off</option><option value="2">2 times</option><option value="3">3 times</option><option value="5">5 times</option><option value="0">Until I press D</option></select></div>
-<p class="row keys">On the video: <kbd>A</kbd> previous line · <kbd>S</kbd> again · <kbd>D</kbd> next · <kbd>P</kbd> pause on/off. With the pause on: <kbd>Space</kbd> or <kbd>Enter</kbd> next line, <kbd>Backspace</kbd> previous.</p>
+<p class="row keys">On the video: <kbd>A</kbd> previous line · <kbd>S</kbd> again · <kbd>D</kbd> next · <kbd>P</kbd> pause on/off. Paused: <kbd>Space</kbd>/<kbd>Enter</kbd> next, <kbd>Backspace</kbd> previous.</p>
 </div>
 <p id="toast" role="status" aria-live="polite"></p>
 <footer><nav><a id="copy" href="#">Copy diagnostics</a><a href="https://github.com/jinzhou5042x/smart-subtitles/issues/new" target="_blank" rel="noopener">Report an issue</a><a href="legal.html" target="_blank">Privacy</a></nav></footer>

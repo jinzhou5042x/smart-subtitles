@@ -340,26 +340,27 @@ $('target').onchange = () => run(async () => {
   renderPreview();
   return `Subtitles now in ${$('target').selectedOptions[0].text}.`;
 }, { out: $('targetResult') });
-bindRange('fontSize', next => { preferences = next; }, e => say(e.message, 'error', $('subtitlesResult')));
+for (const name of ['fontSize', 'originalFontSize']) bindRange(name, next => { preferences = next; }, e => say(e.message, 'error', $('subtitlesResult')));
 // The preview draws the overlay's two lines as they look on a 1280-pixel-wide player: the
-// translation at the chosen size, the original at 70%, each shrunk to fit one line as on the video.
+// translation and the original each at its own chosen size, each shrunk to fit one line as on the video.
 const SAMPLES = { 'zh-CN': '我觉得我们今晚不该去那里。', 'zh-TW': '我覺得我們今晚不該去那裡。', yue: '我覺得我哋今晚唔應該去嗰度。', ja: '今夜はそこに行かないほうがいいと思う。',
   ko: '오늘 밤에는 거기 가지 않는 게 좋겠어.', es: 'No creo que debamos ir allí esta noche.', fr: 'Je ne pense pas qu’on devrait y aller ce soir.', de: 'Ich finde, wir sollten heute Abend nicht dorthin gehen.',
   it: 'Non credo che dovremmo andarci stasera.', pt: 'Acho que não devíamos ir lá hoje à noite.', ru: 'Не думаю, что нам стоит идти туда сегодня.', vi: 'Tôi nghĩ tối nay chúng ta không nên đến đó.' };
-function renderPreview(size = Number($('fontSize').value) || preferences.fontSize) {
+function renderPreview() {
+  const size = Number($('fontSize').value) || preferences.fontSize, originalSize = Number($('originalFontSize').value) || preferences.originalFontSize || size;
   const screen = $('preview'), width = screen.clientWidth, scale = width / 1280 || 0.4;
   const language = globalThis.SubtitleLanguages.get(preferences.target);
   $('previewTranslated').textContent = SAMPLES[preferences.target] || `${language?.name || 'Translation'}: the translation appears here.`;
-  for (const [line, px] of [[$('previewTranslated'), size], [$('previewOriginal'), Math.round(size * 0.7)]]) {
+  for (const [line, px] of [[$('previewTranslated'), size], [$('previewOriginal'), originalSize]]) {
     line.style.fontSize = `${px * scale}px`;
     if (width && line.scrollWidth > width * 0.92) line.style.fontSize = `${px * scale * width * 0.92 / line.scrollWidth}px`;
   }
 }
-$('fontSize').addEventListener('input', () => renderPreview());
+for (const name of ['fontSize', 'originalFontSize']) $(name).addEventListener('input', () => renderPreview());
 new ResizeObserver(() => renderPreview()).observe($('preview'));
 function renderSubtitles() {
   if (document.activeElement !== $('target')) $('target').value = preferences.target;
-  if (document.activeElement !== $('fontSize')) showRange('fontSize', preferences.fontSize);
+  showRange('fontSize', preferences.fontSize); showRange('originalFontSize', preferences.originalFontSize ?? preferences.fontSize);
   renderPreview();
   for (const key of ['exportTimestamps', 'exportTranslation']) $(key).checked = !!preferences[key];
 }

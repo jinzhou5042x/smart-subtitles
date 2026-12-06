@@ -59,7 +59,7 @@ async function save(changes, done) {
 }
 function show() {
   $('enabled').checked = current.enabled; $('target').value = current.target; $('provider').value = current.provider;
-  showRange('fontSize', current.fontSize); showRange('playbackRate', current.playbackRate);
+  showRange('fontSize', current.fontSize); showRange('originalFontSize', current.originalFontSize ?? current.fontSize); showRange('playbackRate', current.playbackRate);
   $('pauseAfterLine').checked = current.pauseAfterLine; $('repeatLine').value = String(current.repeatLine);
   showExport();
 }
@@ -81,7 +81,7 @@ try {
   };
   $('pauseAfterLine').onchange = () => save({ pauseAfterLine: $('pauseAfterLine').checked }, s => s.pauseAfterLine ? 'The video pauses after each line.' : 'The video plays on after each line.');
   $('repeatLine').onchange = () => save({ repeatLine: Number($('repeatLine').value) }, s => ({ 0: 'Each line plays until you press D.', 1: 'Each line plays once.' })[s.repeatLine] || `Each line plays ${s.repeatLine} times.`);
-  for (const name of ['fontSize', 'playbackRate']) bindRange(name, next => { current = next; }, e => toast(e.message, 'error'));
+  for (const name of ['fontSize', 'originalFontSize', 'playbackRate']) bindRange(name, next => { current = next; }, e => toast(e.message, 'error'));
   $('action').onclick = async () => {
     if ($('action').dataset.action === 'database') { await openSettings('database'); return; }
     if ($('action').dataset.action === 'settings') { await openSettings(current.provider); return; }
