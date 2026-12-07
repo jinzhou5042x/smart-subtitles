@@ -39,6 +39,8 @@ ${ad(769.351, 75.075)}
 ${part(844.426, 450116, 2, 731313, 731313)}
 ${preview(1294.542, 93927)}
 </MPD>`;
+// A short video's manifest (20 s), as another player on the page could load.
+const short = `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT20S">${part(0, 20000, 1, 0)}</MPD>`;
 const vtt = (...cues) => `WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:0\n\n${cues.map(([a, b, words]) => `${a} --> ${b} position:50%\n${words}`).join('\n\n')}\n\n\n`;
 const files = {
   '/r/dash/episode/t/d4d6f1/t0/1.vtt': vtt(['00:00:00.875', '00:00:02.460', '[TV static drones]']),
@@ -62,7 +64,7 @@ async function fixture() {
     postMessage(data) { messages.push(data); for (const fn of listeners.get('message') || []) fn({ source: window, origin, data }); },
     async fetch(value) {
       const url = String(value); requests.push(url);
-      const path = new URL(url).pathname, body = path.endsWith('.mpd') ? stitched : files[path] ?? '';
+      const path = new URL(url).pathname, body = path.endsWith('.mpd') ? (path.includes('pause-ad') ? short : stitched) : files[path] ?? '';
       const result = new Response(body, { status: body ? 200 : 404, headers: { 'content-type': path.endsWith('.mpd') ? 'application/dash+xml' : 'text/vtt' } });
       Object.defineProperty(result, 'url', { value: url }); return result;
     },
@@ -82,8 +84,9 @@ test('HBO Max capture: the episode\'s track joined across ads, without the previ
   const f = await fixture();
   await f.window.fetch(manifestURL); await f.settle();
   const vtts = f.requests.filter(u => /\.vtt$/.test(u)).map(u => new URL(u).pathname);
-  // The preview's track is read (it is a separate track) but never offered; the ads' file is never read.
-  assert.deepEqual(vtts.filter(p => p.startsWith('/r/')), ['/r/dash/episode/t/d4d6f1/t0/1.vtt', '/r/dash/episode/t/d4d6f1/t0/2.vtt']);
+  // Only the episode's segments: never the preview's, never the ads' empty file.
+  assert.deepEqual(vtts, ['/r/dash/episode/t/d4d6f1/t0/1.vtt', '/r/dash/episode/t/d4d6f1/t0/2.vtt']);
+  assert.equal(f.messages.some(m => m.type === 'smart-subtitles-capture-error'), false);
   assert.equal(vtts.some(p => p.includes('empty-dash-subs')), false);
   assert.equal(vtts.some(p => p.includes('/t1/')), false, 'Spanish is not read');
   const captured = f.captured();
@@ -142,4 +145,13 @@ test('HBO Max player: the episode\'s time inside a part, nothing in ads or the p
   p.site.seek(p.video, 702, 900 - 55.574 + 702);
   assert.ok(Math.abs(p.video.currentTime - (38.038 + 702)) < 1e-9);
   p.site.seek(p.video, 5000, 123); assert.equal(p.video.currentTime, 123);
+});
+
+test('HBO Max capture: a shorter manifest loaded later on the page does not replace the episode one', async () => {
+  const f = await fixture();
+  await f.window.fetch(manifestURL); await f.settle();
+  await f.window.fetch(`${cdn}/r/dash/pause-ad/dash.mpd`); await f.settle();
+  f.window.postMessage({ type: 'smart-subtitles-hbomax-hello' });
+  const timeline = f.messages.findLast(m => m.type === 'smart-subtitles-hbomax-timeline');
+  assert.equal(timeline.duration.toFixed(3), '1181.429');
 });

@@ -225,7 +225,11 @@
         }
       }
     }
-    for (const [key, track] of tracks) if (track.urls.length) void fetchSegments(key, track.urls, page, track.language, total, track.label);
+    // An adapter that knows which track is the title's (wantsTrack) keeps the others from being read.
+    for (const [key, track] of tracks) {
+      const address = key.slice(key.indexOf('|') + 1).replace(/#[^#]*$/, '');
+      if (track.urls.length && captureAdapter?.wantsTrack?.(address, page) !== false) void fetchSegments(key, track.urls, page, track.language, total, track.label);
+    }
   }
   const attributes = line => Object.fromEntries([...line.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]));
   const manifestsSeen = new Set();

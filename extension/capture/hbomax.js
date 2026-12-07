@@ -88,11 +88,15 @@
 
   const adapter = {
     metadata() { return false; },
+    // The episode's manifest is the longest one on its page: another one loaded there later (a
+    // short video of an ad) never replaces it.
     manifest(xml, url, page) {
-      const found = timeline(xml, url);
-      if (found) { remember(page, found); post(); }
+      const found = timeline(xml, url), known = timelines.get(page);
+      if (found && !(known && known.duration > found.duration)) { remember(page, found); post(); }
       return false;
     },
+    // Only the episode's track is read: not the preview or featurette after it.
+    wantsTrack: (address, page) => address === timelines.get(page)?.track,
     scan(context) {
       api = context;
       if (!timer && context.active()) timer = setInterval(post, 1000);
