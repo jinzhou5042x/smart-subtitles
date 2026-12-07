@@ -83,7 +83,7 @@ for (const [file, [width, height, body]] of Object.entries(shots)) {
 }
 
 // The popup as it opens from the toolbar, and the small tile. Copied to docs/store/assets too.
-const promoPopup = await popup('es', { tone: 'done', status: 'Subtitles ready', detail: 'Saved in this browser', total: 1081, translated: 1081, complete: true }, 536, 3);
+const promoPopup = await popup('es', { tone: 'done', status: 'Subtitles ready', detail: 'Saved in this browser', total: 1081, translated: 1081, complete: true }, 402, 3);
 const promos = {
   'promo-1280x800.png': [1280, 800, `<div class="abs" style="inset:0;background:${GREEN}"></div>
 <div class="abs" style="left:64px;top:56px">${brand('#fff')}</div>
