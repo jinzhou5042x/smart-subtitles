@@ -133,7 +133,21 @@
     // With the player's own captions on: when they change, for the diagnostics (probe.js).
     probe.sample(video.currentTime - clockOffset, session.cues);
   }
+  // The player's own captions are hidden while ours are on for this title, only by a style rule:
+  // its caption setting, track and requests stay exactly as the viewer left them, so reading the
+  // subtitles is unaffected and turning ours off shows theirs again.
+  let nativeHidden = '';
+  function hideNativeCaptions() {
+    const selector = settings?.enabled && selected && site.nativeCaptions || '';
+    if (selector === nativeHidden) return;
+    nativeHidden = selector;
+    let style = document.getElementById('smart-subtitles-native-captions');
+    if (!selector) { style?.remove(); return; }
+    if (!style) { style = document.createElement('style'); style.id = 'smart-subtitles-native-captions'; (document.head || document.documentElement).append(style); }
+    style.textContent = `${selector}{visibility:hidden!important}`;
+  }
   function render() {
+    hideNativeCaptions();
     const info = progressInfo(), cues = session.cues;
     overlay.describe({ version, site: site.id, source, cues: cues.length, translated: session.lines.size, status: info.status, detail: info.detail, error: session.error, captured: tracks.length, captureError,
       complete: session.complete, timeOrigin: selected?.timeOrigin || 0, files: JSON.stringify(tracks.map(t => ({ name: t.name, language: t.language, count: t.cues.length, end: t.cues.at(-1)?.end, declared: t.declared }))) });

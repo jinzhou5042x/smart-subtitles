@@ -32,6 +32,8 @@
   const badge = () => [...document.querySelectorAll('[data-uia="ads-info-text"]')].some(P.shown);
   P.register({
     id: 'netflix', name: 'Netflix', clockPolicy: 'netflix-segment-v1',
+    // Netflix's own subtitles, measured 2026-12-06.
+    nativeCaptions: '.player-timedtext',
     contentVideo() {
       const video = [...document.querySelectorAll('.watch-video video, [data-uia="video-canvas"] video')].find(P.shown) || P.largestVideo();
       watch(video); return video;

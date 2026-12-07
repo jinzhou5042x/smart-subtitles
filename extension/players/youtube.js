@@ -7,6 +7,8 @@
   const control = video => video.closest?.('.html5-video-player')?.querySelector('.ytp-play-button');
   P.register({
     id: 'youtube', name: 'YouTube', clockPolicy: 'youtube-media-v1',
+    // YouTube's own captions, measured 2026-12-06 (.caption-window segments live inside it).
+    nativeCaptions: '.ytp-caption-window-container',
     contentVideo() {
       const player = root();
       if (!player) return undefined;

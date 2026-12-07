@@ -14,6 +14,8 @@
 //   lengthFrom          'player' or 'track': where titleSeconds comes from (what the viewer waits for)
 //   captionLinger       seconds the player's own captions keep a line after its end when nothing
 //                       follows; ours leave with them. 0 until measured (Copy diagnostics, playerCaptions)
+//   nativeCaptions      CSS selector of the player's own caption display, hidden (never switched off)
+//                       while ours are shown; '' where it has not been measured
 //   timelineSeconds()   the player's own timeline length, or null
 //   subtitleTime(video, origin)  seconds on the subtitle track's timeline, or NaN: show nothing
 //   awaitingClock(video)         only the viewer can help the clock now (show the prompt)
@@ -74,7 +76,7 @@
   }
 
   const html5 = {
-    id: 'demo', name: 'Video', clockPolicy: 'media-v1', lengthFrom: 'player', captionLinger: 0,
+    id: 'demo', name: 'Video', clockPolicy: 'media-v1', lengthFrom: 'player', captionLinger: 0, nativeCaptions: '',
     isWatchPage: () => globalThis.SubtitleSites.watching(location.href),
     episodeKey: () => globalThis.SubtitleSites.pageKey(location.href),
     contentVideo: largestVideo,
@@ -93,7 +95,7 @@
   };
   const adapters = [];
   const current = () => adapters.find(a => globalThis.SubtitleSites.identify(location.href) === a.id) || html5;
-  const site = { get name() { return current().name; }, get id() { return current().id; }, get clockPolicy() { return current().clockPolicy; }, get lengthFrom() { return current().lengthFrom; }, get captionLinger() { return current().captionLinger; } };
+  const site = { get name() { return current().name; }, get id() { return current().id; }, get clockPolicy() { return current().clockPolicy; }, get lengthFrom() { return current().lengthFrom; }, get captionLinger() { return current().captionLinger; }, get nativeCaptions() { return current().nativeCaptions; } };
   for (const method of ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'pictureClip', 'adBreak', 'timelineSeconds', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState', 'pause', 'play', 'seek']) site[method] = (...args) => current()[method](...args);
   // Only playback pages have a title on screen.
   const contentVideo = site.contentVideo; site.contentVideo = () => site.isWatchPage() ? contentVideo() : undefined;
