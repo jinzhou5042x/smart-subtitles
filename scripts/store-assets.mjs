@@ -100,10 +100,13 @@ const promos = {
 <div style="margin-top:36px">${hero(116, `Everything<br><span style="color:${ACCENT}">in one click.</span>`)}</div>
 <div style="margin-top:36px;font-size:32px;line-height:1.4;color:#55524c">Chrome for free, your ChatGPT plan or your own API key.</div></div>
 <div class="popup" style="position:relative;width:420px;flex:none;box-shadow:0 40px 80px -30px rgba(20,20,20,.35),0 0 0 1px rgba(20,20,20,.08)"><img src="${promoPopup}" alt=""></div></div>`],
-  // Small in the store's grid: the name, as large as the tile allows.
+  // Small in the store's grid: the tile is the logo itself, drawn large: the screen frame, and the
+  // name as its two subtitle lines.
   'promo-440x280.png': [440, 280, `${canvas()}
-<div class="abs" style="inset:0;display:flex;flex-direction:column;justify-content:center;padding-left:30px">
-${mark(60)}<div style="margin-top:14px;color:${INK}">${hero(86, `Smart<br><span style="color:${ACCENT}">Subtitles</span>`)}</div></div>`],
+<div class="abs" style="inset:18px;border:9px solid ${ACCENT};border-radius:38px"></div>
+<div class="abs" style="left:0;right:0;bottom:46px;display:flex;flex-direction:column;align-items:center;gap:9px;color:#fff;font-weight:800;letter-spacing:-.035em;line-height:1">
+<div style="background:${INK};font-size:70px;padding:6px 24px 12px;border-radius:12px">Smart</div>
+<div style="background:${ACCENT};font-size:50px;padding:6px 20px 10px;border-radius:12px">Subtitles</div></div>`],
 };
 for (const [file, [width, height, body]] of Object.entries(promos)) {
   const html = path.join(work, file.replace('.png', '.html'));
