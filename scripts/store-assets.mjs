@@ -1,5 +1,5 @@
 // Renders the Chrome Web Store images into dist/store/assets with headless Chrome:
-// two 1280x800 screenshots and the 440x280 small promo tile. The video picture is an
+// two 1280x800 screenshots, a 1280x800 promo image and the 440x280 small promo tile. The video picture is an
 // illustration (no content or logos of any streaming service); the popup is the real popup with sample data.
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -21,49 +21,84 @@ const shot = (page, file, width, height, scale = 1) => execFileSync(chrome, ['--
 
 // The real popup, rendered with sample settings and status.
 // height: the popup's rendered height for this state, so the image ends where the popup does.
-async function popup(target, info, height) {
+async function popup(target, info, height, scale = 2) {
   const stub = `globalThis.chrome = { runtime: { sendMessage: async m => m.type === 'settings' ? { ok: true, data: { enabled: true, target: '${target}', provider: 'builtin', fontSize: 60, originalFontSize: 60, playbackRate: 1, pauseAfterLine: false, repeatLine: 1 } } : { ok: true, data: {} } },
     tabs: { query: async () => [{ id: 1, url: 'https://www.hulu.com/watch/sample' }], sendMessage: async () => (${JSON.stringify({ video: true, ...info })}), create() {} } };`;
   const html = (await readFile(path.join(root, 'extension/popup.html'), 'utf8'))
     .replace('href="popup.css"', `href="${ext('popup.css')}"`).replace('src="icon.svg"', `src="${ext('icon.svg')}"`)
     .replace('<script src="popup.js" type="module"></script>', `<style>*,*:before,*:after{transition:none!important}</style><script>${stub}</script><script src="${ext('popup.js')}" type="module"></script>`);
   const file = path.join(work, `popup-${target}.html`); await writeFile(file, html);
-  shot(file, `work/popup-${target}.png`, 360, height, 2);
+  shot(file, `work/popup-${target}.png`, 360, height, scale);
   return pathToFileURL(path.join(out, `work/popup-${target}.png`)).href;
 }
-const scene = (title, translation, original, popupImage, caption) => `<!doctype html><html><head><meta charset="utf-8"><style>
-body{margin:0;width:1280px;height:800px;overflow:hidden;font-family:system-ui,"Segoe UI","Microsoft YaHei","Yu Gothic",sans-serif;background:#0d1117;color:#fff}
-.video{position:absolute;left:40px;top:96px;width:860px;height:484px;border-radius:14px;overflow:hidden;
- background:radial-gradient(ellipse at 72% 30%,#f2b36655,transparent 45%),radial-gradient(ellipse at 20% 80%,#2b6cb055,transparent 50%),linear-gradient(160deg,#1d2b44,#0b1220 60%,#24170f)}
-.video:before{content:"";position:absolute;inset:auto 0 0;height:45%;background:linear-gradient(transparent,#000a)}
-.skyline{position:absolute;left:0;right:0;bottom:120px;height:140px;background:linear-gradient(90deg,#0a0f1a 0 6%,transparent 6% 9%,#0a0f1a 9% 17%,transparent 17% 20%,#0a0f1a 20% 31%,transparent 31% 33%,#0a0f1a 33% 46%,transparent 46% 49%,#0a0f1a 49% 63%,transparent 63% 66%,#0a0f1a 66% 80%,transparent 80% 83%,#0a0f1a 83%);clip-path:polygon(0 40%,6% 40%,6% 10%,17% 10%,17% 55%,31% 55%,31% 0,46% 0,46% 35%,63% 35%,63% 20%,80% 20%,80% 50%,100% 50%,100% 100%,0 100%)}
-.subs{position:absolute;left:0;right:0;bottom:34px;display:flex;flex-direction:column;align-items:center;gap:8px}
-.subs div{background:rgba(10,12,16,.58);backdrop-filter:blur(8px) saturate(1.2);border-radius:.22em;padding:.1em .5em .14em;box-shadow:0 .08em .5em rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.06);text-shadow:0 1px 2px rgba(0,0,0,.6);line-height:1.22}
-.t{font-size:38px;font-weight:600}.o{font-size:38px;font-weight:600;color:rgba(255,255,255,.88);background:rgba(10,12,16,.42)!important}
-.popup{position:absolute;right:40px;top:96px;width:360px;border-radius:14px;box-shadow:0 18px 50px #0008;overflow:hidden}
-.popup img{display:block;width:360px}
-h1{position:absolute;left:40px;top:28px;margin:0;font-size:30px;font-weight:650}
-p{position:absolute;left:40px;top:612px;width:820px;margin:0;font-size:22px;line-height:1.5;color:#c9d1d9}
-.mark{color:#3fd18b}
-</style></head><body><h1>${title}</h1>
-<div class="video"><div class="skyline"></div><div class="subs"><div class="t">${translation}</div><div class="o">${original}</div></div></div>
-<div class="popup"><img src="${popupImage}"></div><p>${caption}</p></body></html>`;
+// One point per image, and that point is the biggest thing in it: the two subtitle lines, the
+// keys, the popup. Solid colours only (black, white, the product's green), one sans-serif family,
+// headlines in two tones. Subtitles are drawn exactly as the overlay draws them; no picture of any
+// real title and no service's logo. Never assume the viewer reads Chinese (or any one language):
+// the samples are Spanish, a common target for English shows, not the owner's language.
+const icon = ext('icon.svg'), GREEN = '#0f7f4d';
+const grain = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .5 0"/></filter><rect width="240" height="240" filter="url(#n)"/></svg>')}")`;
+const css = `
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.abs{position:absolute}
+h1{margin:0;font-weight:700;letter-spacing:-.035em;line-height:1.04}
+h1 .dim{opacity:.48}
+.brand{display:flex;align-items:center;gap:14px;font-size:30px;font-weight:700;letter-spacing:-.02em}
+.brand img{display:block;width:46px;height:46px}
+.film{background:#0b0b0b}
+.film:before{content:"";position:absolute;inset:0;background-image:${grain};opacity:.07;mix-blend-mode:screen}
+.subs{position:absolute;left:0;right:0;display:flex;flex-direction:column;align-items:center;font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+.subs span{display:block;width:max-content;max-width:94%;line-height:1.22;border-radius:.22em;padding:.1em .5em .14em;color:#fff;font-weight:600;letter-spacing:.005em;background:rgba(40,42,46,.62);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.subs .o{color:rgba(255,255,255,.88);background:rgba(40,42,46,.42);margin-top:.3em}
+.popup{position:absolute;overflow:hidden;border-radius:16px;box-shadow:0 30px 70px -20px rgba(0,0,0,.55),0 0 0 1px rgba(0,0,0,.08)}
+.popup img{display:block;width:100%}
+.keys{display:flex;gap:36px}
+.keys div{display:flex;flex-direction:column;align-items:center;gap:24px;font-size:27px;font-weight:600;color:#444}
+.keys b{display:grid;place-items:center;width:168px;height:160px;border-radius:26px;background:#fff;border:2px solid #d9d9d9;box-shadow:0 10px 0 #d9d9d9;font-size:76px;font-weight:600;color:#111}`;
+// The body has the image's size: headless Chrome keeps windows at least ~500 px wide, so the viewport is not the image.
+const page = (body, width, height) => `<!doctype html><html><head><meta charset="utf-8"><title>Smart Subtitles</title><style>${css}body{position:relative;width:${width}px;height:${height}px}</style></head><body>${body}</body></html>`;
+const brand = color => `<div class="brand" style="color:${color}"><img src="${icon}" alt="">Smart Subtitles</div>`;
+const subs = (bottom, translation, original, size, originalSize) => `<div class="subs" style="bottom:${bottom}px"><span style="font-size:${size}px">${translation}</span><span class="o" style="font-size:${originalSize}px">${original}</span></div>`;
+const works = `Works on ${sites.slice(0, -1).join(', ')} and ${sites.at(-1)}`;
 
-const screens = [
-  ['screenshot-1.png', 'Understand every line, <span class="mark">in your language</span>', 'Il m’a fait porter le chapeau.', 'He threw me under the bus.', await popup('fr', { tone: 'done', status: 'Subtitles ready', detail: 'Saved in this browser', total: 2310, translated: 2310, complete: true, elapsedMs: 452000, usage: { input: 61840, cachedInput: 38200, output: 70510, reasoning: 3120 } }, 536),
-    'The original English subtitles stay on screen, with a natural translation right above them. Use browser translation or connect your own cloud translator.'],
-  ['screenshot-2.png', 'Choose <span class="mark">your translator</span>', 'Genial. Justo lo que me faltaba.', 'Oh, great. Just what I needed.', await popup('es', { tone: 'working', status: 'Translating subtitles…', detail: '412 / 2,310 lines, in order from the start', total: 2310, translated: 412, elapsedMs: 92000, usage: { input: 30920, cachedInput: 0, output: 12580, reasoning: 640 } }, 550),
-    'Pick a language and a translator. Subtitles translate in order from the beginning; drag them up or down, and set the size you like.']
-];
-for (const [file, title, translation, original, popupImage, caption] of screens) {
-  const page = path.join(work, file.replace('.png', '.html'));
-  await writeFile(page, scene(title, translation, original, popupImage, caption));
-  shot(page, file, 1280, 800);
+const shots = {
+  // The product in one look: the translation above the original, large, on a dark picture.
+  'screenshot-1.png': [1280, 800, `<div class="abs film" style="inset:0"></div>
+<div class="abs" style="left:64px;top:56px">${brand('#fff')}</div>
+<div class="abs" style="right:64px;top:64px;font-size:22px;color:rgba(255,255,255,.62)">${works}</div>
+<h1 class="abs" style="left:60px;top:140px;font-size:88px;color:#fff">Your language on top.<br><span class="dim">English underneath.</span></h1>
+${subs(96, 'Mejor no vayamos esta noche.', 'Let’s not go there tonight.', 76, 58)}`],
+  // Shadowing: the three keys.
+  'screenshot-2.png': [1280, 800, `<div class="abs" style="inset:0;background:#f3f3f1"></div>
+<div class="abs" style="left:64px;top:56px">${brand('#111')}</div>
+<h1 class="abs" style="left:60px;top:140px;font-size:88px;color:#111">Practise one line<br><span class="dim">at a time.</span></h1>
+<div class="abs keys" style="left:64px;top:430px"><div><b>A</b>Previous line</div><div><b>S</b>Again</div><div><b>D</b>Next line</div></div>
+<div class="abs" style="left:700px;top:440px;width:520px;font-size:28px;line-height:1.5;color:#444">Turn on <span style="color:#111;font-weight:600">Pause after each line</span> and the video stops after every subtitle. Press Space to go on, or slow it down to 0.5×.</div>`],
+};
+for (const [file, [width, height, body]] of Object.entries(shots)) {
+  const html = path.join(work, file.replace('.png', '.html'));
+  await writeFile(html, page(body, width, height));
+  shot(html, file, width, height);
 }
-// Keep the approved promo artwork in the repository; do not regenerate its UI.
-for (const name of ['promo-440x280.png', 'promo-1280x800.png']) {
-  await copyFile(path.join(root, 'docs/store/assets', name), path.join(out, name));
+
+// The popup as it opens from the toolbar, and the small tile. Copied to docs/store/assets too.
+const promoPopup = await popup('es', { tone: 'done', status: 'Subtitles ready', detail: 'Saved in this browser', total: 1081, translated: 1081, complete: true }, 536, 3);
+const promos = {
+  'promo-1280x800.png': [1280, 800, `<div class="abs" style="inset:0;background:${GREEN}"></div>
+<div class="abs" style="left:64px;top:56px">${brand('#fff')}</div>
+<h1 class="abs" style="left:60px;top:140px;font-size:88px;color:#fff">Everything<br>in one click.</h1>
+<div class="abs" style="left:64px;top:390px;width:560px;font-size:30px;line-height:1.5;color:rgba(255,255,255,.85)">Pick a language and who translates: Chrome for free, your ChatGPT plan, or your own API key.</div>
+<div class="popup" style="left:716px;top:44px;width:480px"><img src="${promoPopup}" alt=""></div>`],
+  // Small in the store's grid: the name is the biggest thing, with one short bilingual line.
+  'promo-440x280.png': [440, 280, `<div class="abs film" style="inset:0"></div>
+<div class="abs" style="left:28px;top:28px;display:flex;align-items:center;gap:12px;color:#fff;font-size:34px;font-weight:700;letter-spacing:-.025em"><img src="${icon}" alt="" style="width:44px;height:44px">Smart Subtitles</div>
+${subs(34, '¿Estás seguro?', 'Are you sure?', 40, 28)}`],
+};
+for (const [file, [width, height, body]] of Object.entries(promos)) {
+  const html = path.join(work, file.replace('.png', '.html'));
+  await writeFile(html, page(body, width, height));
+  shot(html, file, width, height);
+  await copyFile(path.join(out, file), path.join(root, 'docs/store/assets', file));
 }
-const tile = path.join(work, 'promo.html');
-await writeFile(tile, '<!doctype html><html><head><meta charset="utf-8"><title>Smart Subtitles promo</title><style>body{margin:0}img{display:block;width:440px;height:280px}</style></head><body><img src="../promo-440x280.png" alt="Smart Subtitles"></body></html>');
 console.log(`Store images written to ${out}`);
