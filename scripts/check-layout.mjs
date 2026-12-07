@@ -1,0 +1,94 @@
+// Layout check for the extension's own pages: renders the popup and settings in light and dark,
+// wide and narrow, with every optional element shown, and reports text that overlaps other text,
+// overflows its box or is cut off. Screenshots go to dist/checks/layout/.
+// Run after `npm run build`: node scripts/check-layout.mjs
+import { chromium } from 'playwright';
+import path from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const extension = path.join(root, 'dist/extension'), out = path.join(root, 'dist/checks/layout');
+await mkdir(out, { recursive: true });
+const context = await chromium.launchPersistentContext('', { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
+const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+const id = new URL(worker.url()).hostname;
+
+// Every leaf with text, and every control, compared with every other: overlapping boxes, text wider
+// than its box, and boxes outside the page.
+const inspect = () => {
+  const visible = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.closest('[hidden]'); };
+  const name = e => `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}${e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : ''} "${(e.textContent || e.value || '').trim().slice(0, 30)}"`;
+  const items = [...document.querySelectorAll('button,a,label,input,select,output,kbd,span,p,h1,h2,h3,strong,small,em,b')].filter(e => visible(e) && (e.matches('button,a,input,select,output') || [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())));
+  const problems = [];
+  for (const e of items) {
+    if (e.matches('input[type=range],input[type=checkbox]')) continue;
+    // The text's own width, measured: a button's label can spill out of a box too narrow for it.
+    const range = document.createRange(); range.selectNodeContents(e);
+    const text = range.getBoundingClientRect(), box = e.getBoundingClientRect();
+    if (!e.matches('select,input') && text.width > 0 && (text.left < box.left - 1 || text.right > box.right + 1)) problems.push(`text outside its box: ${name(e)} (${Math.round(text.width)} > ${Math.round(box.width)})`);
+    if (e.scrollWidth > e.clientWidth + 1 && !e.matches('select,input')) problems.push(`overflows: ${name(e)} (${e.scrollWidth} > ${e.clientWidth})`);
+    const r = e.getBoundingClientRect();
+    if (r.right > document.documentElement.clientWidth + 1) problems.push(`off the page: ${name(e)}`);
+  }
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    const a = items[i], b = items[j];
+    if (a.contains(b) || b.contains(a)) continue;
+    // Inline text of one paragraph wraps around its other inline parts: compare line boxes.
+    const inline = e => getComputedStyle(e).display === 'inline';
+    if (inline(a) && inline(b)) {
+      const hit = [...a.getClientRects()].some(p => [...b.getClientRects()].some(q => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2));
+      if (hit) problems.push(`overlap: ${name(a)} × ${name(b)}`);
+      continue;
+    }
+    const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+    const x = Math.min(p.right, q.right) - Math.max(p.left, q.left), y = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
+    if (x > 2 && y > 2) problems.push(`overlap: ${name(a)} × ${name(b)}`);
+  }
+  return [...new Set(problems)];
+};
+
+const report = [];
+async function check(page, label) {
+  const problems = await page.evaluate(inspect);
+  await page.screenshot({ path: path.join(out, `${label}.png`), fullPage: true });
+  report.push([label, problems]);
+}
+
+for (const scheme of ['light', 'dark']) for (const width of [900, 420]) {
+  const page = await context.newPage();
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto(`chrome-extension://${id}/settings.html`); await page.waitForTimeout(600);
+  await check(page, `settings-${scheme}-${width}`);
+  // Each translator opened in turn: only one may be open, and each detail must lay out.
+  const rows = await page.locator('[data-provider]').all();
+  for (const [n, row] of rows.entries()) {
+    await row.click(); await page.waitForTimeout(150);
+    const open = await page.locator('[aria-expanded=true]').count();
+    if (open > 1) report.push([`settings-${scheme}-${width}`, [`${open} entries open at once after opening entry ${n}`]]);
+    // Show every optional piece of the detail, as a saved key, errors and hints would.
+    await page.evaluate(() => {
+      const d = document.getElementById('detail'); if (!d) return;
+      for (const e of d.querySelectorAll('[hidden]')) if (!e.matches('#chatgpt,#cloud') || e.id) e.hidden = false;
+      const mask = document.getElementById('keyMask'); if (mask) mask.textContent = '•••• nQAA';
+    });
+    await check(page, `settings-${scheme}-${width}-${await row.getAttribute('data-provider')}`);
+  }
+  await page.close();
+}
+for (const scheme of ['light', 'dark']) {
+  const page = await context.newPage();
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.setViewportSize({ width: 360, height: 600 });
+  await page.goto(`chrome-extension://${id}/popup.html`); await page.waitForTimeout(600);
+  await check(page, `popup-${scheme}`);
+  await page.evaluate(() => { for (const e of document.querySelectorAll('[hidden]')) e.hidden = false; document.getElementById('toast').textContent = 'Click again to translate this video from the start. Uses your OpenAI quota.'; document.getElementById('detail').textContent = 'Retry. If that does not help, reload the video.'; });
+  await check(page, `popup-${scheme}-everything`);
+  await page.close();
+}
+await context.close();
+let failed = 0;
+for (const [label, problems] of report) if (problems.length) { failed++; console.log(`\n${label}`); for (const p of problems) console.log('  ' + p); }
+console.log(failed ? `\n${failed} views with problems; screenshots in ${out}` : `Layout passed; screenshots in ${out}`);
+process.exitCode = failed ? 1 : 0;

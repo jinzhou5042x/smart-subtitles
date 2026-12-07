@@ -2,8 +2,15 @@
 // the sliders (subtitle size, playback speed).
 import './languages.js';
 export const $ = id => document.getElementById(id);
+// Settings writes from this page: one started or finished since a read began makes that read stale
+// (it may hold the value from before the viewer's change), so the read must not be shown.
+let writes = 0, writing = 0;
+export const settingsWrites = () => writing ? -1 : writes;
 export async function call(message, fallback = 'Request failed') {
-  const r = await chrome.runtime.sendMessage(message);
+  const saving = message?.type === 'saveSettings';
+  if (saving) { writes++; writing++; }
+  let r;
+  try { r = await chrome.runtime.sendMessage(message); } finally { if (saving) { writes++; writing--; } }
   if (!r?.ok) throw Object.assign(new Error(r?.error || fallback), { code: r?.code });
   return r.data;
 }
@@ -49,9 +56,14 @@ export function showSizes(preferences) {
   link.title = linked ? 'Translation and original share this size. Click to size them separately.' : 'Click to give both lines the same size';
   showRange('fontSize', preferences.fontSize); showRange('originalFontSize', preferences.originalFontSize ?? preferences.fontSize);
 }
+// The row answers at once; a failed save puts it back.
 export function bindSizeLink(onSaved, onError) {
-  $('linkSizes').onclick = () => call({ type: 'saveSettings', settings: { linkSizes: $('linkSizes').getAttribute('aria-pressed') !== 'true' } })
-    .then(value => { onSaved(value); showSizes(value); }, onError);
+  $('linkSizes').onclick = () => {
+    const linked = $('linkSizes').getAttribute('aria-pressed') === 'true', shown = { linkSizes: !linked, fontSize: $('fontSize').value, originalFontSize: linked ? $('fontSize').value : $('originalFontSize').value };
+    showSizes(shown);
+    return call({ type: 'saveSettings', settings: { linkSizes: !linked } })
+      .then(value => { onSaved(value); showSizes(value); }, error => { showSizes({ ...shown, linkSizes: linked }); onError(error); });
+  };
 }
 // The saved value, unless the viewer is moving the slider.
 export function showRange(name, value) {

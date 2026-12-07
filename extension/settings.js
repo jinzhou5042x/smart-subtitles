@@ -1,4 +1,4 @@
-import { $, call, fillLanguages, bindRange, showSizes, bindSizeLink } from './ui.js';
+import { $, call, settingsWrites, fillLanguages, bindRange, showSizes, bindSizeLink } from './ui.js';
 import { PROVIDERS, KINDS, endpoint, effortsOf, effortFor, effortLabels, EFFORT_NAMES, modelInfo } from './translators.js';
 import { CHATGPT_PERMISSIONS } from './chatgpt-permissions.js';
 import { withDeadline } from './async.js';
@@ -413,7 +413,8 @@ $('confirmClear').onclick = () => { $('clearDialog').close(); void run(async () 
 // Keep the page in step with the popup and with sign-in finishing in another tab.
 setInterval(async () => {
   if (document.hidden) return;
-  try { preferences = await call({ type: 'settings' }); renderSubtitles(); render(); } catch {}
+  // A read that a change on this page overtook would put back the value from before it.
+  try { const before = settingsWrites(), latest = await call({ type: 'settings' }); if (before >= 0 && before === settingsWrites()) { preferences = latest; renderSubtitles(); render(); } } catch {}
   if (opened === 'chatgpt' || accountState.login || loginAction || preferences.provider === 'chatgpt') void refreshAccount();
 }, 2000);
 setInterval(() => { if (!document.hidden) void refreshCache(); }, 15000);

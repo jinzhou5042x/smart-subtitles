@@ -9,7 +9,6 @@ import { pathToFileURL } from 'node:url';
 import { root } from './paths.mjs';
 import '../extension/sites.js';
 // The services named on the promo tile: the ones the registry says work, most recent first.
-const sites = [...globalThis.SubtitleSites.names].reverse();
 
 const chrome = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find(p => p && existsSync(p));
 if (!chrome) throw new Error('Chrome not found; set CHROME_PATH');
@@ -58,7 +57,8 @@ h1 .dim{opacity:.48}
 const page = (body, width, height) => `<!doctype html><html><head><meta charset="utf-8"><title>Smart Subtitles</title><style>${css}body{position:relative;width:${width}px;height:${height}px}</style></head><body>${body}</body></html>`;
 const brand = color => `<div class="brand" style="color:${color}"><img src="${icon}" alt="">Smart Subtitles</div>`;
 const subs = (bottom, translation, original, size, originalSize) => `<div class="subs" style="bottom:${bottom}px"><span style="font-size:${size}px">${translation}</span><span class="o" style="font-size:${originalSize}px">${original}</span></div>`;
-const works = `Works on ${sites.slice(0, -1).join(', ')} and ${sites.at(-1)}`;
+// Store images name no site: a list of brands in metadata counts as keyword spam (rejected 2026-12-07).
+const works = 'Right over the player. No account, no server.';
 
 // Centred compositions: the name small at the top, one big two-tone headline, then the thing itself.
 // Art direction: quiet and typographic. One flat paper colour, ink-dark type, the product's

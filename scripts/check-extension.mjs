@@ -197,8 +197,9 @@ try {
   assert.equal(await popup.locator('#fontSizeLabel').innerText(), 'Translation');
   await popup.locator('#originalFontSize').fill('40'); await sizesAre('72px', '40px');
   // Linking again gives the original the translation's size.
+  // The popup answers when the save returns; the overlay may follow the storage change first.
   await popup.locator('#linkSizes').click(); await sizesAre('72px', '72px');
-  assert.equal(await popup.locator('#originalSizeRow').isVisible(), false);
+  await popup.waitForFunction(() => document.querySelector('#originalSizeRow').hidden);
   await popup.locator('#fontSize').fill('60'); await sizesAre('60px', '60px');
   // Playback speed: the popup's slider sets the video, survives the player resetting it, and
   // leaves a speed picked in the player's own controls alone until the slider moves again.
