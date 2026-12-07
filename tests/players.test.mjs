@@ -9,7 +9,7 @@ import { siteManifest } from '../scripts/manifest.mjs';
 const read = file => readFile(new URL('../extension/' + file, import.meta.url), 'utf8');
 const manifest = JSON.parse(await read('manifest.json'));
 const adapterFiles = (await readdir(new URL('../extension/players', import.meta.url))).filter(f => f.endsWith('.js')).map(f => 'players/' + f);
-const CONTRACT = ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'adBreak', 'timelineSeconds', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState'];
+const CONTRACT = ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'adBreak', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState'];
 const Sites = globalThis.SubtitleSites;
 // Apple TV names the title in playback on <html> (capture/appletv.js), not in its URL.
 globalThis.document ??= { documentElement: { dataset: { smartSubtitlesTitle: '1745459201' } } };
@@ -50,7 +50,7 @@ test('every supported service has an adapter that answers the whole contract on 
     assert.equal(site.id, id); assert.equal(typeof site.name, 'string'); assert.match(site.clockPolicy, /^[a-z0-9-]+-v\d+$/);
     for (const method of CONTRACT) assert.equal(typeof site[method], 'function', `${id}.${method}`);
     const video = { id: 'v', currentTime: 12.5, duration: 600, paused: false, seeking: false, getBoundingClientRect: () => ({ width: 800, height: 450 }) };
-    assert.equal(site.isWatchPage(), true); assert.equal(site.episodeKey(), Sites.pageKey(href)); assert.match(site.lengthFrom, /^(player|track)$/); assert.ok(site.captionLinger >= 0 && site.captionLinger < 3, `${id}.captionLinger`); assert.equal(typeof site.nativeCaptions, 'string', `${id}.nativeCaptions`); assert.equal(site.adBreak(), false);
+    assert.equal(site.isWatchPage(), true); assert.equal(site.episodeKey(), Sites.pageKey(href)); assert.ok(site.captionLinger >= 0 && site.captionLinger < 3, `${id}.captionLinger`); assert.equal(typeof site.nativeCaptions, 'string', `${id}.nativeCaptions`); assert.equal(site.adBreak(), false);
     assert.equal(site.contentVideo(), undefined, 'no video on an empty page');
     const time = site.subtitleTime(video, 0); assert.ok(Number.isNaN(time) || typeof time === 'number');
     assert.equal(typeof site.awaitingClock(video), 'boolean'); assert.equal(typeof site.clockState(video), 'object');

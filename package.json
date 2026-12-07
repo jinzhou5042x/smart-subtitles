@@ -1,13 +1,12 @@
 {
   "name": "smart-subtitles",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node scripts/demo.mjs",
     "test": "node --test tests/*.test.mjs",
     "build": "node scripts/build.mjs",
     "manifest": "node scripts/manifest.mjs",
@@ -16,10 +15,7 @@
     "icons": "node scripts/icons.mjs",
     "bump": "node scripts/version.mjs",
     "check:chatgpt": "node scripts/check-chatgpt.mjs",
-    "check:chatgpt:live": "node scripts/check-chatgpt-live.mjs",
-    "check:extension": "node scripts/check-extension.mjs",
-    "check:youtube": "node scripts/check-youtube.mjs",
-    "check:youtube:live": "node scripts/check-youtube-live.mjs"
+    "check:youtube": "node scripts/check-youtube.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

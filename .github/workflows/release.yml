@@ -22,7 +22,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run check:extension
+      - run: npm run check:browser
       - run: npm run check:chatgpt
       - run: npm run package
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

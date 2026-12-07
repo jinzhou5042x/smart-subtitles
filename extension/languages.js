@@ -17,5 +17,5 @@
     ['lt', 'Lithuanian'], ['lv', 'Latvian'], ['et', 'Estonian'], ['ca', 'Catalan'], ['sw', 'Swahili'], ['af', 'Afrikaans']
   ].map(([code, name]) => Object.freeze({ code, name }));
   const byCode = new Map(list.map(language => [language.code, language]));
-  scope.SubtitleLanguages = Object.freeze({ list, defaultCode: 'zh-CN', get: code => byCode.get(code) || null });
+  scope.SubtitleLanguages = Object.freeze({ list, get: code => byCode.get(code) || null });
 })(globalThis);

@@ -104,8 +104,10 @@ select.inline{width:auto;max-width:60%}
 input::placeholder{color:var(--faint)}
 input:hover,select:hover{border-color:var(--strong)}
 input:focus,select:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--ring)}
-.range{display:flex;align-items:center;gap:12px;flex:1;max-width:260px}
+/* Both size sliders on one grid: same start and end, the link in its own column. */
+.range{display:grid;grid-template-columns:minmax(0,1fr) 28px 28px;align-items:center;gap:10px;flex:1;max-width:280px}
 .range input{flex:1;min-width:0;accent-color:var(--accent)}
+.link{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;color:var(--muted);background:transparent}.link:hover{color:var(--fg);background:var(--hover)}.link[aria-pressed=true]{color:var(--accent)}.link svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
 .range output{width:24px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
 
 /* Buttons */

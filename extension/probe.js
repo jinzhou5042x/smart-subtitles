@@ -15,7 +15,7 @@
   const median = values => { const sorted = [...values].sort((a, b) => a - b); return sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : null; };
   const round = value => value === null ? null : Math.round(value * 1000) / 1000;
   function createProbe({ root = () => document.body, limit = 60 } = {}) {
-    let region = null, searched = -Infinity, shown = null, searches = 0;
+    let region = null, searched = -Infinity, shown = null, searches = 0, found = 0;
     const lines = [];
     // The largest element whose whole text is this line: the caption region, which outlives a line.
     function find(wanted) {
@@ -36,9 +36,12 @@
         if (region && region.isConnected === false) region = null;
         if (!region) {
           const current = cues.find(c => c.start <= time && time < c.end);
-          if (!current || now - searched < 500) return;
+          // The player's own captions are usually off: after 20 searches that found nothing the
+          // page is no longer walked (it costs a full DOM walk each time).
+          if (!current || now - searched < 500 || searches - found >= 20) return;
           searched = now; searches++; region = find(squeeze(current.text));
           if (!region) return;
+          found++;
         }
         const text = squeeze(region.textContent);
         if (text === (shown?.text || '')) return;
@@ -57,5 +60,5 @@
       },
     };
   }
-  scope.SubtitleProbe = { createProbe, squeeze };
+  scope.SubtitleProbe = { createProbe };
 })(globalThis);

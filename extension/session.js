@@ -7,9 +7,13 @@
   // A reply in the wrong shape (lines missing, extra or out of order) is answered at once with a
   // batch half the size, down to one line, which cannot come back in the wrong shape. Each
   // success doubles it again, up to 12 lines.
-  const BATCH = 12;
+  const BATCH = 12, QUIET = ['cancelled', 'settings_changed'];
+  // Context for each request: the 8 lines before (with their translations) and the 4 after. Paid
+  // translators also stay at most 10 minutes ahead of the viewer, so an episode left after a few
+  // minutes is not translated to the end. Lines are still translated in order from the start.
+  const BEFORE = 8, AFTER = 4, AHEAD = 600;
   // The next lines to translate, in order: at most `limit` lines (at least one) starting within
-  // 30 seconds of the first. Each line is translated on its own (units.js).
+  // 30 seconds of the first. Each line is translated on its own and shows exactly its own translation.
   function nextWindow(cues, lines, limit = BATCH) {
     const candidates = cues.filter(c => !lines.has(c.id));
     if (!candidates.length) return [];
@@ -22,7 +26,7 @@
       this.builtin = builtin || (scope.SubtitleBuiltin ? new scope.SubtitleBuiltin.BuiltinTranslator() : null);
       this.cues = []; this.lines = new Map(); this.epoch = id(); this.selection = { provider: 'builtin', target: 'zh-CN' }; this.clear();
     }
-    clear() { this.limit = BATCH; this.lines.clear(); this.sourceHash = ''; this.cacheInfo = null; this.lastFailure = null; this.restoring = false; this.episode = null; this.busy = false; this.complete = false; this.retryAt = 0; this.forgetFailure(); }
+    clear() { this.ahead = false; this.limit = BATCH; this.lines.clear(); this.sourceHash = ''; this.cacheInfo = null; this.lastFailure = null; this.restoring = false; this.episode = null; this.busy = false; this.complete = false; this.retryAt = 0; this.forgetFailure(); }
     // What a failure left behind: gone after a success, or when the viewer asks to retry.
     forgetFailure() { this.error = ''; this.errorCode = ''; this.needsUser = false; this.awaiting = ''; this.interrupted = ''; this.attempts = 0; }
     configure(settings) {
@@ -30,18 +34,22 @@
       if (changed || !settings.enabled) this.reset();
       this.selection = { provider: settings.provider, target: settings.target };
     }
-    cancel() { const old = this.epoch; this.epoch = this.id(); this.busy = false; this.controller?.abort(); Promise.resolve(this.send({ type: 'cancel', epoch: old })).catch(() => {}); }
-    reset() { this.cancel(); this.clear(); this.builtin?.close(); }
+    // The background is told only when a request is out (a message wakes its service worker).
+    cancel() { const old = this.epoch, busy = this.busy; this.epoch = this.id(); this.busy = false; this.controller?.abort(); if (busy) Promise.resolve(this.send({ type: 'cancel', epoch: old })).catch(() => {}); }
+    // The browser's translator (and a language pack it is downloading) outlives a reset: it closes
+    // itself when the language changes.
+    reset() { this.cancel(); this.clear(); }
     use(cues) { this.reset(); this.cues = cues; }
     retry() { this.forgetFailure(); this.retryAt = 0; }
     get translated() { return this.lines.size; }
     apply(segments) { for (const segment of segments || []) for (const id of segment.sourceIds) this.lines.set(id, segment); this.complete = this.lines.size === this.cues.length; }
-    async run({ session, title }) {
-      if (!this.cues.length || this.busy || this.error || this.now() < this.retryAt) return;
+    async run({ session, title, position = 0 }) {
+      if (!this.cues.length || this.complete || this.busy || this.error || this.now() < this.retryAt) return;
       const window = nextWindow(this.cues, this.lines, this.limit);
-      if (!window.length) { this.episode = { ...this.episode, status: 'ready' }; return; }
+      this.ahead = !!window.length && this.selection.provider !== 'builtin' && window[0].start > position + AHEAD;
+      if (!window.length || this.ahead) return;
       const first = this.cues.indexOf(window[0]), last = this.cues.indexOf(window.at(-1));
-      const context = this.cues.slice(Math.max(0, first - 12), Math.min(this.cues.length, last + 13)).filter(c => !window.includes(c)).slice(0, 24).map(c => ({ ...c, ...(this.lines.has(c.id) ? { translation: this.lines.get(c.id).text } : {}) }));
+      const context = [...this.cues.slice(Math.max(0, first - BEFORE), first), ...this.cues.slice(last + 1, last + 1 + AFTER)].map(c => ({ ...c, ...(this.lines.has(c.id) ? { translation: this.lines.get(c.id).text } : {}) }));
       const epoch = this.epoch, selection = { ...this.selection }, stale = () => epoch !== this.epoch;
       const request = { session, title, epoch, cues: window, context, ...(this.sourceHash ? { sourceHash: this.sourceHash } : {}) };
       const controller = new AbortController(); this.controller = controller; this.busy = true; this.episode = { status: 'running' };
@@ -52,8 +60,7 @@
         if (stale()) return;
         this.apply(result.segments);
         if (selection.provider === 'builtin' && result.missing?.length) {
-          const units = scope.SubtitleUnits.toUnits(result.missing);
-          const segments = units.expand(await this.builtin.translate(units.cues, selection.target, controller.signal));
+          const segments = await this.builtin.translate(result.missing, selection.target, controller.signal);
           if (stale()) return;
           await this.send({ type: 'saveBuiltin', request: { ...request, cues: result.missing }, segments, ...selection });
           if (stale()) return; this.apply(segments);
@@ -63,6 +70,8 @@
         this.retryAt = this.now() + 250;
       } catch (e) {
         if (stale() || controller.signal.aborted) return;
+        // Cancelled by a reset or a newer request, or the settings changed meanwhile: not a failure.
+        if (QUIET.includes(e.code)) { this.retryAt = this.now() + 1000; return; }
         this.errorCode = e.code || '';
         if (e.diagnostic) this.lastFailure = { ...e.diagnostic, at: new Date(this.now()).toISOString(), attempt: this.attempts + 1 };
         this.awaiting = e.awaiting || ''; this.episode = { status: 'error' };
@@ -77,5 +86,5 @@
       } finally { clearInterval(heartbeat); if (!stale()) this.busy = false; }
     }
   }
-  scope.SubtitleSession = { TranslationSession, nextWindow };
+  scope.SubtitleSession = { TranslationSession, nextWindow, QUIET };
 })(globalThis);

@@ -31,7 +31,8 @@
   }
   // A native text track of the <video>, read without touching its mode.
   function fromTextTrack(textTrack) {
-    const cues = [...textTrack.cues].map(c => C.cue(c.startTime, c.endTime, c.text || '')).filter(c => c.text && c.end > c.start && c.end - c.start <= 120).sort((a, b) => a.start - b.start);
+    // A cue listed twice has one id: kept once.
+    const cues = [...new Map([...textTrack.cues].map(c => C.cue(c.startTime, c.endTime, c.text || '')).filter(c => c.text && c.end > c.start && c.end - c.start <= 120).map(c => [c.id, c])).values()].sort((a, b) => a.start - b.start);
     return { name: 'text track', language: textTrack.language || '', detected: C.sourceLanguage(cues), declared: true, cues, duration: 0, timeOrigin: 0, fingerprint: C.hash(JSON.stringify(cues)) };
   }
   // Why each track is or is not usable; `titleSeconds(track)` comes from the player adapter.

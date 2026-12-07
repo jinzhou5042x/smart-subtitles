@@ -20,36 +20,24 @@
 // track choice. It never changes the player's requests or subtitle choice.
 (function (scope) {
   const MANIFEST = /\.mpd(?:[?#]|$)/i;
-  const timelines = new Map(); // page -> { periods: [{ start, end, offset }], ads: [{ start, end }], duration, track }
-  let api = null, timer = 0, navigatedAt = 0;
-  const remember = (key, value) => { timelines.delete(key); timelines.set(key, value); if (timelines.size > 12) timelines.delete(timelines.keys().next().value); };
-  const isoSeconds = value => { const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(value || ''); return m ? (+(m[1] || 0)) * 86400 + (+(m[2] || 0)) * 3600 + (+(m[3] || 0)) * 60 + (+(m[4] || 0)) : NaN; };
-  const own = (node, tag) => [...node.children].filter(child => child.localName === tag);
-  const baseOf = (node, parent) => { const b = own(node, 'BaseURL')[0]?.textContent.trim(); return b ? new URL(b, parent).href : parent; };
   const english = set => set.getAttribute('contentType') === 'text' && /^(?:en|eng)(?:[-_]|$)/i.test(set.getAttribute('lang') || '');
+  let api = null;
 
-  function timeline(xml, url) {
-    const mpd = xml.documentElement, periods = own(mpd, 'Period');
-    if (!periods.length || periods.length > 400) return null;
-    const total = isoSeconds(mpd.getAttribute('mediaPresentationDuration')), root = baseOf(mpd, url);
-    const pieces = [], ads = []; let at = 0;
-    periods.forEach((period, i) => {
-      const start = Number.isFinite(isoSeconds(period.getAttribute('start'))) ? isoSeconds(period.getAttribute('start')) : at;
-      const next = periods[i + 1] && isoSeconds(periods[i + 1].getAttribute('start'));
-      const length = Number.isFinite(isoSeconds(period.getAttribute('duration'))) ? isoSeconds(period.getAttribute('duration')) : Number.isFinite(next) ? next - start : total - start;
-      at = start + length;
-      const set = own(period, 'AdaptationSet').find(english);
-      if (!set) return;
-      const representation = own(set, 'Representation')[0];
-      const template = representation && (own(representation, 'SegmentTemplate')[0] || own(set, 'SegmentTemplate')[0]);
-      if (!template?.getAttribute('media')) { ads.push({ start, end: start + length }); return; }
+  function timeline(xml, url, { dash }) {
+    const mpd = xml.documentElement, root = dash.baseOf(mpd, url), pieces = [], ads = [];
+    for (const { node: period, start, length } of dash.periods(mpd)) {
+      const set = dash.own(period, 'AdaptationSet').find(english);
+      if (!set) continue;
+      const representation = dash.own(set, 'Representation')[0];
+      const template = representation && (dash.own(representation, 'SegmentTemplate')[0] || dash.own(set, 'SegmentTemplate')[0]);
+      if (!template?.getAttribute('media')) { ads.push({ start, end: start + length }); continue; }
       // The same address capture.js gives the joined track.
-      const track = new URL(template.getAttribute('media'), baseOf(representation, baseOf(set, baseOf(period, root)))).href.replace(/[?#].*$/, '');
+      const track = new URL(template.getAttribute('media'), dash.baseOf(representation, dash.baseOf(set, dash.baseOf(period, root)))).href.replace(/[?#].*$/, '');
       const scale = Number(template.getAttribute('timescale')) || 1;
-      const first = own(own(template, 'SegmentTimeline')[0] || template, 'S')[0]?.getAttribute('t');
+      const first = dash.own(dash.own(template, 'SegmentTimeline')[0] || template, 'S')[0]?.getAttribute('t');
       const offset = Number(template.getAttribute('presentationTimeOffset') ?? first ?? 0) / scale;
       pieces.push({ start, end: start + length, offset, track });
-    });
+    }
     const time = new Map();
     for (const p of pieces) time.set(p.track, (time.get(p.track) || 0) + p.end - p.start);
     const track = [...time].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -57,62 +45,33 @@
     const duration = Math.max(0, ...parts.map(p => p.offset + p.end - p.start));
     return parts.length && parts.every(p => [p.start, p.end, p.offset].every(Number.isFinite)) ? { periods: parts, ads, duration, track } : null;
   }
-  function post() {
-    if (!api?.active() || !globalThis.SubtitleSites.watching(location.href)) return;
-    const page = api.here(), found = timelines.get(page);
-    if (found) window.postMessage({ type: 'smart-subtitles-hbomax-timeline', page, periods: found.periods, ads: found.ads, duration: found.duration }, location.origin);
-  }
-  // Without a manifest seen (the extension was loaded after playback started), the player's own
-  // manifest is read again from the browser's resource list. Measured: the same URL returns the
-  // same periods (ad breaks included) for the rest of the session.
-  function replayManifest(context) {
-    if (timelines.has(context.here())) return;
-    const entry = (performance.getEntriesByType?.('resource') || []).findLast(e => e.startTime >= navigatedAt && MANIFEST.test(e.name));
-    if (entry) void context.manifest(entry.name, context.here());
-  }
-  function install() {
-    try { performance.setResourceTimingBufferSize?.(2000); } catch { /* not supported */ }
-    for (const method of ['pushState', 'replaceState']) {
-      const original = history[method];
-      history[method] = function (...args) {
-        const before = globalThis.SubtitleSites.pageKey(location.href), result = Reflect.apply(original, this, args);
-        if (globalThis.SubtitleSites.pageKey(location.href) !== before) navigatedAt = performance.now();
-        return result;
-      };
-    }
-    window.addEventListener('popstate', () => { navigatedAt = performance.now(); });
-    window.addEventListener('message', event => {
-      if (event.source === window && event.origin === location.origin && event.data?.type === 'smart-subtitles-hbomax-hello') post();
-    });
-  }
 
   const adapter = {
-    metadata() { return false; },
     // The episode's manifest is the longest one on its page: another one loaded there later (a
     // short video of an ad) never replaces it.
-    manifest(xml, url, page) {
-      const found = timeline(xml, url), known = timelines.get(page);
-      if (found && !(known && known.duration > found.duration)) { remember(page, found); post(); }
+    manifest(xml, url, page, context) {
+      api = context;
+      const found = timeline(xml, url, context), known = context.timeline(page);
+      if (found && !(known && known.duration > found.duration)) context.timeline(page, found);
       return false;
     },
     // Only the episode's track is read: not the preview or featurette after it.
-    wantsTrack: (address, page) => address === timelines.get(page)?.track,
+    wantsTrack: (address, page) => address === api?.timeline(page)?.track,
+    // Loaded after the player's request: its manifest is read again (measured: the same URL returns
+    // the same periods, ad breaks included, for the rest of the session).
     scan(context) {
       api = context;
-      if (!timer && context.active()) timer = setInterval(post, 1000);
-      if (globalThis.SubtitleSites.watching(location.href)) replayManifest(context);
+      if (!globalThis.SubtitleSites.watching(location.href) || context.timeline(context.here())) return;
+      const url = context.lastResource(MANIFEST); if (url) void context.manifest(url, context.here());
     },
     // Single files named in the manifest are the ads' empty subtitles: never needed.
     allowFetch: () => false,
-    stop() { clearInterval(timer); timer = 0; },
-    retry() {},
     // The episode's joined track only: not a segment the player loaded, an ad's empty file or an extra.
     normalize(url, text, page) {
-      const track = timelines.get(page)?.track;
-      if (!track || !url.startsWith(track + '#') || !/^﻿?WEBVTT/.test(text)) return null;
-      return { text, language: 'en', duration: timelines.get(page).duration, declared: true, name: '' };
+      const found = api?.timeline(page);
+      if (!found?.track || !url.startsWith(found.track + '#') || !/^﻿?WEBVTT/.test(text)) return null;
+      return { text, language: 'en', duration: found.duration, declared: true, name: '' };
     },
   };
-  if (scope.location && globalThis.SubtitleSites.identify(location.href) === 'hbomax') install();
   (scope.SubtitleCaptureAdapters ||= {}).hbomax = adapter;
 })(globalThis);

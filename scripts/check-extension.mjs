@@ -111,10 +111,14 @@ try {
   assert.equal(calls.length, 1);
   assert.equal(firstAborted, false);
   releaseFirst(); await setPlayback(5, true);
+  // The viewer has been at 1500 s, within 10 minutes of the end: the whole track is translated
+  // (the ahead limit itself is in tests/session.test.mjs).
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   assert.deepEqual(calls.flatMap(p => p.cues.map(c => c.text)), Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`), 'translate every cue exactly once in order, even while paused');
   assert.ok(calls.every(p => p.cues.length <= 12), 'requests stay bounded');
-  assert.equal(calls[1].contextOnly.find(c => c.text === 'Dialogue 0').translation, 'Translated Dialogue 0', 'carry accepted earlier translations into the next batch');
+  const previous = calls[0].cues.at(-1).text;
+  assert.equal(calls[1].contextOnly.find(c => c.text === previous).translation, `Translated ${previous}`, 'carry accepted earlier translations into the next batch');
+  assert.ok(calls[1].contextOnly.every(c => c.start === undefined), 'context lines are sent without times');
   let before = calls.length; await page.reload(); await setPlayback(900);
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   assert.equal(calls.length, before, 'reloading reuses IndexedDB translations');
@@ -171,19 +175,31 @@ try {
   assert.equal(calls.length, before, 'the first click changes nothing');
   await popup.locator('#retranslate').click();
   await popup.waitForFunction(() => document.querySelector('#toast').textContent === 'Cleared 600 saved lines. Translating from the start.', null, { timeout: 20000 });
-  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
+  // At 900 s the translator stays within 10 minutes (to 1500 s); near the end it finishes.
+  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) >= 450, null, { timeout: 60000 });
+  await setPlayback(1790); await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
+  await setPlayback(900);
   const again = calls.slice(before);
   assert.equal(again[0].cues[0].text, 'Dialogue 0', 'translation starts again from the first line');
   assert.deepEqual(again.flatMap(p => p.cues.map(c => c.text)), Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`), 'every line is translated again, once');
   before = calls.length;
-  // Sizes: the translation and the original each follow their own slider.
+  // Sizes: one linked slider sizes both lines; unlinked, the original has its own slider.
   const sizes = () => page.evaluate(() => { const s = document.querySelector('#smart-subtitles').style; return [s.getPropertyValue('--subtitle-size'), s.getPropertyValue('--original-size')]; });
-  assert.equal(await popup.locator('#originalFontSizeValue').innerText(), await popup.locator('#fontSizeValue').innerText(), 'the original starts at the translation size');
-  await popup.locator('#fontSize').fill('72'); await popup.locator('#originalFontSize').fill('40');
-  await page.waitForFunction(() => { const s = document.querySelector('#smart-subtitles').style; return s.getPropertyValue('--subtitle-size') === '72px' && s.getPropertyValue('--original-size') === '40px'; }, null, { timeout: 5000 })
-    .catch(async e => { throw new Error(`sizes not applied: ${JSON.stringify(await sizes())}`, { cause: e }); });
-  await popup.locator('#fontSize').fill('60'); await popup.locator('#originalFontSize').fill('60');
-  await page.waitForFunction(() => document.querySelector('#smart-subtitles').style.getPropertyValue('--original-size') === '60px', null, { timeout: 5000 });
+  const sizesAre = (a, b) => page.waitForFunction(([a, b]) => { const s = document.querySelector('#smart-subtitles').style; return s.getPropertyValue('--subtitle-size') === a && s.getPropertyValue('--original-size') === b; }, [a, b], { timeout: 5000 })
+    .catch(async e => { throw new Error(`sizes not applied (${a}, ${b}): ${JSON.stringify(await sizes())}`, { cause: e }); });
+  assert.equal(await popup.locator('#linkSizes').getAttribute('aria-pressed'), 'true', 'the sizes start linked');
+  assert.equal(await popup.locator('#originalSizeRow').isVisible(), false, 'one slider while linked');
+  assert.equal(await popup.locator('#fontSizeLabel').innerText(), 'Size');
+  await popup.locator('#fontSize').fill('72'); await sizesAre('72px', '72px');
+  await popup.locator('#linkSizes').click();
+  await popup.waitForFunction(() => document.querySelector('#linkSizes').getAttribute('aria-pressed') === 'false');
+  assert.equal(await popup.locator('#originalSizeRow').isVisible(), true, 'a second slider once unlinked');
+  assert.equal(await popup.locator('#fontSizeLabel').innerText(), 'Translation');
+  await popup.locator('#originalFontSize').fill('40'); await sizesAre('72px', '40px');
+  // Linking again gives the original the translation's size.
+  await popup.locator('#linkSizes').click(); await sizesAre('72px', '72px');
+  assert.equal(await popup.locator('#originalSizeRow').isVisible(), false);
+  await popup.locator('#fontSize').fill('60'); await sizesAre('60px', '60px');
   // Playback speed: the popup's slider sets the video, survives the player resetting it, and
   // leaves a speed picked in the player's own controls alone until the slider moves again.
   const rate = () => page.evaluate(() => document.querySelector('video').playbackRate);

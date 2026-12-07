@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Smart Subtitles",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "description": "Bilingual subtitles on YouTube, Netflix, HBO Max, Apple TV, Peacock, Hulu and Disney+, translated by Chrome, ChatGPT or your API.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -121,7 +121,6 @@
         "players/appletv.js",
         "tracks.js",
         "builtin.js",
-        "units.js",
         "session.js",
         "overlay.js",
         "probe.js",

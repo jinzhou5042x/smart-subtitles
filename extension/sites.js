@@ -79,7 +79,7 @@
     resourcePatterns: services.flatMap(service => (service.resourceHosts || []).map(host => `https://*.${host}/*`)),
     // The scripts of each world, in loading order; the manifest and the popup's re-injection use these.
     captureScripts: ['sites.js', ...services.flatMap(service => service.captureAdapter ? [service.captureAdapter] : []), 'capture.js'],
-    pageScripts: ['sites.js', 'core.js', 'ttml.js', 'site.js', ...adapters, 'tracks.js', 'builtin.js', 'units.js', 'session.js', 'overlay.js', 'probe.js', 'content.js'],
+    pageScripts: ['sites.js', 'core.js', 'ttml.js', 'site.js', ...adapters, 'tracks.js', 'builtin.js', 'session.js', 'overlay.js', 'probe.js', 'content.js'],
     service,
     identify: value => service(value)?.id || null,
     watching(value) { const url = parse(value), found = service(value); return !!found && (!found.watch || found.watch(url)); },

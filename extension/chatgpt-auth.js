@@ -7,7 +7,7 @@ import { PRIVATE_REQUEST, readJSON } from './network.js';
 export const AUTH_ORIGIN = 'https://auth.openai.com';
 export const API_ORIGIN = 'https://api.openai.com';
 export const CALLBACK = 'http://127.0.0.1:1455/auth/callback';
-export const DEFAULT_MODEL = PROVIDERS.chatgpt.model;
+const DEFAULT_MODEL = PROVIDERS.chatgpt.model;
 export const PLAN_SCOPE = 'chatgpt.tokens.use.direct';
 const RESOURCE = `${API_ORIGIN}/v1`, TOKEN_URL = `${AUTH_ORIGIN}/api/accounts/oauth/token`;
 const SCOPES = `openid profile email offline_access resource.invoke ${PLAN_SCOPE}`;
@@ -26,7 +26,7 @@ const FORM = { 'Content-Type': 'application/x-www-form-urlencoded' };
 // Reasoning effort: what a model lists (supported_reasoning_levels), or for a GPT-6 model that lists
 // nothing, the levels every GPT-6 model accepts. Subtitles default to the fastest, low.
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-export const DEFAULT_EFFORT = 'low';
+const DEFAULT_EFFORT = 'low';
 function effortsOf(model) {
   const listed = Array.isArray(model.supported_reasoning_levels) ? model.supported_reasoning_levels.map(level => typeof level === 'string' ? level : level?.effort).filter(level => EFFORTS.includes(level)) : [];
   return listed.length ? [...new Set(listed)] : /^gpt-6/.test(model.slug) ? ['low', 'medium', 'high'] : [];

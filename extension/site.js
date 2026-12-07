@@ -11,12 +11,11 @@
 //   pictureClip(video)  the element that crops the <video> when the player makes it larger than it shows, or null
 //   adBreak()           is an ad on screen now
 //   titleSeconds(video, track)   the title's length, to judge whether a track covers it; 0 if unknown
-//   lengthFrom          'player' or 'track': where titleSeconds comes from (what the viewer waits for)
 //   captionLinger       seconds the player's own captions keep a line after its end when nothing
 //                       follows; ours leave with them. 0 until measured (Copy diagnostics, playerCaptions)
 //   nativeCaptions      CSS selector of the player's own caption display, hidden (never switched off)
 //                       while ours are shown; '' where it has not been measured
-//   timelineSeconds()   the player's own timeline length, or null
+//   (adapters may define timelineSeconds(), the player's own timeline length, for titleSeconds)
 //   subtitleTime(video, origin)  seconds on the subtitle track's timeline, or NaN: show nothing
 //   awaitingClock(video)         only the viewer can help the clock now (show the prompt)
 //   clockPolicy, clockState(video)   which clock this is and what it currently believes
@@ -76,7 +75,7 @@
   }
 
   const html5 = {
-    id: 'demo', name: 'Video', clockPolicy: 'media-v1', lengthFrom: 'player', captionLinger: 0, nativeCaptions: '',
+    id: 'demo', name: 'Video', clockPolicy: 'media-v1', captionLinger: 0, nativeCaptions: '',
     isWatchPage: () => globalThis.SubtitleSites.watching(location.href),
     episodeKey: () => globalThis.SubtitleSites.pageKey(location.href),
     contentVideo: largestVideo,
@@ -93,7 +92,8 @@
     play: video => video.play(),
     seek: (video, time, mediaTime) => { video.currentTime = mediaTime; },
   };
-  // Services that stitch ads into one stream on their servers (Peacock, HBO Max, measured 2026-12):
+  // Services that stitch ads into one stream on their servers (Peacock, HBO Max, Apple TV's promos,
+  // measured 2026-12):
   // the <video>'s time runs through the ads, while the subtitles use the title's own time. The
   // page-world script reads the parts of the title from the manifest the player loaded and posts
   // them as `type`: { start, end } on the element's timeline and `offset`, where the part starts in
@@ -121,12 +121,30 @@
       state: () => ({ parts: known()?.periods.length ?? 0, ads: known()?.ads.length ?? 0, title: known()?.duration ?? null }),
     };
   }
-  const adapters = [];
+  // The adapter of such a service: `video` selects its <video> (inside `within()`, the page by
+  // default; `largest`: else the largest video), `badge` its own ad marker if it has one. Seeking
+  // either sets the element's time (mapped into the right part) or, with `seekInPage`, asks the
+  // page world to seek through the player on the title's time (Peacock: never set currentTime).
+  function stitchedPlayer({ video, within = () => document, largest = false, badge = '', seekInPage = false, ...facts }) {
+    const t = stitched(`smart-subtitles-${facts.id}-timeline`), win = scope.window, ad = () => !!badge && !!document.querySelector(badge);
+    win?.postMessage?.({ type: `smart-subtitles-${facts.id}-hello` }, location.origin);
+    register({ ...facts,
+      contentVideo: () => [...(within()?.querySelectorAll(video) || [])].find(shown) || (largest ? largestVideo() : undefined),
+      adBreak() { return ad() || t.inAd(this.contentVideo()?.currentTime); },
+      titleSeconds: () => t.duration() || 0,
+      subtitleTime: video => !video || video.seeking || ad() ? NaN : t.titleTime(video.currentTime),
+      clockState: video => ({ mediaTime: video?.currentTime, ...t.state(), ...(badge ? { ad: ad() } : {}) }),
+      seek: seekInPage
+        ? (video, time) => win?.postMessage({ type: `smart-subtitles-${facts.id}-seek`, page: globalThis.SubtitleSites.pageKey(location.href), time }, location.origin)
+        : (video, time, mediaTime) => { const target = t.mediaTime(time); video.currentTime = Number.isFinite(target) ? target : mediaTime; },
+    });
+  }
+  const adapters = [], register = adapter => adapters.push(Object.setPrototypeOf(adapter, html5));
   const current = () => adapters.find(a => globalThis.SubtitleSites.identify(location.href) === a.id) || html5;
-  const site = { get name() { return current().name; }, get id() { return current().id; }, get clockPolicy() { return current().clockPolicy; }, get lengthFrom() { return current().lengthFrom; }, get captionLinger() { return current().captionLinger; }, get nativeCaptions() { return current().nativeCaptions; } };
-  for (const method of ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'pictureClip', 'adBreak', 'timelineSeconds', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState', 'pause', 'play', 'seek']) site[method] = (...args) => current()[method](...args);
+  const site = Object.defineProperties({}, Object.fromEntries(['name', 'id', 'clockPolicy', 'captionLinger', 'nativeCaptions'].map(key => [key, { get: () => current()[key], enumerable: true }])));
+  for (const method of ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'pictureClip', 'adBreak', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState', 'pause', 'play', 'seek']) site[method] = (...args) => current()[method](...args);
   // Only playback pages have a title on screen.
   const contentVideo = site.contentVideo; site.contentVideo = () => site.isWatchPage() ? contentVideo() : undefined;
-  scope.SubtitlePlayers = { register(adapter) { adapters.push(Object.setPrototypeOf(adapter, html5)); }, html5, shown, deepFind, largestVideo, adWatcher, markedAd, stitched };
+  scope.SubtitlePlayers = { register, html5, shown, deepFind, largestVideo, adWatcher, stitchedPlayer };
   scope.SubtitleSite = site;
 })(globalThis);

@@ -87,7 +87,7 @@ test('a manifest prepared for the next episode, or an ad, is never used for the 
   assert.equal(adapter.normalize(cdn('next-en'), ttml(), '82070338'), null);
   // Once the next episode is on screen, its manifest (seen earlier) is used at the next scan.
   f.location.href = `${origin}/watch/82070339?trackId=1`;
-  adapter.scan({ here: () => '82070339', active: () => true, fetchSubtitle: url => f.requests.push(url) });
+  adapter.scan({ here: () => '82070339', navigatedAt: () => 0, active: () => true, fetchSubtitle: url => f.requests.push(url) });
   assert.deepEqual(f.requests, [cdn('next-en')]);
 });
 
@@ -111,8 +111,8 @@ test('an episode time that stands still under a moving player time counts as an 
   const intervals = [];
   f.context.setInterval = fn => { intervals.push(fn); return 1; };
   f.context.SubtitleCaptureAdapters.netflix.stop();
-  f.context.SubtitleCaptureAdapters.netflix.scan({ here: () => '82070338', active: () => true, fetchSubtitle() {} });
-  const tick = () => { intervals[0](); return f.messages.filter(m => m.type === 'smart-subtitles-netflix-clock').at(-1); };
+  f.context.SubtitleCaptureAdapters.netflix.scan({ here: () => '82070338', navigatedAt: () => 0, active: () => true, fetchSubtitle() {} });
+  const tick = () => { intervals.at(-1)(); return f.messages.filter(m => m.type === 'smart-subtitles-netflix-clock').at(-1); };
   assert.equal(tick().ad, false);
   segment += 200; media += 200; assert.equal(tick().ad, false, 'playing');
   tick(); assert.equal(tick().ad, false, 'paused: neither moves');
@@ -121,7 +121,7 @@ test('an episode time that stands still under a moving player time counts as an 
 
 test('the page script posts the player clock and seeks through the player, on the title only', async () => {
   const f = await captureFixture();
-  f.context.SubtitleCaptureAdapters.netflix.scan({ here: () => '82070338', active: () => true, fetchSubtitle() {} });
+  f.context.SubtitleCaptureAdapters.netflix.scan({ here: () => '82070338', navigatedAt: () => 0, active: () => true, fetchSubtitle() {} });
   // The interval is not run by the fixture; call the clock as it would.
   const clocks = () => f.messages.filter(m => m.type === 'smart-subtitles-netflix-clock');
   f.window.postMessage({ type: 'smart-subtitles-netflix-seek', page: '82070338', time: 42.5 });

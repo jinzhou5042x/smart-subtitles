@@ -9,7 +9,7 @@ export async function call(message, fallback = 'Request failed') {
 }
 export function fillLanguages(select) { for (const language of globalThis.SubtitleLanguages.list) select.append(new Option(language.name, language.code)); }
 // How each slider writes its value beside it.
-export const FORMATS = { fontSize: String, originalFontSize: String, playbackRate: value => `${Number(value).toFixed(2)}×` };
+const FORMATS = { fontSize: String, originalFontSize: String, playbackRate: value => `${Number(value).toFixed(2)}×` };
 // The slider for the setting `name` (#name, with its value in #nameValue), and its − and + buttons
 // (#nameDown, #nameUp) when it has them, one step each. It saves while it moves, so the video
 // shows the change at once.
@@ -39,6 +39,19 @@ function showValue(name) {
   $(name + 'Value').value = FORMATS[name](input.value);
   if (down) down.disabled = Number(input.value) <= Number(input.min);
   if (up) up.disabled = Number(input.value) >= Number(input.max);
+}
+// Translation and original size: one slider while linked, a second one for the original when not.
+export function showSizes(preferences) {
+  const linked = preferences.linkSizes !== false, label = $('fontSizeLabel'), link = $('linkSizes');
+  $('originalSizeRow').hidden = linked;
+  label.textContent = linked ? label.dataset.linked : label.dataset.separate;
+  link.setAttribute('aria-pressed', String(linked));
+  link.title = linked ? 'Translation and original share this size. Click to size them separately.' : 'Click to give both lines the same size';
+  showRange('fontSize', preferences.fontSize); showRange('originalFontSize', preferences.originalFontSize ?? preferences.fontSize);
+}
+export function bindSizeLink(onSaved, onError) {
+  $('linkSizes').onclick = () => call({ type: 'saveSettings', settings: { linkSizes: $('linkSizes').getAttribute('aria-pressed') !== 'true' } })
+    .then(value => { onSaved(value); showSizes(value); }, onError);
 }
 // The saved value, unless the viewer is moving the slider.
 export function showRange(name, value) {

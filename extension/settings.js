@@ -1,4 +1,4 @@
-import { $, call, fillLanguages, bindRange, showRange } from './ui.js';
+import { $, call, fillLanguages, bindRange, showSizes, bindSizeLink } from './ui.js';
 import { PROVIDERS, KINDS, endpoint, effortsOf, effortFor, effortLabels, EFFORT_NAMES, modelInfo } from './translators.js';
 import { CHATGPT_PERMISSIONS } from './chatgpt-permissions.js';
 import { withDeadline } from './async.js';
@@ -46,7 +46,7 @@ async function run(action, { button, out = $('result'), busy = '' } = {}) {
 const ready = id => kindOf(id) === 'browser' || (id === 'chatgpt' ? !!accountState.accounts.find(a => a.id === accountState.active)?.ready : !!profiles[id]?.configured);
 // Set up once, but its sign-in or key ended when Chrome closed.
 const lapsed = id => !ready(id) && (id === 'chatgpt' ? accountsLoaded && accountState.accounts.length > 0 : !!profiles[id]);
-const needs = id => kindOf(id) === 'subscription' ? 'Signed out' : 'Key needed';
+const needs = id => kindOf(id) === 'subscription' ? 'Sign in again' : 'Key needed';
 // What a row says, and its tone: in use and working, in use but stopped, set up, or nothing.
 function stateOf(id) {
   if (preferences.provider === id) {
@@ -96,7 +96,8 @@ function render() {
   // API providers switch with Connect; the others with Use once they are ready.
   $('useRow').hidden = kindOf(opened) === 'api' || preferences.provider === opened || !ready(opened);
   $('use').textContent = `Use ${PROVIDERS[opened].short}`;
-  if (kindOf(opened) === 'api') $('connect').textContent = preferences.provider === opened && ready(opened) ? 'Save' : 'Connect';
+  // Ready but not in use: switching to it is what the viewer came for (the key is tested again).
+  if (kindOf(opened) === 'api') $('connect').textContent = !ready(opened) ? 'Connect' : preferences.provider === opened ? 'Save' : `Use ${PROVIDERS[opened].short}`;
 }
 function show(id, { focus = false } = {}) {
   const changed = opened !== id;
@@ -342,13 +343,14 @@ $('target').onchange = () => run(async () => {
   return `Subtitles now in ${$('target').selectedOptions[0].text}.`;
 }, { out: $('targetResult') });
 for (const name of ['fontSize', 'originalFontSize']) bindRange(name, next => { preferences = next; }, e => say(e.message, 'error', $('subtitlesResult')));
+bindSizeLink(next => { preferences = next; renderPreview(); say(next.linkSizes ? 'Both lines now share one size.' : 'Translation and original now have their own sizes.', 'success', $('subtitlesResult')); }, e => say(e.message, 'error', $('subtitlesResult')));
 // The preview draws the overlay's two lines as they look on a 1280-pixel-wide player: the
 // translation and the original each at its own chosen size, each shrunk to fit one line as on the video.
 const SAMPLES = { 'zh-CN': '我觉得我们今晚不该去那里。', 'zh-TW': '我覺得我們今晚不該去那裡。', yue: '我覺得我哋今晚唔應該去嗰度。', ja: '今夜はそこに行かないほうがいいと思う。',
   ko: '오늘 밤에는 거기 가지 않는 게 좋겠어.', es: 'No creo que debamos ir allí esta noche.', fr: 'Je ne pense pas qu’on devrait y aller ce soir.', de: 'Ich finde, wir sollten heute Abend nicht dorthin gehen.',
   it: 'Non credo che dovremmo andarci stasera.', pt: 'Acho que não devíamos ir lá hoje à noite.', ru: 'Не думаю, что нам стоит идти туда сегодня.', vi: 'Tôi nghĩ tối nay chúng ta không nên đến đó.' };
 function renderPreview() {
-  const size = Number($('fontSize').value) || preferences.fontSize, originalSize = Number($('originalFontSize').value) || preferences.originalFontSize || size;
+  const size = Number($('fontSize').value) || preferences.fontSize, originalSize = preferences.linkSizes !== false ? size : Number($('originalFontSize').value) || preferences.originalFontSize || size;
   const screen = $('preview'), width = screen.clientWidth, scale = width / 1280 || 0.4;
   const language = globalThis.SubtitleLanguages.get(preferences.target);
   $('previewTranslated').textContent = SAMPLES[preferences.target] || `${language?.name || 'Translation'}: the translation appears here.`;
@@ -361,7 +363,7 @@ for (const name of ['fontSize', 'originalFontSize']) $(name).addEventListener('i
 new ResizeObserver(() => renderPreview()).observe($('preview'));
 function renderSubtitles() {
   if (document.activeElement !== $('target')) $('target').value = preferences.target;
-  showRange('fontSize', preferences.fontSize); showRange('originalFontSize', preferences.originalFontSize ?? preferences.fontSize);
+  showSizes(preferences);
   renderPreview();
   for (const key of ['exportTimestamps', 'exportTranslation']) $(key).checked = !!preferences[key];
 }
@@ -384,7 +386,7 @@ $('chooseFolder').onclick = () => run(async () => {
   if (typeof showDirectoryPicker !== 'function') throw new Error('This Chrome version cannot select a database folder. Update Chrome, or use browser storage.');
   let handle;
   try { handle = await showDirectoryPicker({ id: 'subtitle-database', mode: 'readwrite' }); }
-  catch (error) { if (error.name === 'AbortError') return 'Folder selection canceled.'; throw error; }
+  catch (error) { if (error.name === 'AbortError') return ''; throw error; }
   await setCacheFolder(handle); await call({ type: 'cacheFolderChanged' }); await refreshCache();
   return 'Database folder connected. Saved subtitles will be reused automatically.';
 }, { button: $('chooseFolder'), out: $('databaseResult'), busy: 'Choosing database folder…' });

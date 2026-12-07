@@ -54,8 +54,8 @@
   <section aria-labelledby="subtitlesHeading">
     <h2 id="subtitlesHeading">Subtitles</h2>
     <div class="group">
-      <div class="item"><label for="fontSize">Translation size</label><div class="range"><input id="fontSize" type="range" min="18" max="100"><output id="fontSizeValue" for="fontSize"></output></div></div>
-      <div class="item"><label for="originalFontSize">Original size</label><div class="range"><input id="originalFontSize" type="range" min="18" max="100"><output id="originalFontSizeValue" for="originalFontSize"></output></div></div>
+      <div class="item"><label id="fontSizeLabel" for="fontSize" data-linked="Subtitle size" data-separate="Translation size">Subtitle size</label><div class="range"><input id="fontSize" type="range" min="18" max="100"><output id="fontSizeValue" for="fontSize"></output><button id="linkSizes" class="link" type="button" aria-label="Same size for translation and original" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.6 11.4a3 3 0 0 0 4.2 0l2.4-2.4a3 3 0 0 0-4.2-4.2l-1 1M11.4 8.6a3 3 0 0 0-4.2 0L4.8 11a3 3 0 0 0 4.2 4.2l1-1"/></svg></button></div></div>
+      <div class="item" id="originalSizeRow" hidden><label for="originalFontSize">Original size</label><div class="range"><input id="originalFontSize" type="range" min="18" max="100"><output id="originalFontSizeValue" for="originalFontSize"></output></div></div>
       <figure class="preview" aria-label="Preview">
         <div class="screen" id="preview"><p class="line translated" id="previewTranslated" dir="auto"></p><p class="line original" id="previewOriginal">I don’t think we should go there tonight.</p></div>
         <figcaption>As it looks on a 1280-pixel-wide player. Drag the subtitles on the video to move them.</figcaption>

@@ -52,4 +52,7 @@ test('a native text track is read as a declared track without changing it', () =
   const textTrack = { language: 'en', cues: [{ startTime: 4, endTime: 6, text: 'Second.' }, { startTime: 1, endTime: 3, text: '<i>First</i>' }, { startTime: 7, endTime: 7, text: 'Empty' }] };
   const read = T.fromTextTrack(textTrack);
   assert.deepEqual(read.cues.map(c => c.text), ['First', 'Second.']); assert.equal(read.declared, true); assert.equal(textTrack.mode, undefined);
+  // A cue listed twice is one line (it would block its batch otherwise).
+  const twice = T.fromTextTrack({ language: 'en', cues: [{ startTime: 1, endTime: 3, text: 'Same.' }, { startTime: 1, endTime: 3, text: 'Same.' }] });
+  assert.equal(twice.cues.length, 1);
 });

@@ -8,7 +8,7 @@ const toRuntime = (command, args, id = crypto.randomUUID()) => chrome.runtime.se
 async function closeRuntime() { initialized = false; if (await hasRuntime()) await chrome.offscreen.closeDocument(); }
 // The sign-in in `tabId` is over: its callback rule and its expiry go with it.
 async function endLogin(tabId) { await clearLoginRule(tabId); await chrome.alarms.clear(LOGIN_ALARM); }
-export async function hasRuntime() { return (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL('chatgpt-runtime.html')] })).length > 0; }
+async function hasRuntime() { return (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL('chatgpt-runtime.html')] })).length > 0; }
 async function runtime() {
   if (initialized && await hasRuntime()) return;
   initialized = false;

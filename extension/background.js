@@ -1,6 +1,5 @@
 import './languages.js';
 import './sites.js';
-import './units.js';
 import { readSubtitleResource } from './subtitle-resource.js';
 import { DEFAULTS, PROVIDERS, endpoint, effortFor } from './translators.js';
 import { validateWindow, validateSegments, cacheKeys, translateRemote } from './translation.js';
@@ -18,9 +17,11 @@ const isUI = sender => ['popup.html', 'settings.html'].some(file => pathOf(sende
 const clientOf = sender => `tab-${sender.tab.id}-${sender.frameId || 0}`;
 async function settings() {
   const { preferences = {} } = await chrome.storage.local.get('preferences');
-  // The original's size follows the translation's until the viewer sets it.
-  const merged = { ...DEFAULTS, ...preferences };
-  return { ...merged, originalFontSize: merged.originalFontSize ?? merged.fontSize };
+  // The two sizes are linked (one slider) unless the viewer unlinks them; preferences saved before
+  // the link existed count as linked when both sizes are the same.
+  const merged = { ...DEFAULTS, ...preferences }, original = merged.originalFontSize ?? merged.fontSize;
+  const linkSizes = merged.linkSizes ?? original === merged.fontSize;
+  return { ...merged, linkSizes, originalFontSize: linkSizes ? merged.fontSize : original };
 }
 // Every change to the preferences reads and writes them in turn, so a dragged subtitle position
 // and a setting saved at the same moment cannot overwrite each other.
@@ -90,7 +91,10 @@ async function saveSettings({ settings: changes = {} }) {
     if (changes.target !== undefined) next.target = changes.target;
     if (changes.provider !== undefined) next.provider = changes.provider;
     // Sizes of the translation and the original line, each set on its own (18–100 px on a 1280-px player).
+    // Linked, the original takes the translation's size.
+    if (typeof changes.linkSizes === 'boolean') next.linkSizes = changes.linkSizes;
     for (const key of ['fontSize', 'originalFontSize']) if (Number.isFinite(changes[key])) next[key] = Math.max(18, Math.min(100, Math.round(changes[key])));
+    if (next.linkSizes) next.originalFontSize = next.fontSize;
     // Playback speed: 0.5× to 2× in steps of 0.05.
     if (Number.isFinite(changes.playbackRate)) next.playbackRate = Math.max(0.5, Math.min(2, Math.round(changes.playbackRate * 20) / 20));
     // Shadowing: pause after each line; play each line 1, 2, 3 or 5 times, or 0: until the viewer moves on.
@@ -165,70 +169,61 @@ function cancelWindow({ epoch }, sender) {
   if (controller?.epoch === epoch) { controller.abort(); active.delete(client); }
   return {};
 }
-async function restoreSubtitleTrack(message, sender) {
-  const request = validateWindow(message.request, 20000), client = clientOf(sender);
-  if (request.cues.reduce((size, cue) => size + cue.text.length, 0) > 5_000_000) throw new Error('Subtitle track is too large');
-  active.get(client)?.abort();
-  const controller = new AbortController(); controller.epoch = request.epoch; active.set(client, controller);
-  try {
-    const s = await settings();
-    if (!s.enabled || s.provider !== message.provider || s.target !== message.target) throw new Error('Translation settings changed');
-    const result = await restoreTrack(request, s, await profile(s.provider), controller.signal);
-    controller.signal.throwIfAborted(); return result;
-  } finally { if (active.get(client) === controller) active.delete(client); }
-}
-// A page's subtitle window: what the cache holds, the rest from the translator in use. For the
-// browser's translator the page translates the rest itself and stores it with `saveBuiltin`.
-async function translateWindow(message, sender) {
-  const request = validateWindow(message.request), client = clientOf(sender);
-  let translationContext;
-  // Register before the first await so a reset can cancel cache lookups as well as fetches.
+// One request per page at a time: a new one (or a reset) aborts the page's earlier one. `work`
+// gets the settings, which must still be those the page asked with, and the request's signal.
+const settingsChanged = () => Object.assign(new Error('Translation settings changed'), { code: 'settings_changed' });
+async function forClient(message, sender, request, work, { enabled = true } = {}) {
+  const client = clientOf(sender);
   active.get(client)?.abort();
   const controller = new AbortController(); controller.epoch = request.epoch; active.set(client, controller);
   try {
     const s = await settings();
     controller.signal.throwIfAborted();
-    if (!s.enabled || s.provider !== message.provider || s.target !== message.target) throw new Error('Translation settings changed');
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(s.provider === 'chatgpt' ? 100000 : 25000)]);
-    const p = await profile(s.provider), keys = await cacheKeys(request, s, p);
-    translationContext = { provider: s.provider, model: p.model || PROVIDERS[s.provider]?.model || '', target: s.target,
-      windowSize: request.cues.length, start: request.cues[0].start, end: request.cues.at(-1).end };
-    signal.throwIfAborted();
+    if ((enabled && !s.enabled) || s.provider !== message.provider || s.target !== message.target) throw settingsChanged();
+    return await work(s, await profile(s.provider), controller.signal);
+  } finally { if (active.get(client) === controller) active.delete(client); }
+}
+function restoreSubtitleTrack(message, sender) {
+  const request = validateWindow(message.request, 20000);
+  if (request.cues.reduce((size, cue) => size + cue.text.length, 0) > 5_000_000) throw new Error('Subtitle track is too large');
+  return forClient(message, sender, request, async (s, p, signal) => { const result = await restoreTrack(request, s, p, signal); signal.throwIfAborted(); return result; });
+}
+// A page's subtitle window: what the cache holds, the rest from the translator in use. For the
+// browser's translator the page translates the rest itself and stores it with `saveBuiltin`.
+function translateWindow(message, sender) {
+  const request = validateWindow(message.request);
+  let context;
+  return forClient(message, sender, request, async (s, p, cancel) => {
+    const keys = await cacheKeys(request, s, p);
+    context = { provider: s.provider, model: p.model || PROVIDERS[s.provider]?.model || '', target: s.target, windowSize: request.cues.length, start: request.cues[0].start, end: request.cues.at(-1).end };
     if (message.type === 'saveBuiltin') {
       if (s.provider !== 'builtin') throw new Error('Browser translator only');
-      await saveTrackLines(request, s, p, keys, validateSegments(message.segments, request.cues), signal); return {};
+      await saveTrackLines(request, s, p, keys, validateSegments(message.segments, request.cues), cancel); return {};
     }
     const cached = await readCache(keys), missing = request.cues.filter((_, i) => !cached[i]);
-    signal.throwIfAborted();
+    cancel.throwIfAborted();
     if (missing.length) await checkTrackStorage(request.sourceHash);
     if (!missing.length || s.provider === 'builtin') return { segments: cached.filter(Boolean), missing, cached: !missing.length };
     if (s.provider !== 'chatgpt' && !p.key && s.provider !== 'custom') throw Object.assign(new Error('Add your API key in Translator settings'), { needsUser: true });
-    // Each line goes to the translator on its own and gets its own translation.
-    const units = globalThis.SubtitleUnits.toUnits(missing);
-    const result = await translateWith(s, p, { ...request, cues: units.cues }, signal);
-    signal.throwIfAborted();
-    const segments = validateSegments(units.expand(validateSegments(result.segments, units.cues)), missing);
-    await saveTrackLines(request, s, p, keys.filter((_, i) => !cached[i]), segments, signal);
+    // Each line gets its own translation. Only the translator's call has a time limit: a reply that
+    // came in time is saved however long the save waits behind other writes (it was paid for).
+    const timeout = AbortSignal.any([cancel, AbortSignal.timeout(s.provider === 'chatgpt' ? 100000 : 25000)]);
+    const result = await translateWith(s, p, { ...request, cues: missing }, timeout), segments = validateSegments(result.segments, missing);
+    await saveTrackLines(request, s, p, keys.filter((_, i) => !cached[i]), segments, cancel);
     return { segments: [...cached.filter(Boolean), ...segments], usage: result.usage, missing: [] };
-  } catch (error) {
-    if (error.code === 'subtitle_response_invalid') error.diagnostic = { ...error.diagnostic, ...translationContext };
+  }).catch(error => {
+    if (error.code === 'subtitle_response_invalid') error.diagnostic = { ...error.diagnostic, ...context };
     throw error;
-  } finally { if (active.get(client) === controller) active.delete(client); }
+  });
+}
+// Translate this video again: its saved lines for the translator in use are removed first.
+function clearVideo(message, sender) {
+  const request = validateWindow(message.request, 20000);
+  return forClient(message, sender, request, (s, p, signal) => clearTrack(request, s, p, signal), { enabled: false });
 }
 
 // Every message, with who may send it: 'ui' (the popup and settings), 'page' (a video page),
 // 'any' of those two, or 'callback' (the ChatGPT sign-in callback page).
-// Translate this video again: its saved lines for the translator in use are removed first.
-async function clearVideo(message, sender) {
-  const request = validateWindow(message.request, 20000), client = clientOf(sender);
-  active.get(client)?.abort();
-  const controller = new AbortController(); controller.epoch = request.epoch; active.set(client, controller);
-  try {
-    const s = await settings();
-    if (s.provider !== message.provider || s.target !== message.target) throw new Error('Translation settings changed');
-    return await clearTrack(request, s, await profile(s.provider), controller.signal);
-  } finally { if (active.get(client) === controller) active.delete(client); }
-}
 const HANDLERS = {
   ping: ['any', () => ({})],
   settings: ['any', () => settings()],
@@ -276,7 +271,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     const [allowed, handle] = HANDLERS[message.type];
     if (allowed !== from && !(allowed === 'any' && from !== 'callback')) throw new Error(REFUSED[allowed]);
     return handle(message, sender);
-  })().then(data => respond({ ok: true, data }), error => respond({ ok: false, error: error.name === 'TimeoutError' ? 'Translation timed out. Retry or choose a faster model.' : error.message, code: error.code || '', needsUser: !!error.needsUser,
+  })().then(data => respond({ ok: true, data }), error => respond({ ok: false, error: error.name === 'TimeoutError' ? 'Translation timed out. Retry or choose a faster model.' : error.message,
+    // Aborted by a reset, a newer request or a settings change: nothing for the viewer to see.
+    code: error.name === 'AbortError' ? 'cancelled' : error.code || '', needsUser: !!error.needsUser,
     ...(error.code === 'subtitle_response_invalid' ? { diagnostic: error.diagnostic } : {}) }));
   return true;
 });

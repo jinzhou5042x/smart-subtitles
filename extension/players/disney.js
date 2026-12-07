@@ -158,7 +158,7 @@
   }
 
   P.register({
-    id: 'disney', name: 'Disney+', clockPolicy: 'disney-controls-v6', lengthFrom: 'track',
+    id: 'disney', name: 'Disney+', clockPolicy: 'disney-controls-v6',
     // Disney's own captions stay about 1.1 s after a line's end when no other line follows, and
     // change at the file's time when one does. Measured in live playback with the probe on
     // 2026-10-10: 1.098, 1.124 and 1.129 s on the three lines followed by a pause (of 1.7 to 30 s),

@@ -77,11 +77,10 @@
   // timing list: exact URLs it already used, nothing generated. Only requests after the later of
   // the last move to another title and the last manifest request count, so a file of a title
   // watched before is never taken for this one; the track choice still checks it covers the title.
-  let navigatedAt = 0;
   function replayResources(context) {
     const entries = performance.getEntriesByType?.('resource') || [];
     const lastManifest = entries.findLast(e => /\/playapi\/cadmium\/(?:licensed)?manifest\//.test(e.name))?.startTime || 0;
-    const since = Math.max(navigatedAt, lastManifest), page = context.here();
+    const since = Math.max(context.navigatedAt(), lastManifest), page = context.here();
     let count = 0;
     for (const entry of entries.slice(-400)) {
       if (count >= 6 || entry.startTime < since || entry.initiatorType !== 'xmlhttprequest' || !CDN.test(entry.name)) continue;
@@ -121,27 +120,11 @@
         segment: segment / 1000, offset: (media - segment) / 1000, video, ad: adPlaying(p) || still, duration: Number.isFinite(duration) ? duration / 1000 : 0 }, location.origin);
     } catch { /* the player is being replaced */ }
   }
-  // Hooks into the page, on Netflix only: the manifests it parses, its moves between titles, and
-  // seek requests from the content script.
+  // Hooks into the page, on Netflix only: the manifests it parses.
   function install() {
     if (JSON.parse !== observedParse) {
       try { Object.defineProperty(JSON, 'parse', { value: observedParse, writable: true, configurable: true }); } catch { /* frozen: the resource fallback remains */ }
     }
-    for (const method of ['pushState', 'replaceState']) {
-      const original = history[method];
-      history[method] = function (...args) {
-        const before = globalThis.SubtitleSites.pageKey(location.href), result = Reflect.apply(original, this, args);
-        if (globalThis.SubtitleSites.pageKey(location.href) !== before) navigatedAt = performance.now();
-        return result;
-      };
-    }
-    window.addEventListener('popstate', () => { navigatedAt = performance.now(); });
-    window.addEventListener('message', event => {
-      if (event.source !== window || event.origin !== location.origin || event.data?.type !== 'smart-subtitles-netflix-seek') return;
-      const { page, time } = event.data;
-      if (!api || page !== api.here() || !Number.isFinite(time) || time < 0) return;
-      try { player()?.seek(Math.round(time * 1000)); } catch { /* the player reports its own errors */ }
-    });
   }
 
   const adapter = {
@@ -153,9 +136,10 @@
       if (!request(context)) replayResources(context);
     },
     allowFetch: url => CDN.test(url),
+    // The content script's seeks, on the episode's time (capture.js checks the page).
+    seek(time) { player()?.seek(Math.round(time * 1000)); },
     // Subtitles off or the page closing: the clock stops; manifests are still noted, for when they come back on.
     stop() { clearInterval(timer); timer = 0; },
-    retry() {},
     // Only TTML, only for the title on screen; a file the manifest lists for another title
     // (the next episode is prepared before it starts) or as forced narrative is refused.
     normalize(url, text, page) {
@@ -169,5 +153,4 @@
   };
   if (scope.location && globalThis.SubtitleSites.identify(location.href) === 'netflix') install();
   (scope.SubtitleCaptureAdapters ||= {}).netflix = adapter;
-  scope.SubtitleNetflixCapture = { manifest, files, manifests };
 })(globalThis);

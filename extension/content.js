@@ -27,16 +27,17 @@
   // limit) or none. Counts of captured files stay in the diagnostics (snapshot).
   function progressInfo() {
     const seconds = contentStarted ? Math.floor((Date.now() - contentStarted) / 1000) : 0, waiting = seconds >= 20;
-    const cues = session.cues, lines = `${session.translated.toLocaleString('en-US')} / ${cues.length.toLocaleString('en-US')} lines`;
-    if (session.complete) return { status: 'Subtitles ready', detail: session.cacheInfo?.storage === 'folder' ? 'Saved in your database folder' : 'Saved in this browser' };
-    if (session.restoring) return { status: 'Loading saved subtitles…', detail: 'Checking your subtitle database' };
+    const cues = session.cues, lines = `${session.translated.toLocaleString('en-US')} of ${cues.length.toLocaleString('en-US')} lines`;
+    if (session.complete) return { status: 'Subtitles ready', detail: session.cacheInfo?.storage === 'folder' ? 'Saved in your folder' : 'Saved in this browser' };
+    if (session.restoring) return { status: 'Loading saved subtitles…', detail: '' };
     if (capture.state === 'live') return { status: 'Live captions are not supported', detail: 'Open a recorded video with English captions.' };
     if (session.awaiting) return { status: 'Click Start subtitles on the video', detail: 'Chrome downloads its translation for this language once.' };
     if (session.error) return { status: 'Translation paused', detail: session.error, action: session.errorCode === 'subtitle_database' ? 'database' : /usage limit/i.test(session.error) ? 'usage' : session.needsUser ? 'settings' : 'retry' };
     if (!video) return { status: `Play a video on ${site.name}`, detail: '' };
     if (selected) {
-      if (session.interrupted) return { status: session.errorCode === 'subtitle_response_invalid' ? 'Retrying translation…' : 'Reconnecting…', detail: `${session.interrupted.replace(/\.?$/, '.')} Trying again in ${Math.max(1, Math.ceil((session.retryAt - Date.now()) / 1000))} s.` };
-      return { status: 'Translating subtitles…', detail: `${lines}, in order from the start` };
+      if (session.interrupted) return { status: session.errorCode === 'subtitle_response_invalid' ? 'Retrying translation…' : 'Reconnecting…', detail: `${session.interrupted.replace(/[.…]?$/, m => m || '.')} Trying again in ${Math.max(1, Math.ceil((session.retryAt - Date.now()) / 1000))} s.` };
+      if (session.ahead) return { status: 'Translated ahead of you', detail: `${lines}. The rest follows as you watch.` };
+      return { status: 'Translating subtitles…', detail: `${lines} translated` };
     }
     // Pre-roll ads: the title's subtitles are only requested once it starts.
     if (site.adBreak()) return { status: 'Waiting for the ads to finish', detail: 'Subtitles start with the episode.' };
@@ -47,12 +48,12 @@
     if (!contentStarted && !tracks.length && !capture.pending) return { status: 'Waiting for the episode to start', detail: '' };
     if (tracks.length) {
       const judged = T.assess(tracks, titleSeconds);
-      if (!judged.some(a => a.seconds)) return { status: 'Looking for English subtitles…', detail: '', action: waiting ? 'retry' : '' };
+      if (!judged.some(a => a.seconds)) return waiting ? { status: 'No English subtitles yet', detail: 'Retry, or reload the video.', action: 'retry' } : { status: 'Looking for English subtitles…', detail: '' };
       if (!judged.some(a => a.track.detected !== 'other')) return { status: 'No English subtitles found', detail: 'This video has subtitles only in other languages.', action: 'retry' };
-      return { status: 'The subtitles do not match this video', detail: 'Reload the video, then try again.', action: 'retry' };
+      return { status: 'The subtitles do not match this video', detail: 'Retry. If that does not help, reload the video.', action: 'retry' };
     }
     if (captureError) return { status: 'Could not read the subtitles', detail: captureError, action: 'retry' };
-    if (waiting) return { status: 'No subtitles found yet', detail: site.id === 'youtube' ? 'Retry to check the player’s loaded captions, or reload the video.' : 'Turn on captions in the player once, or reload the video.', action: 'retry' };
+    if (waiting) return { status: 'No subtitles found yet', detail: site.id === 'youtube' ? 'Retry to check the player’s loaded captions, or reload the video.' : 'Turn on English captions in the player once, then Retry.', action: 'retry' };
     return { status: 'Looking for English subtitles…', detail: '' };
   }
 
@@ -62,7 +63,7 @@
   function problemNotice(info) {
     if (!info.action || session.complete) { noticed = { status: '', until: 0 }; return ''; }
     if (info.status !== noticed.status) noticed = { status: info.status, until: Date.now() + 10000 };
-    return Date.now() < noticed.until ? `${info.status} · open Smart Subtitles ${info.action === 'retry' ? 'for details' : 'to fix it'}` : '';
+    return Date.now() < noticed.until ? `${info.status} · click the Smart Subtitles icon in the toolbar` : '';
   }
 
   // ---- Which track ----
@@ -77,23 +78,25 @@
     const best = T.choose(tracks, titleSeconds);
     if (best && (!selected || !best.automatic)) { adopt(best, 'Episode subtitle file'); return; }
     if (selected) return;
-    // Read only. Never change the player's track.mode, caption settings or playback.
+    // Read only. Never change the player's track.mode, caption settings or playback. A text track
+    // already judged with the same number of cues is not read again.
     for (const textTrack of Array.from(video.textTracks || [])) {
-      if (!['subtitles', 'captions'].includes(textTrack.kind) || !textTrack.cues?.length) continue;
+      if (!['subtitles', 'captions'].includes(textTrack.kind) || !textTrack.cues?.length || judged.get(textTrack) === textTrack.cues.length) continue;
+      judged.set(textTrack, textTrack.cues.length);
       const track = T.fromTextTrack(textTrack);
       if (T.choose([track], titleSeconds)) { adopt(track, 'Episode subtitle track'); return; }
     }
   }
   function newPage() {
     toCapture('stop'); toCapture('resume');
-    capture = {}; captureError = ''; contentStarted = 0; noticed = { status: '', until: 0 }; probe = globalThis.SubtitleProbe.createProbe();
+    capture = {}; captureError = ''; contentStarted = 0; watched = 0; judged = new WeakMap(); noticed = { status: '', until: 0 }; probe = globalThis.SubtitleProbe.createProbe();
     tracks = []; selected = null; imported = null; source = 'Waiting for the episode subtitles'; session.use([]);
     video = undefined; lastScan = 0; clockOffset = null; drawn = ''; overlay.hide();
     line = { cue: null, plays: 1, done: true }; lastTime = NaN; pausedAt = 0; repauses = 0;
   }
   const samePage = () => { if (page !== site.episodeKey()) { page = site.episodeKey(); newPage(); } };
 
-  let restoringEpoch = '', clearing = false;
+  let restoringEpoch = '', clearing = false, judged = new WeakMap();
   async function restoreSavedTrack() {
     const epoch = session.epoch; restoringEpoch = epoch;
     session.busy = true; session.restoring = true;
@@ -105,7 +108,11 @@
       session.episode = { status: session.complete ? 'done' : 'ready', cached: session.complete };
     } catch (error) {
       if (epoch !== session.epoch) return;
-      restoringEpoch = ''; session.error = error.message; session.errorCode = 'subtitle_database'; session.needsUser = true;
+      restoringEpoch = '';
+      // Cancelled or settings changed: tried again on the next tick. Only the database's own
+      // problems ask the viewer to fix it there; anything else is shown as it is.
+      if (globalThis.SubtitleSession.QUIET.includes(error.code)) return;
+      session.error = error.message; session.errorCode = error.code || ''; session.needsUser = !!error.needsUser;
     } finally { if (epoch === session.epoch) { session.busy = false; session.restoring = false; } }
   }
 
@@ -122,12 +129,14 @@
   // 150 ms after its time. Between two readings the title's time moves with the element's own, so
   // every frame checks with the last known offset whether another subtitle is due, and draws it
   // at once. It reads nothing from the player's page and never runs while the clock is unknown.
-  let clockOffset = null, drawn = '', probe = globalThis.SubtitleProbe.createProbe();
+  // watched: the furthest title time seen, for how far ahead a paid translator may go.
+  let clockOffset = null, drawn = '', watched = 0, probe = globalThis.SubtitleProbe.createProbe();
   function frame() {
     if (!chrome.runtime?.id) return;
     requestAnimationFrame(frame);
     samePage();
     if (clockOffset === null || !video || video.seeking || !settings?.enabled) return;
+    watched = Math.max(watched, video.currentTime - clockOffset);
     followLine(video.currentTime - clockOffset);
     if (visible(video.currentTime - clockOffset).map(c => c.id).join() !== drawn) render();
     // With the player's own captions on: when they change, for the diagnostics (probe.js).
@@ -136,7 +145,8 @@
   // The player's own captions are hidden while ours are on for this title, only by a style rule:
   // its caption setting, track and requests stay exactly as the viewer left them, so reading the
   // subtitles is unaffected and turning ours off shows theirs again.
-  let nativeHidden = '';
+  // 'unknown': a rule left by an instance from before an extension reload is removed at once.
+  let nativeHidden = 'unknown';
   function hideNativeCaptions() {
     const selector = settings?.enabled && selected && site.nativeCaptions || '';
     if (selector === nativeHidden) return;
@@ -212,6 +222,9 @@
   function followLine(time) {
     const last = lastTime; lastTime = time;
     if (!video || video.paused || video.seeking || site.adBreak()) return;
+    // A seek through the player (Netflix, Peacock) lands a while later: until then the old position
+    // plays on and must not count as reaching other lines.
+    if (landing) { if (Date.now() < landing.until && Math.abs(time - landing.at) > 0.5) return; landing = null; }
     if (line.done && pausedAt && lastInput < pausedAt && Date.now() - pausedAt < 1000 && repauses < 3 && settings.pauseAfterLine) {
       repauses++; shadowStats.resumedByPlayer++; site.pause(video); return;
     }
@@ -229,8 +242,9 @@
     const next = lineAt(time);
     if (next && next !== cue) { line = { cue: next, plays: 1, done: time >= next.end - STOP_EARLY }; pausedAt = 0; }
   }
+  let landing = null;
   function playLine(cue, plays = 1) {
-    site.seek(video, cue.start, cue.start + clockOffset);
+    site.seek(video, cue.start, cue.start + clockOffset); landing = { at: cue.start, until: Date.now() + 4000 };
     line = { cue, plays, done: false }; pausedAt = 0;
     if (video.paused) site.play(video)?.catch(() => {});
   }
@@ -290,7 +304,7 @@
   function tick() {
     // The extension was reloaded or updated: this script can no longer reach it and a new one
     // takes over. Leave nothing behind that would draw stale lines beside the new overlay.
-    if (!chrome.runtime?.id) { clearInterval(timer); overlay.remove(); return; }
+    if (!chrome.runtime?.id) { clearInterval(timer); overlay.remove(); document.getElementById('smart-subtitles-native-captions')?.remove(); return; }
     if (!settings) { void loadSettings(); return; }
     samePage();
     if (Date.now() - lastScan > 750) {
@@ -304,9 +318,10 @@
       if (video && !contentStarted && !site.adBreak() && !video.paused && video.currentTime > 0.5) contentStarted = Date.now();
     }
     applySpeed(); render();
-    if (settings.enabled && video && selected && !site.adBreak() && !session.error && !clearing) {
+    // Translation does not follow playback, so it goes on during ads.
+    if (settings.enabled && video && selected && !session.error && !clearing) {
       if (restoringEpoch !== session.epoch) void restoreSavedTrack();
-      else if (!session.restoring) void session.run({ session: location.origin + page, title: document.title });
+      else if (!session.restoring) void session.run({ session: location.origin + page, title: document.title, position: watched });
     }
   }
 
@@ -325,10 +340,10 @@
 
   chrome.runtime.onMessage.addListener((m, sender, respond) => {
     if (m.type === 'settingsChanged') {
-      const changed = settings?.target !== m.settings.target || settings?.provider !== m.settings.provider; settings = m.settings; session.configure(settings);
+      settings = m.settings; session.configure(settings);
       toCapture('active', { enabled: settings.enabled });
       // Another language or translator has its own record; a finished setup can try again.
-      if (m.resetTranslations || changed) session.reset();
+      if (m.resetTranslations) session.reset();
       applySpeed(); render(); respond({ ok: true });
     } else if (m.type === 'diagnostics') {
       const info = progressInfo();

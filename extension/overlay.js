@@ -109,7 +109,8 @@
       // The stored position; ignored while the viewer is dragging.
       set position(value) { if (!drag) position = clamp(value); },
       // Read-only facts for inspection from the page; never read back by the extension.
-      describe(facts) { for (const [key, value] of Object.entries(facts)) host.dataset[key] = value == null ? '' : String(value); }
+      // Written only when changed: every attribute write is a mutation the player's observers see.
+      describe(facts) { for (const [key, value] of Object.entries(facts)) { const text = value == null ? '' : String(value); if (host.dataset[key] !== text) host.dataset[key] = text; } }
     };
   }
   scope.SubtitleOverlay = { createOverlay };

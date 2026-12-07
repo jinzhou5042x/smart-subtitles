@@ -83,7 +83,7 @@
   async function fetchSubtitle(url, page, language, listed = false, declared = listed) {
     const parsed = remote(url); if (!parsed) return;
     if (!listed && !subtitleURL(parsed.href)) return;
-    if (captureAdapter?.allowFetch(parsed.href) === false) return;
+    if (captureAdapter?.allowFetch?.(parsed.href) === false) return;
     const key = page + '|' + parsed.href;
     remember(discovered, key, { url: parsed.href, page, language, listed, declared });
     if (stopped || requested.has(key) || Date.now() < (failures.get(key)?.after || 0)) return; requested.add(key);
@@ -281,7 +281,7 @@
   // Only inspect playback metadata already returned to the player, and only follow explicit subtitle URLs.
   function metadata(data, page) {
     report(page, { metadata: 1 });
-    if (captureAdapter?.metadata(data, page, captureAPI)) return;
+    if (captureAdapter?.metadata?.(data, page, captureAPI)) return;
     let count = 0;
     function visit(value, language = '', depth = 0, key = '') {
       if (++count > 40000 || depth > 16 || value === null) return;
@@ -332,10 +332,64 @@
   };
   // A <track src> can be loaded directly without touching its enabled/disabled mode.
   function scanTracks() {
-    try { captureAdapter?.scan(captureAPI); } catch { /* player startup or navigation */ }
+    try { captureAdapter?.scan?.(captureAPI); } catch { /* player startup or navigation */ }
     for (const t of document.querySelectorAll('video track[src]')) void fetchSubtitle(t.src, here(), t.srclang || '', false, true);
   }
-  const captureAPI = { here, fetchSubtitle, fetchSegments, manifest, active: () => active, status: (state, detail) => emit({ type: 'smart-subtitles-track-state', page: here(), state, detail }) };
+  // What the service adapters (capture/*.js) share, through captureAPI:
+  // - navigatedAt(): when history navigation last changed the page key (a title's manifest is
+  //   requested after it);
+  // - lastResource(pattern, since): the latest resource the page requested since then, to read a
+  //   manifest again when this script arrived after the player's request (the popup injects it
+  //   into a tab opened before the extension was loaded);
+  // - timeline(page[, value]): where the title is on the <video>'s timeline (services that stitch
+  //   ads or other videos into one stream), posted to players/<id>.js on its hello and every
+  //   second while ours are on;
+  // - dash: reading a manifest's periods;
+  // and adapter.seek(time) receives the player adapter's seek requests for the page on screen.
+  const service = globalThis.SubtitleSites.identify(location.href), timelines = new Map();
+  let navigatedAt = 0;
+  try { performance.setResourceTimingBufferSize?.(2000); } catch { /* not supported */ }
+  for (const method of globalThis.history ? ['pushState', 'replaceState'] : []) {
+    const original = history[method];
+    history[method] = function (...args) {
+      const before = here(), result = Reflect.apply(original, this, args);
+      if (here() !== before) navigatedAt = performance.now();
+      return result;
+    };
+  }
+  window.addEventListener('popstate', () => { navigatedAt = performance.now(); });
+  function postTimeline() {
+    const page = here(), found = active && globalThis.SubtitleSites.watching(location.href) && timelines.get(page);
+    if (found) window.postMessage({ type: `smart-subtitles-${service}-timeline`, page, periods: found.periods, ads: found.ads || [], duration: found.duration }, location.origin);
+  }
+  setInterval(postTimeline, 1000);
+  const seconds = value => { const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(value || ''); return m ? (+(m[1] || 0)) * 86400 + (+(m[2] || 0)) * 3600 + (+(m[3] || 0)) * 60 + (+(m[4] || 0)) : NaN; };
+  const periodsOf = {
+    own: (node, tag) => [...node.children].filter(child => child.localName === tag),
+    baseOf: (node, parent) => { const b = periodsOf.own(node, 'BaseURL')[0]?.textContent.trim(); return b ? new URL(b, parent).href : parent; },
+    // Each period with its start and length on the stream's timeline (a missing start follows the
+    // previous period; a missing duration runs to the next start or the stream's end).
+    periods(mpd) {
+      const periods = periodsOf.own(mpd, 'Period'), total = seconds(mpd.getAttribute('mediaPresentationDuration'));
+      if (periods.length > 400) return [];
+      let at = 0;
+      return periods.map((node, i) => {
+        const given = seconds(node.getAttribute('start')), start = Number.isFinite(given) ? given : at;
+        const next = periods[i + 1] && seconds(periods[i + 1].getAttribute('start')), duration = seconds(node.getAttribute('duration'));
+        const length = Number.isFinite(duration) ? duration : Number.isFinite(next) ? next - start : total - start;
+        at = start + length;
+        return { node, start, length };
+      });
+    },
+  };
+  const captureAPI = { here, fetchSubtitle, fetchSegments, manifest, dash: periodsOf, active: () => active, status: (state, detail) => emit({ type: 'smart-subtitles-track-state', page: here(), state, detail }),
+    navigatedAt: () => navigatedAt,
+    lastResource: (pattern, since = navigatedAt) => (performance.getEntriesByType?.('resource') || []).findLast(e => e.startTime >= since && pattern.test(e.name))?.name,
+    timeline(page, value) {
+      if (value === undefined) return timelines.get(page);
+      timelines.delete(page); timelines.set(page, value); if (timelines.size > 12) timelines.delete(timelines.keys().next().value);
+      postTimeline();
+    } };
   function retryDiscovered() {
     for (const item of [...discovered.values()]) {
       if (item.page === here()) void fetchSubtitle(item.url, item.page, item.language, item.listed, item.declared);
@@ -357,13 +411,18 @@
       if (pending && pending.page === message.page && message.page === here() && (message.error || (typeof message.text === 'string' && message.text.length <= 5_000_000))) pending.finish(message.error ? new Error(message.error) : null, message);
       return;
     }
+    if (message?.type === `smart-subtitles-${service}-hello`) { postTimeline(); return; }
+    if (message?.type === `smart-subtitles-${service}-seek`) {
+      if (message.page === here() && Number.isFinite(message.time) && message.time >= 0) try { captureAdapter?.seek?.(message.time); } catch { /* the player reports its own errors */ }
+      return;
+    }
     if (message?.type === 'smart-subtitles-stop') { stop(); return; }
     if (message?.type === 'smart-subtitles-resume') { stopped = false; for (const data of buffer) emit(data); retryDiscovered(); scanTracks(); return; }
     if (message?.type !== 'smart-subtitles-replay' || Date.now() - lastReplay < 1000) return;
     lastReplay = Date.now();
     if (message.retry) {
       stopped = false; failures.clear();
-      captureAdapter?.retry();
+      captureAdapter?.retry?.();
       for (const item of [...manifestCopies.values()]) if (item.page === here()) inspect(item.url, item.text, item.page, item.mime);
       retryDiscovered();
     }

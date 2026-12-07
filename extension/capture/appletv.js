@@ -42,7 +42,7 @@
 
   async function adopt(master) {
     adopted = master.id; mark(master.id);
-    if (titles.has(master.id)) { post(); api?.fetchSegments(...titles.get(master.id).fetch); return; }
+    if (titles.has(master.id)) { sync(); return; }
     const lines = master.text.split(/\r?\n/);
     const english = lines.filter(l => l.startsWith('#EXT-X-MEDIA:')).map(l => attributes(l.slice(13)))
       .filter(a => a.TYPE === 'SUBTITLES' && a.URI && a.FORCED !== 'YES' && /^(?:en|eng)(?:[-_]|$)/i.test(a.LANGUAGE || ''));
@@ -63,11 +63,14 @@
     const found = { key, periods: [{ start: picture.start, end: picture.start + picture.duration, offset: 0 }], duration: part.duration,
       fetch: [key, part.files, page, rendition.LANGUAGE || 'en', part.duration, (rendition.NAME || 'English').trim()] };
     titles.set(master.id, found); if (titles.size > 12) titles.delete(titles.keys().next().value);
-    post(); api?.fetchSegments(...found.fetch);
+    sync();
   }
-  function post() {
+  // The title's place on the timeline (posted by capture.js) and its subtitles, once capture.js has
+  // been met (capture.js skips a track it already has).
+  function sync() {
     const found = titles.get(adopted);
-    if (found && dialog()) window.postMessage({ type: 'smart-subtitles-appletv-timeline', page: adopted, periods: found.periods, ads: [], duration: found.duration }, location.origin);
+    if (!api || !found) return;
+    api.timeline(adopted, { periods: found.periods, ads: [], duration: found.duration }); api.fetchSegments(...found.fetch);
   }
   // A master playlist is the title's when it loads while the dialog is open, or just before it opens
   // (never one from an earlier opening: a title played again may not load its playlist again).
@@ -79,7 +82,6 @@
     const since = openedAt - 5000, latest = masters.findLast(m => m.at >= since);
     if (latest && latest.id !== adopted) void adopt(latest).catch(() => {});
     else if (!latest && !replayed) replay(openedAt - started < 1000 ? 0 : since);
-    else post();
   }
   // Loaded after playback started (the popup injects this into a tab opened before the extension
   // was loaded): the player's master playlist is read again from the browser's resource list.
@@ -90,7 +92,6 @@
   }
 
   const adapter = {
-    metadata() { return false; },
     playlist(text, url, page, context) {
       if (context) api = context;
       if (!MASTER.test(url)) return true;
@@ -100,10 +101,8 @@
       check();
       return true;
     },
-    // capture.js skips a track it already has, so this only fetches one still missing.
-    scan(context) { api = context; check(); if (titles.has(adopted)) api.fetchSegments(...titles.get(adopted).fetch); },
+    scan(context) { api = context; check(); sync(); },
     allowFetch: () => false,
-    stop() {},
     retry() { const id = adopted; adopted = ''; replayed = false; titles.delete(id); check(); },
     // The title's joined part only: not the player's own subtitle file or the promo's.
     normalize(url, text, page) {
@@ -112,12 +111,6 @@
       return { text, language: 'en', duration: found.duration, declared: true, name: '' };
     },
   };
-  if (scope.location && globalThis.SubtitleSites.identify(location.href) === 'appletv') {
-    try { performance.setResourceTimingBufferSize?.(2000); } catch { /* not supported */ }
-    setInterval(check, 500);
-    window.addEventListener('message', event => {
-      if (event.source === window && event.origin === location.origin && event.data?.type === 'smart-subtitles-appletv-hello') post();
-    });
-  }
+  if (scope.location && globalThis.SubtitleSites.identify(location.href) === 'appletv') setInterval(check, 500);
   (scope.SubtitleCaptureAdapters ||= {}).appletv = adapter;
 })(globalThis);

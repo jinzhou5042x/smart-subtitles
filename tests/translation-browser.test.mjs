@@ -147,4 +147,7 @@ test('a line returned in English is rejected as untranslated before anything is 
   assert.throws(() => parseModelSegments(reply, lines, 'zh-CN'), e => e.diagnostic.reason === 'untranslated' && e.diagnostic.copied === 1 && !JSON.stringify(e.diagnostic).includes('stocks'));
   assert.equal(parseModelSegments(reply, lines, 'en').length, 2, 'not for an English target');
   assert.equal(parseModelSegments(JSON.stringify({ segments: [{ id: 'a', text: '美元，比如股票，' }, { id: 'b', text: 'OK.' }] }), lines, 'zh-CN').length, 2, 'a short line may stay as it is');
+  // Alone in its request (after the batch was halved down to it), the English is kept: a lyric or a
+  // name, not a reason to stop the episode.
+  assert.equal(parseModelSegments(JSON.stringify({ segments: [{ id: 'a', text: 'dollars, which are things like stocks,' }] }), lines.slice(0, 1), 'zh-CN')[0].text, 'dollars, which are things like stocks,');
 });
