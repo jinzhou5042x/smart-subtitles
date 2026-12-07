@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import '../extension/sites.js';
+import { DOMParser } from './fixtures/xml.mjs';
 
 // Shapes measured on Peacock on 2026-12-06 (capture/peacock.js): a manifest stitched with ads on
 // the server, ads as periods of their own, the episode's subtitles as WebVTT segments in episode
@@ -31,28 +32,6 @@ ${text(514.637, 424507, 2, 566692)}
 </MPD>`;
 const vtt = (...cues) => `WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000\n\n${cues.map(([a, b, words], i) => `${i + 1}\n${a} --> ${b} line:89%\n${words}`).join('\n\n')}\n`;
 const segments = { 1: vtt(['00:00:03.170', '00:00:04.137', 'Hello, everyone.']), 2: vtt(['00:07:10.000', '00:07:12.000', 'After the break.']) };
-
-// A small XML reader for these well-formed fixtures: what capture.js uses of DOMParser.
-class Node {
-  constructor(localName, attributes = {}, parent = null) { Object.assign(this, { localName, attributes, parentElement: parent, children: [], text: '' }); }
-  getAttribute(name) { return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null; }
-  hasAttribute(name) { return Object.hasOwn(this.attributes, name); }
-  get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
-  getElementsByTagName(name) { return this.children.flatMap(c => [...(c.localName === name ? [c] : []), ...c.getElementsByTagName(name)]); }
-  querySelector(name) { return this.getElementsByTagName(name)[0] || null; }
-}
-class DOMParser {
-  parseFromString(xml) {
-    const doc = new Node('#document'); let current = doc;
-    for (const [, close, name, attrs, self, chars] of xml.replace(/<\?[^>]*\?>/g, '').matchAll(/<(\/)?([\w:-]+)([^>]*?)(\/)?>|([^<]+)/g)) {
-      if (chars !== undefined) { current.text += chars.trim(); continue; }
-      if (close) { current = current.parentElement; continue; }
-      const node = new Node(name, Object.fromEntries([...attrs.matchAll(/([\w:-]+)="([^"]*)"/g)].map(m => [m[1], m[2]])), current);
-      current.children.push(node); if (!self) current = node;
-    }
-    doc.documentElement = doc.children[0]; return doc;
-  }
-}
 
 test('Peacock pages: /watch/playback/<kind>/<slug>/<id> is a title and its id the key', () => {
   assert.equal(S.identify(watchURL), 'peacock'); assert.equal(S.watching(watchURL), true);

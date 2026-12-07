@@ -93,12 +93,40 @@
     play: video => video.play(),
     seek: (video, time, mediaTime) => { video.currentTime = mediaTime; },
   };
+  // Services that stitch ads into one stream on their servers (Peacock, HBO Max, measured 2026-12):
+  // the <video>'s time runs through the ads, while the subtitles use the title's own time. The
+  // page-world script reads the parts of the title from the manifest the player loaded and posts
+  // them as `type`: { start, end } on the element's timeline and `offset`, where the part starts in
+  // the title. Between parts is an ad (or something else that is not the title): nothing is shown.
+  function stitched(type) {
+    const win = scope.window, page = () => globalThis.SubtitleSites.pageKey(location.href);
+    const valid = list => (Array.isArray(list) ? list : []).filter(p => [p?.start, p?.end].every(Number.isFinite) && p.end > p.start).sort((a, b) => a.start - b.start);
+    let timeline = null;
+    win?.addEventListener?.('message', event => {
+      if (event.source !== win || event.origin !== location.origin || event.data?.type !== type) return;
+      const d = event.data;
+      if (d.page !== page() || !Array.isArray(d.periods) || !d.periods.length || d.periods.length > 400) return;
+      const periods = valid(d.periods).filter(p => Number.isFinite(p.offset) && p.offset >= 0);
+      if (periods.length) timeline = { page: d.page, periods, ads: valid(d.ads).slice(0, 400), duration: Number(d.duration) > 0 ? Number(d.duration) : 0 };
+    });
+    const known = () => timeline?.page === page() ? timeline : null;
+    const part = time => known()?.periods.find(p => time >= p.start && time < p.end) || null;
+    return {
+      known, part,
+      // Inside a listed ad period; without such a list, anywhere outside the title once it is known.
+      inAd: time => { const t = known(); return !!t && Number.isFinite(time) && (t.ads.length ? t.ads.some(a => time >= a.start && time < a.end) : !part(time)); },
+      titleTime: time => { const p = Number.isFinite(time) ? part(time) : null; return p ? p.offset + time - p.start : NaN; },
+      mediaTime: title => { const p = known()?.periods.find(q => title >= q.offset && title < q.offset + q.end - q.start); return p ? p.start + title - p.offset : NaN; },
+      duration: () => known()?.duration || null,
+      state: () => ({ parts: known()?.periods.length ?? 0, ads: known()?.ads.length ?? 0, title: known()?.duration ?? null }),
+    };
+  }
   const adapters = [];
   const current = () => adapters.find(a => globalThis.SubtitleSites.identify(location.href) === a.id) || html5;
   const site = { get name() { return current().name; }, get id() { return current().id; }, get clockPolicy() { return current().clockPolicy; }, get lengthFrom() { return current().lengthFrom; }, get captionLinger() { return current().captionLinger; }, get nativeCaptions() { return current().nativeCaptions; } };
   for (const method of ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'pictureClip', 'adBreak', 'timelineSeconds', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState', 'pause', 'play', 'seek']) site[method] = (...args) => current()[method](...args);
   // Only playback pages have a title on screen.
   const contentVideo = site.contentVideo; site.contentVideo = () => site.isWatchPage() ? contentVideo() : undefined;
-  scope.SubtitlePlayers = { register(adapter) { adapters.push(Object.setPrototypeOf(adapter, html5)); }, html5, shown, deepFind, largestVideo, adWatcher, markedAd };
+  scope.SubtitlePlayers = { register(adapter) { adapters.push(Object.setPrototypeOf(adapter, html5)); }, html5, shown, deepFind, largestVideo, adWatcher, markedAd, stitched };
   scope.SubtitleSite = site;
 })(globalThis);

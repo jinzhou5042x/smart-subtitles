@@ -50,6 +50,10 @@
       key: url => /^\/watch\/playback\/[^/]+\/[^/]+\/([^/]+)/.exec(url.pathname)?.[1] || url.pathname,
       captureAdapter: 'capture/peacock.js' },
     // The local test clip, played by the plain html5 behaviour in site.js (no adapter file).
+    { id: 'hbomax', name: 'HBO Max', hosts: ['hbomax.com'], sample: 'https://www.hbomax.com/video/watch/d598abd3-d30a-4f46-83a5-4c70b8048908',
+      watch: url => /^\/video\/watch\/[\w-]+(?:\/[\w-]+)?\/?$/.test(url.pathname),
+      key: url => /^\/video\/watch\/([\w-]+(?:\/[\w-]+)?)/.exec(url.pathname)?.[1] || url.pathname,
+      captureAdapter: 'capture/hbomax.js' },
     { id: 'demo', name: 'Video', development: true, adapter: false, sample: 'http://127.0.0.1:43127/demo',
       patterns: ['http://127.0.0.1/*'], owns: url => url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.pathname === '/demo' },
   ].map(service => Object.freeze({

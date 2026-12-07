@@ -24,7 +24,7 @@ test('a refreshing or disconnected player is not reported as an unrelated page',
     assert.equal(playerState({ url }, loading, true), loading);
     assert.equal(playerState({ url }, failure, true), failure);
   }
-  assert.equal(playerState({ url: 'https://example.com' }, null, true).status, 'Open a video on Hulu, Disney+, YouTube, Netflix, or Peacock');
+  assert.equal(playerState({ url: 'https://example.com' }, null, true).status, 'Open a video on Hulu, Disney+, YouTube, Netflix, Peacock, or HBO Max');
   assert.equal(playerState(null, null, false).status, 'Bilingual subtitles are off');
 });
 

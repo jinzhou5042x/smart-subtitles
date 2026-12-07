@@ -215,9 +215,12 @@
         for (const representation of own(set, 'Representation')) {
           const template = own(representation, 'SegmentTemplate')[0] || own(set, 'SegmentTemplate')[0];
           if (!template || !/\.(?:web)?vtt(?:[?#]|$)/i.test(template.getAttribute('media') || '')) continue;
-          const key = `${page}|${url.replace(/[?#].*$/, '')}#${language || 'text'}:${representation.getAttribute('id') || template.getAttribute('media')}`;
+          // One track per segment address pattern: the parts of a title share it across periods,
+          // while another video in the same stream (a preview, an ad) has its own.
+          const base = baseOf(representation, setBase);
+          const key = `${page}|${new URL(template.getAttribute('media'), base).href.replace(/[?#].*$/, '')}#${language || 'text'}`;
           const track = tracks.get(key) || { urls: [], language, label: own(set, 'Label')[0]?.textContent.trim() || '' };
-          for (const u of templateURLs(template, representation, baseOf(representation, setBase), periodSeconds)) if (!track.urls.includes(u)) track.urls.push(u);
+          for (const u of templateURLs(template, representation, base, periodSeconds)) if (!track.urls.includes(u)) track.urls.push(u);
           tracks.set(key, track);
         }
       }
