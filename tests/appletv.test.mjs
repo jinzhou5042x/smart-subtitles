@@ -52,17 +52,18 @@ function pageFixture() {
   return { window, location, document, dataset, messages, requests, listeners, now: () => now, tick: s => { now += s * 1000; }, setOpen: v => { open = v; } };
 }
 
-async function captureFixture() {
-  const f = pageFixture();
+async function captureFixture({ open = false, entries = [] } = {}) {
+  const f = pageFixture(), timers = [];
+  f.setOpen(open);
   class XHR { open() {} addEventListener() {} }
   const context = vm.createContext({ window: f.window, fetch: f.window.fetch, location: f.location, document: f.document, XMLHttpRequest: XHR, URL, Response, Intl, TextDecoder, AbortController, crypto: globalThis.crypto,
-    performance: { now: f.now, getEntriesByType: () => [], setResourceTimingBufferSize() {} }, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {} });
+    performance: { now: f.now, getEntriesByType: () => entries, setResourceTimingBufferSize() {} }, setTimeout, clearTimeout, setInterval: fn => timers.push(fn), clearInterval() {} });
   context.globalThis = context;
   for (const file of ['sites.js', 'capture/appletv.js', 'capture.js']) vm.runInContext(await read(file), context);
   for (const fn of f.listeners.get('message') || []) fn({ source: f.window, origin, data: { type: 'smart-subtitles-active', enabled: true } });
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setTimeout(resolve, 2)); };
-  // What the page's 1 s timer does.
-  const check = () => context.SubtitleCaptureAdapters.appletv.scan({ fetchSegments() {}, here: () => '' , active: () => true });
+  // The page script's own timer.
+  const check = () => { for (const fn of timers) fn(); };
   return { ...f, settle, check, sites: context.SubtitleSites, captured: () => f.messages.filter(m => m.type === 'smart-subtitles-captured') };
 }
 
@@ -105,6 +106,29 @@ test('Apple TV capture: the episode\'s English dialogue subtitles, placed on the
   // The player closes: no title any more.
   f.setOpen(false); f.check();
   assert.equal(f.dataset.smartSubtitlesTitle, undefined);
+});
+
+test('Apple TV capture: a master loaded just before the player opens is the title, without a scan from the extension', async () => {
+  const f = await captureFixture();
+  await f.window.fetch(masterURL('1745459201')); await f.settle();
+  assert.equal(f.dataset.smartSubtitlesTitle, undefined, 'the player is not open yet');
+  f.tick(1); f.setOpen(true); f.check(); await f.settle();
+  assert.equal(f.dataset.smartSubtitlesTitle, '1745459201');
+  assert.equal(f.captured().length, 1);
+  // One loaded long before the player opened (a preview) is not.
+  const g = await captureFixture();
+  await g.window.fetch(masterURL('9999999999')); await g.settle();
+  g.tick(30); g.setOpen(true); g.check(); await g.settle();
+  assert.equal(g.dataset.smartSubtitlesTitle, undefined);
+});
+
+test('Apple TV capture: injected after playback started, the master of the player is read again from the resource list', async () => {
+  const f = await captureFixture({ open: true, entries: [{ name: masterURL('9999999999'), startTime: 10 }, { name: masterURL('1745459201'), startTime: 400 }] });
+  f.check(); await f.settle();
+  assert.equal(f.dataset.smartSubtitlesTitle, '1745459201');
+  const [track] = f.captured();
+  assert.equal(track.page, '1745459201'); assert.match(track.text, /thing about fish/);
+  assert.ok(f.messages.some(m => m.type === 'smart-subtitles-appletv-timeline' && m.page === '1745459201'));
 });
 
 test('Apple TV capture: the subtitle file the player loads itself is not a track', async () => {

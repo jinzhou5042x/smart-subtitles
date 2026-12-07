@@ -22,7 +22,8 @@
   const MASTER = /\/hls\/subscription\/playlist\.m3u8(?:[?#]|$)/i;
   const titles = new Map(); // id -> { track, periods, duration }
   const masters = []; // recent master playlists: { id, url, text, at }
-  let api = null, timer = 0, openedAt = 0, adopted = '';
+  let api = null, openedAt = 0, adopted = '', replayed = false;
+  const started = performance.now();
   const dialog = () => document.querySelector('dialog.playback-view[open]');
   const mark = id => { if (id) document.documentElement.dataset.smartSubtitlesTitle = id; else delete document.documentElement.dataset.smartSubtitlesTitle; };
   const attributes = line => Object.fromEntries([...line.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]));
@@ -70,18 +71,28 @@
   }
   // A master playlist is the title's when it loads while the dialog is open, or just before it opens
   // (never one from an earlier opening: a title played again may not load its playlist again).
+  // This runs on its own timer from the start: the page key, and so everything else, waits for it.
   function check() {
     const open = !!dialog();
     if (open && !openedAt) openedAt = performance.now();
-    if (!open) { openedAt = 0; if (adopted) { adopted = ''; mark(''); } return; }
-    const latest = masters.findLast(m => m.at >= openedAt - 5000);
+    if (!open) { openedAt = 0; replayed = false; if (adopted) { adopted = ''; mark(''); } return; }
+    const since = openedAt - 5000, latest = masters.findLast(m => m.at >= since);
     if (latest && latest.id !== adopted) void adopt(latest).catch(() => {});
+    else if (!latest && !replayed) replay(openedAt - started < 1000 ? 0 : since);
     else post();
+  }
+  // Loaded after playback started (the popup injects this into a tab opened before the extension
+  // was loaded): the player's master playlist is read again from the browser's resource list.
+  function replay(since) {
+    replayed = true;
+    const entry = (performance.getEntriesByType?.('resource') || []).findLast(e => e.startTime >= since && MASTER.test(e.name));
+    if (entry) void text(entry.name).then(body => { if (dialog()) adapter.playlist(body, entry.name); }).catch(() => {});
   }
 
   const adapter = {
     metadata() { return false; },
-    playlist(text, url) {
+    playlist(text, url, page, context) {
+      if (context) api = context;
       if (!MASTER.test(url)) return true;
       let id = ''; try { id = new URL(url).searchParams.get('id') || new URL(url).searchParams.get('a') || ''; } catch { /* not a URL */ }
       if (!/^\d{1,20}$/.test(id)) return true;
@@ -89,14 +100,11 @@
       check();
       return true;
     },
-    scan(context) {
-      api = context;
-      if (!timer) timer = setInterval(check, 1000);
-      check();
-    },
+    // capture.js skips a track it already has, so this only fetches one still missing.
+    scan(context) { api = context; check(); if (titles.has(adopted)) api.fetchSegments(...titles.get(adopted).fetch); },
     allowFetch: () => false,
-    stop() { clearInterval(timer); timer = 0; },
-    retry() { const id = adopted; adopted = ''; titles.delete(id); check(); },
+    stop() {},
+    retry() { const id = adopted; adopted = ''; replayed = false; titles.delete(id); check(); },
     // The title's joined part only: not the player's own subtitle file or the promo's.
     normalize(url, text, page) {
       const found = titles.get(page);
@@ -104,8 +112,12 @@
       return { text, language: 'en', duration: found.duration, declared: true, name: '' };
     },
   };
-  window.addEventListener?.('message', event => {
-    if (event.source === window && event.origin === location.origin && event.data?.type === 'smart-subtitles-appletv-hello') post();
-  });
+  if (scope.location && globalThis.SubtitleSites.identify(location.href) === 'appletv') {
+    try { performance.setResourceTimingBufferSize?.(2000); } catch { /* not supported */ }
+    setInterval(check, 500);
+    window.addEventListener('message', event => {
+      if (event.source === window && event.origin === location.origin && event.data?.type === 'smart-subtitles-appletv-hello') post();
+    });
+  }
   (scope.SubtitleCaptureAdapters ||= {}).appletv = adapter;
 })(globalThis);
