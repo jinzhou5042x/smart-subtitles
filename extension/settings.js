@@ -24,8 +24,9 @@ const svg = path => { const icon = document.createElementNS('http://www.w3.org/2
 const rows = [];
 for (const [kind, { name }] of Object.entries(KINDS)) {
   const items = providersOf(kind).map(id => {
-    const chevron = svg('M6 3.5L10.5 8 6 12.5'); chevron.classList.add('chevron');
-    const row = element('button', { type: 'button', className: 'option' }, element('span', { className: 'label' }, element('span', { className: 'name' }, PROVIDERS[id].short), element('span', { className: 'sub' })), element('span', { className: 'state' }), chevron);
+    const chevron = svg('M3.5 6L8 10.5 12.5 6'); chevron.classList.add('chevron');
+    // The dot marks the translator in use; the row itself only opens its setup.
+    const row = element('button', { type: 'button', className: 'option' }, element('span', { className: 'radio', ariaHidden: 'true' }), element('span', { className: 'label' }, element('span', { className: 'name' }, PROVIDERS[id].short), element('span', { className: 'sub' })), element('span', { className: 'state' }), chevron);
     row.dataset.provider = id; row.setAttribute('aria-controls', 'detail'); row.onclick = () => show(opened === id ? null : id, { focus: true });
     rows.push(row); return row;
   });
