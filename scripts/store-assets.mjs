@@ -100,11 +100,11 @@ const promos = {
 <div style="margin-top:36px">${hero(116, `Everything<br><span style="color:${ACCENT}">in one click.</span>`)}</div>
 <div style="margin-top:36px;font-size:32px;line-height:1.4;color:#55524c">Chrome for free, your ChatGPT plan or your own API key.</div></div>
 <div class="popup" style="position:relative;width:420px;flex:none;box-shadow:0 40px 80px -30px rgba(20,20,20,.35),0 0 0 1px rgba(20,20,20,.08)"><img src="${promoPopup}" alt=""></div></div>`],
-  // Small in the store's grid: deep green, the mark drawn in mint, and the name in two tones like
-  // the two subtitle lines, with room around it.
-  'promo-440x280.png': [440, 280, `<div class="abs" style="inset:0;background:#0f3a2b"></div>
-<svg class="abs" style="left:30px;top:28px" width="54" height="54" viewBox="0 0 128 128"><rect x="21" y="27" width="86" height="74" rx="16" fill="none" stroke="#8fe3b5" stroke-width="9"/><rect x="37" y="68" width="54" height="10" rx="5" fill="#8fe3b5"/><rect x="47" y="83" width="34" height="10" rx="5" fill="#8fe3b5" opacity=".55"/></svg>
-<div class="abs" style="left:30px;bottom:30px">${hero(74, `<span style="color:#f4f2ed">Smart</span><br><span style="color:#8fe3b5">Subtitles</span>`).replace('line-height:.98', 'line-height:.9')}</div>`],
+  // Small in the store's grid: the mark itself, very large and cropped by the corner, and the
+  // name big beside it. Two elements, one colour.
+  'promo-440x280.png': [440, 280, `${canvas()}
+<img class="abs" src="${icon}" alt="" style="right:-48px;bottom:-54px;width:240px;height:240px">
+<div class="abs" style="left:30px;top:32px;font-weight:800;font-size:57px;letter-spacing:-.05em;line-height:.92;color:${INK}">Smart<br>Subtitles</div>`],
 };
 for (const [file, [width, height, body]] of Object.entries(promos)) {
   const html = path.join(work, file.replace('.png', '.html'));
