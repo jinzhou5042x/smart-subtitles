@@ -223,8 +223,9 @@
     const last = lastTime; lastTime = time;
     if (!video || video.paused || video.seeking || site.adBreak()) return;
     // A seek through the player (Netflix, Peacock) lands a while later: until then the old position
-    // plays on and must not count as reaching other lines.
-    if (landing) { if (Date.now() < landing.until && Math.abs(time - landing.at) > 0.5) return; landing = null; }
+    // plays on and must not count as reaching other lines. Anywhere else (it landed, or the viewer
+    // went elsewhere) counts at once.
+    if (landing) { if (Date.now() < landing.until && Math.abs(time - landing.at) > 0.5 && time - landing.from > -0.25 && time - landing.from < 1.5) return; landing = null; }
     if (line.done && pausedAt && lastInput < pausedAt && Date.now() - pausedAt < 1000 && repauses < 3 && settings.pauseAfterLine) {
       repauses++; shadowStats.resumedByPlayer++; site.pause(video); return;
     }
@@ -244,7 +245,7 @@
   }
   let landing = null;
   function playLine(cue, plays = 1) {
-    site.seek(video, cue.start, cue.start + clockOffset); landing = { at: cue.start, until: Date.now() + 4000 };
+    landing = { at: cue.start, from: lastTime, until: Date.now() + 4000 }; site.seek(video, cue.start, cue.start + clockOffset);
     line = { cue, plays, done: false }; pausedAt = 0;
     if (video.paused) site.play(video)?.catch(() => {});
   }
