@@ -66,22 +66,22 @@ const works = `Works on ${sites.slice(0, -1).join(', ')} and ${sites.at(-1)}`;
 // no photos, no colour for its own sake.
 const INK = '#141414', PAPER = '#f4f2ed', ACCENT = '#13a865';
 const mark = size => `<img src="${icon}" alt="" style="display:block;width:${size}px;height:${size}px">`;
-const wordmark = (size = 30) => `<div style="display:flex;align-items:center;gap:${size * .45}px;font-size:${size}px;font-weight:700;letter-spacing:-.02em;color:${INK}">${mark(size * 1.5)}Smart Subtitles</div>`;
+const wordmark = (size = 40) => `<div style="display:flex;align-items:center;gap:${size * .45}px;font-size:${size}px;font-weight:700;letter-spacing:-.02em;color:${INK}">${mark(size * 1.5)}Smart Subtitles</div>`;
 const canvas = () => `<div class="abs" style="inset:0;background:${PAPER}"></div>`;
 const hero = (size, lines) => `<h1 style="font-size:${size}px;font-weight:800;letter-spacing:-.045em;line-height:.98">${lines}</h1>`;
 const center = (top, html) => `<div class="abs" style="left:0;right:0;top:${top}px;display:flex;justify-content:center;text-align:center">${html}</div>`;
 const shots = {
   // The product in one look: your language above the English.
   'screenshot-1.png': [1280, 800, `${canvas()}
-${center(48, wordmark())}
-${center(132, `<div style="color:${INK}">${hero(116, `Your language on top.<br><span style="color:#a3a09a">English underneath.</span>`)}</div>`)}
+${center(40, wordmark())}
+${center(150, `<div style="color:${INK}">${hero(112, `Your language on top.<br><span style="color:#a3a09a">English underneath.</span>`)}</div>`)}
 ${subs(122, 'Mejor no vayamos esta noche.', 'Let’s not go there tonight.', 68, 52)}
 <div class="abs" style="left:0;right:0;bottom:44px;text-align:center;font-size:24px;color:#77746e">${works}</div>`],
   // Shadowing: the keys, the one that repeats in green.
   'screenshot-2.png': [1280, 800, `${canvas()}
-${center(48, wordmark())}
-${center(132, `<div style="color:${INK}">${hero(116, `Practise one line<br><span style="color:${ACCENT}">at a time.</span>`)}</div>`)}
-<div class="abs keys" style="left:0;right:0;top:418px;justify-content:center"><div><b>A</b>Previous</div><div><b class="on">S</b>Again</div><div><b>D</b>Next</div></div>
+${center(40, wordmark())}
+${center(150, `<div style="color:${INK}">${hero(112, `Practise one line<br><span style="color:${ACCENT}">at a time.</span>`)}</div>`)}
+<div class="abs keys" style="left:0;right:0;top:428px;justify-content:center"><div><b>A</b>Previous</div><div><b class="on">S</b>Again</div><div><b>D</b>Next</div></div>
 <div class="abs" style="left:0;right:0;top:704px;text-align:center;font-size:32px;color:#55524c">Pause after each line, then <b style="color:${INK}">Space</b> for the next.</div>`],
 };
 for (const [file, [width, height, body]] of Object.entries(shots)) {
@@ -96,14 +96,14 @@ const promos = {
   // The headline and the real popup side by side, the pair centred.
   'promo-1280x800.png': [1280, 800, `${canvas()}
 <div class="abs" style="inset:0;display:flex;align-items:center;justify-content:center;gap:80px">
-<div style="width:580px;color:${INK}">${wordmark(30)}
+<div style="width:580px;color:${INK}">${wordmark(46)}
 <div style="margin-top:36px">${hero(116, `Everything<br><span style="color:${ACCENT}">in one click.</span>`)}</div>
 <div style="margin-top:36px;font-size:32px;line-height:1.4;color:#55524c">Chrome for free, your ChatGPT plan or your own API key.</div></div>
 <div class="popup" style="position:relative;width:420px;flex:none;box-shadow:0 40px 80px -30px rgba(20,20,20,.35),0 0 0 1px rgba(20,20,20,.08)"><img src="${promoPopup}" alt=""></div></div>`],
   // Small in the store's grid: the name, as large as the tile allows.
   'promo-440x280.png': [440, 280, `${canvas()}
 <div class="abs" style="inset:0;display:flex;flex-direction:column;justify-content:center;padding-left:30px">
-${mark(40)}<div style="margin-top:14px;color:${INK}">${hero(92, `Smart<br><span style="color:${ACCENT}">Subtitles</span>`)}</div></div>`],
+${mark(60)}<div style="margin-top:14px;color:${INK}">${hero(86, `Smart<br><span style="color:${ACCENT}">Subtitles</span>`)}</div></div>`],
 };
 for (const [file, [width, height, body]] of Object.entries(promos)) {
   const html = path.join(work, file.replace('.png', '.html'));
