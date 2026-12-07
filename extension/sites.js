@@ -20,6 +20,7 @@
 //   development     the local test clip; never named to users, never packaged for the store
 (function (scope) {
   const domain = (host, root) => host === root || host.endsWith('.' + root);
+  const playing = () => globalThis.document?.documentElement?.dataset.smartSubtitlesTitle || '';
   const SUBTITLE_FILE = /\.(m3u8|vtt|webvtt|ttml|dfxp|srt)$/i;
   const services = [
     // Episodes play on /watch/<id>. Autoplay of the next episode moves to a new path.
@@ -54,6 +55,12 @@
       watch: url => /^\/video\/watch\/[\w-]+(?:\/[\w-]+)?\/?$/.test(url.pathname),
       key: url => /^\/video\/watch\/([\w-]+(?:\/[\w-]+)?)/.exec(url.pathname)?.[1] || url.pathname,
       captureAdapter: 'capture/hbomax.js' },
+    // Apple TV plays in a dialog over whatever page it was started from: the URL never names the
+    // title. capture/appletv.js marks the title in playback on <html> (data-smart-subtitles-title).
+    { id: 'appletv', name: 'Apple TV', hosts: ['tv.apple.com'], sample: 'https://tv.apple.com/',
+      watch: () => !!playing(),
+      key: () => playing(),
+      captureAdapter: 'capture/appletv.js' },
     { id: 'demo', name: 'Video', development: true, adapter: false, sample: 'http://127.0.0.1:43127/demo',
       patterns: ['http://127.0.0.1/*'], owns: url => url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.pathname === '/demo' },
   ].map(service => Object.freeze({

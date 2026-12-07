@@ -1,0 +1,111 @@
+// Apple TV, in the page's own world. Measured on 2026-12-07 in desktop Chrome (tv.apple.com):
+//
+// - A title plays in a modal <dialog class="playback-view"> over the page it was started from; the
+//   URL does not change. The title's id is the `id` parameter of its HLS master playlist
+//   (…/hls/subscription/playlist.m3u8). The home page's preview videos load such playlists too,
+//   with the dialog closed: they are not the title.
+// - The master lists every subtitle language; English is "English" and an SDH "English " (with
+//   sounds described), each on three CDN pathways. Playback is one stream in parts separated by
+//   EXT-X-DISCONTINUITY: an Apple TV logo, a promo of another title with its own subtitles, the
+//   episode (one WebVTT file, cue times from its own start), then end cards.
+// - The player puts a part's cues at that part's start in the VIDEO playlist (the audio and
+//   subtitle playlists' durations differ slightly: 43.270 and 43.514 s against the video's
+//   43.126 s for the same part, and the player's own cues were at 43.126 + cue time). The video's
+//   first frame in the part has the PTS the subtitles' X-TIMESTAMP-MAP names (10 s), so nothing
+//   else is added.
+// - Setting video.currentTime is safe; the player's own subtitles are the <video>'s text track.
+//
+// So this file marks the title in playback on <html> (sites.js reads it as the page key), reads the
+// English subtitle playlist and one video playlist, and publishes the episode's part only, with its
+// place on the <video>'s timeline posted to players/appletv.js.
+(function (scope) {
+  const MASTER = /\/hls\/subscription\/playlist\.m3u8(?:[?#]|$)/i;
+  const titles = new Map(); // id -> { track, periods, duration }
+  const masters = []; // recent master playlists: { id, url, text, at }
+  let api = null, timer = 0, openedAt = 0, adopted = '';
+  const dialog = () => document.querySelector('dialog.playback-view[open]');
+  const mark = id => { if (id) document.documentElement.dataset.smartSubtitlesTitle = id; else delete document.documentElement.dataset.smartSubtitlesTitle; };
+  const attributes = line => Object.fromEntries([...line.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]));
+
+  // The parts of a media playlist: { start, duration, files } between discontinuities.
+  function parts(text, base) {
+    const parts = [{ start: 0, duration: 0, files: [] }]; let at = 0;
+    for (const line of text.split(/\r?\n/).map(l => l.trim())) {
+      if (line === '#EXT-X-DISCONTINUITY') parts.push({ start: at, duration: 0, files: [] });
+      else if (line.startsWith('#EXTINF:')) { const d = parseFloat(line.slice(8)) || 0; parts.at(-1).duration += d; at += d; }
+      else if (line && !line.startsWith('#')) { const file = new URL(line, base).href; if (!parts.at(-1).files.includes(file)) parts.at(-1).files.push(file); }
+    }
+    return parts.filter(p => p.duration > 0);
+  }
+  async function text(url) { const r = await fetch(url, { credentials: 'same-origin' }); if (!r.ok) throw new Error('playlist'); return r.text(); }
+
+  async function adopt(master) {
+    adopted = master.id; mark(master.id);
+    if (titles.has(master.id)) { post(); api?.fetchSegments(...titles.get(master.id).fetch); return; }
+    const lines = master.text.split(/\r?\n/);
+    const english = lines.filter(l => l.startsWith('#EXT-X-MEDIA:')).map(l => attributes(l.slice(13)))
+      .filter(a => a.TYPE === 'SUBTITLES' && a.URI && a.FORCED !== 'YES' && /^(?:en|eng)(?:[-_]|$)/i.test(a.LANGUAGE || ''));
+    // Dialogue only when there is a choice: the SDH rendition also describes sounds.
+    const rendition = english.find(a => !/describes-music-and-sound/.test(a.CHARACTERISTICS || '')) || english[0];
+    if (!rendition) return; // no English subtitles: the popup says none were found
+    const pathway = rendition['PATHWAY-ID'];
+    const at = lines.findIndex((l, i) => l.startsWith('#EXT-X-STREAM-INF:') && (!pathway || attributes(l.slice(18))['PATHWAY-ID'] === pathway) && lines[i + 1] && !lines[i + 1].startsWith('#'));
+    const subtitleURL = new URL(rendition.URI, master.url).href;
+    const [subtitles, video] = await Promise.all([text(subtitleURL), at >= 0 ? text(new URL(lines[at + 1].trim(), master.url).href).catch(() => '') : '']);
+    if (adopted !== master.id) return;
+    const textParts = parts(subtitles, subtitleURL), videoParts = video ? parts(video, master.url) : [];
+    // The title is the longest part with subtitles that are not Apple's empty fillers.
+    const index = textParts.reduce((best, p, i) => p.files.some(f => !/\/empty-\d+\.webvtt(?:[?#]|$)/i.test(f)) && (best < 0 || p.duration > textParts[best].duration) ? i : best, -1);
+    if (index < 0) return;
+    const part = textParts[index], picture = videoParts.length === textParts.length ? videoParts[index] : part;
+    const page = master.id, key = `${page}|${part.files[0].replace(/[?#].*$/, '')}`;
+    const found = { key, periods: [{ start: picture.start, end: picture.start + picture.duration, offset: 0 }], duration: part.duration,
+      fetch: [key, part.files, page, rendition.LANGUAGE || 'en', part.duration, (rendition.NAME || 'English').trim()] };
+    titles.set(master.id, found); if (titles.size > 12) titles.delete(titles.keys().next().value);
+    post(); api?.fetchSegments(...found.fetch);
+  }
+  function post() {
+    const found = titles.get(adopted);
+    if (found && dialog()) window.postMessage({ type: 'smart-subtitles-appletv-timeline', page: adopted, periods: found.periods, ads: [], duration: found.duration }, location.origin);
+  }
+  // A master playlist is the title's when it loads while the dialog is open, or just before it opens
+  // (never one from an earlier opening: a title played again may not load its playlist again).
+  function check() {
+    const open = !!dialog();
+    if (open && !openedAt) openedAt = performance.now();
+    if (!open) { openedAt = 0; if (adopted) { adopted = ''; mark(''); } return; }
+    const latest = masters.findLast(m => m.at >= openedAt - 5000);
+    if (latest && latest.id !== adopted) void adopt(latest).catch(() => {});
+    else post();
+  }
+
+  const adapter = {
+    metadata() { return false; },
+    playlist(text, url) {
+      if (!MASTER.test(url)) return true;
+      let id = ''; try { id = new URL(url).searchParams.get('id') || new URL(url).searchParams.get('a') || ''; } catch { /* not a URL */ }
+      if (!/^\d{1,20}$/.test(id)) return true;
+      masters.push({ id, url, text, at: performance.now() }); if (masters.length > 6) masters.shift();
+      check();
+      return true;
+    },
+    scan(context) {
+      api = context;
+      if (!timer) timer = setInterval(check, 1000);
+      check();
+    },
+    allowFetch: () => false,
+    stop() { clearInterval(timer); timer = 0; },
+    retry() { const id = adopted; adopted = ''; titles.delete(id); check(); },
+    // The title's joined part only: not the player's own subtitle file or the promo's.
+    normalize(url, text, page) {
+      const found = titles.get(page);
+      if (!found || url !== found.key.slice(found.key.indexOf('|') + 1) || !/^﻿?WEBVTT/.test(text)) return null;
+      return { text, language: 'en', duration: found.duration, declared: true, name: '' };
+    },
+  };
+  window.addEventListener?.('message', event => {
+    if (event.source === window && event.origin === location.origin && event.data?.type === 'smart-subtitles-appletv-hello') post();
+  });
+  (scope.SubtitleCaptureAdapters ||= {}).appletv = adapter;
+})(globalThis);

@@ -236,6 +236,7 @@
   function hls(text, url, page) {
     if (!text.includes('#EXT-X-MEDIA')) return; // a media playlist, not the main one
     report(page, { manifests: 1 });
+    if (captureAdapter?.playlist?.(text, url, page, captureAPI) === true) return; // the adapter reads it itself
     for (const line of text.split(/\r?\n/)) {
       if (!line.startsWith('#EXT-X-MEDIA:')) continue;
       const a = attributes(line.slice(13));
@@ -334,7 +335,7 @@
     try { captureAdapter?.scan(captureAPI); } catch { /* player startup or navigation */ }
     for (const t of document.querySelectorAll('video track[src]')) void fetchSubtitle(t.src, here(), t.srclang || '', false, true);
   }
-  const captureAPI = { here, fetchSubtitle, manifest, active: () => active, status: (state, detail) => emit({ type: 'smart-subtitles-track-state', page: here(), state, detail }) };
+  const captureAPI = { here, fetchSubtitle, fetchSegments, manifest, active: () => active, status: (state, detail) => emit({ type: 'smart-subtitles-track-state', page: here(), state, detail }) };
   function retryDiscovered() {
     for (const item of [...discovered.values()]) {
       if (item.page === here()) void fetchSubtitle(item.url, item.page, item.language, item.listed, item.declared);

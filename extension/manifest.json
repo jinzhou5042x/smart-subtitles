@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Smart Subtitles",
-  "version": "1.8.1",
-  "description": "Bilingual subtitles on YouTube, Netflix, HBO Max, Peacock, Hulu and Disney+, translated by Chrome, your ChatGPT plan or own API.",
+  "version": "1.9.0",
+  "description": "Bilingual subtitles on YouTube, Netflix, HBO Max, Apple TV, Peacock, Hulu and Disney+, translated by Chrome, ChatGPT or your API.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -35,6 +35,8 @@
     "https://peacocktv.com/*",
     "https://*.hbomax.com/*",
     "https://hbomax.com/*",
+    "https://*.tv.apple.com/*",
+    "https://tv.apple.com/*",
     "http://127.0.0.1/*",
     "https://*.dssott.com/*",
     "https://*.dssedge.com/*"
@@ -68,6 +70,8 @@
         "https://peacocktv.com/*",
         "https://*.hbomax.com/*",
         "https://hbomax.com/*",
+        "https://*.tv.apple.com/*",
+        "https://tv.apple.com/*",
         "http://127.0.0.1/*"
       ],
       "js": [
@@ -76,6 +80,7 @@
         "capture/netflix.js",
         "capture/peacock.js",
         "capture/hbomax.js",
+        "capture/appletv.js",
         "capture.js"
       ],
       "run_at": "document_start",
@@ -98,6 +103,8 @@
         "https://peacocktv.com/*",
         "https://*.hbomax.com/*",
         "https://hbomax.com/*",
+        "https://*.tv.apple.com/*",
+        "https://tv.apple.com/*",
         "http://127.0.0.1/*"
       ],
       "js": [
@@ -111,6 +118,7 @@
         "players/netflix.js",
         "players/peacock.js",
         "players/hbomax.js",
+        "players/appletv.js",
         "tracks.js",
         "builtin.js",
         "units.js",
