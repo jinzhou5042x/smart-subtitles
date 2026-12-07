@@ -62,19 +62,22 @@ const brand = color => `<div class="brand" style="color:${color}"><img src="${ic
 const subs = (bottom, translation, original, size, originalSize) => `<div class="subs" style="bottom:${bottom}px"><span style="font-size:${size}px">${translation}</span><span class="o" style="font-size:${originalSize}px">${original}</span></div>`;
 const works = `Works on ${sites.slice(0, -1).join(', ')} and ${sites.at(-1)}`;
 
+// Centred compositions: the name small at the top, one big two-tone headline, then the thing itself.
+const top = color => `<div class="abs" style="left:0;right:0;top:48px;display:flex;justify-content:center">${brand(color)}</div>`;
+const headline = (color, text, at = 128, size = 96) => `<h1 class="abs" style="left:0;right:0;top:${at}px;text-align:center;font-size:${size}px;color:${color}">${text}</h1>`;
 const shots = {
   // The product in one look: the translation above the original, large, on a dark picture.
   'screenshot-1.png': [1280, 800, `<div class="abs film" style="inset:0"></div>
-<div class="abs" style="left:64px;top:56px">${brand('#fff')}</div>
-<div class="abs" style="right:64px;top:64px;font-size:22px;color:rgba(255,255,255,.62)">${works}</div>
-<h1 class="abs" style="left:60px;top:140px;font-size:88px;color:#fff">Your language on top.<br><span class="dim">English underneath.</span></h1>
-${subs(96, 'Mejor no vayamos esta noche.', 'Let’s not go there tonight.', 76, 58)}`],
+${top('#fff')}
+${headline('#fff', 'Your language on top.<br><span class="dim">English underneath.</span>')}
+${subs(150, 'Mejor no vayamos esta noche.', 'Let’s not go there tonight.', 76, 58)}
+<div class="abs" style="left:0;right:0;bottom:56px;text-align:center;font-size:22px;color:rgba(255,255,255,.62)">${works}</div>`],
   // Shadowing: the three keys.
   'screenshot-2.png': [1280, 800, `<div class="abs" style="inset:0;background:#f3f3f1"></div>
-<div class="abs" style="left:64px;top:56px">${brand('#111')}</div>
-<h1 class="abs" style="left:60px;top:140px;font-size:88px;color:#111">Practise one line<br><span class="dim">at a time.</span></h1>
-<div class="abs keys" style="left:64px;top:430px"><div><b>A</b>Previous line</div><div><b>S</b>Again</div><div><b>D</b>Next line</div></div>
-<div class="abs" style="left:700px;top:440px;width:520px;font-size:28px;line-height:1.5;color:#444">Turn on <span style="color:#111;font-weight:600">Pause after each line</span> and the video stops after every subtitle. Press Space to go on, or slow it down to 0.5×.</div>`],
+${top('#111')}
+${headline('#111', 'Practise one line <span class="dim">at a time.</span>', 150)}
+<div class="abs keys" style="left:0;right:0;top:330px;justify-content:center"><div><b>A</b>Previous line</div><div><b>S</b>Again</div><div><b>D</b>Next line</div></div>
+<div class="abs" style="left:0;right:0;top:632px;text-align:center;font-size:28px;line-height:1.5;color:#444">Turn on <span style="color:#111;font-weight:600">Pause after each line</span> and the video stops after every subtitle.<br>Press Space to go on, or slow it down to 0.5×.</div>`],
 };
 for (const [file, [width, height, body]] of Object.entries(shots)) {
   const html = path.join(work, file.replace('.png', '.html'));
@@ -85,11 +88,12 @@ for (const [file, [width, height, body]] of Object.entries(shots)) {
 // The popup as it opens from the toolbar, and the small tile. Copied to docs/store/assets too.
 const promoPopup = await popup('es', { tone: 'done', status: 'Subtitles ready', detail: 'Saved in this browser', total: 1081, translated: 1081, complete: true }, 402, 3);
 const promos = {
+  // The headline and the popup side by side, the pair centred on the image.
   'promo-1280x800.png': [1280, 800, `<div class="abs" style="inset:0;background:${GREEN}"></div>
-<div class="abs" style="left:64px;top:56px">${brand('#fff')}</div>
-<h1 class="abs" style="left:60px;top:140px;font-size:88px;color:#fff">Everything<br>in one click.</h1>
-<div class="abs" style="left:64px;top:390px;width:560px;font-size:30px;line-height:1.5;color:rgba(255,255,255,.85)">Pick a language and who translates: Chrome for free, your ChatGPT plan, or your own API key.</div>
-<div class="popup" style="left:716px;top:44px;width:480px"><img src="${promoPopup}" alt=""></div>`],
+<div class="abs" style="inset:0;display:flex;align-items:center;justify-content:center;gap:72px">
+<div style="width:540px;color:#fff">${brand('#fff')}<h1 style="margin-top:28px;font-size:104px">Everything<br>in one click.</h1>
+<div style="margin-top:28px;font-size:29px;line-height:1.5;color:rgba(255,255,255,.85)">Pick a language and who translates: Chrome for free, your ChatGPT plan, or your own API key.</div></div>
+<div class="popup" style="position:relative;width:480px;flex:none"><img src="${promoPopup}" alt=""></div></div>`],
   // Small in the store's grid: the name is the biggest thing, with one short bilingual line.
   'promo-440x280.png': [440, 280, `<div class="abs film" style="inset:0"></div>
 <div class="abs" style="left:28px;top:28px;display:flex;align-items:center;gap:12px;color:#fff;font-size:34px;font-weight:700;letter-spacing:-.025em"><img src="${icon}" alt="" style="width:44px;height:44px">Smart Subtitles</div>
