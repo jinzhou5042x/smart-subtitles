@@ -7,8 +7,8 @@ const files = new Set(`THIRD_PARTY_LICENSE.txt async.js auth-callback.html auth-
 files.add('subtitle-export.js');
 files.add('track-cache.js');
 files.add('capture/youtube.js'); files.add('players/youtube.js');
-files.add('capture/netflix.js'); files.add('players/netflix.js');
-const pageHosts = ['https://*.hulu.com/*', 'https://hulu.com/*', 'https://*.disneyplus.com/*', 'https://disneyplus.com/*', 'https://*.youtube.com/*', 'https://youtube.com/*', 'https://*.youtube-nocookie.com/*', 'https://youtube-nocookie.com/*', 'https://*.netflix.com/*', 'https://netflix.com/*'];
+files.add('capture/netflix.js'); files.add('players/netflix.js'); files.add('capture/peacock.js'); files.add('players/peacock.js');
+const pageHosts = ['https://*.hulu.com/*', 'https://hulu.com/*', 'https://*.disneyplus.com/*', 'https://disneyplus.com/*', 'https://*.youtube.com/*', 'https://youtube.com/*', 'https://*.youtube-nocookie.com/*', 'https://youtube-nocookie.com/*', 'https://*.netflix.com/*', 'https://netflix.com/*', 'https://*.peacocktv.com/*', 'https://peacocktv.com/*'];
 const hosts = [...pageHosts, 'https://*.dssott.com/*', 'https://*.dssedge.com/*'];
 export async function checkExtensionSecurity(directory) {
   const manifest = JSON.parse(await readFile(path.join(directory, 'manifest.json'), 'utf8'));

@@ -42,6 +42,13 @@
       key: url => /^\/watch\/(\d+)/.exec(url.pathname)?.[1] || url.pathname,
       captureAdapter: 'capture/netflix.js',
       capture: { subtitle: /^https:\/\/[\w.-]+\.nflxvideo\.net\/\?o=/i } },
+    // Peacock plays on /watch/playback/<kind>/<slug>/<id>; the next episode moves to its own id. Its
+    // subtitles are WebVTT segments listed in the DASH manifest (on its own CDN, peacocktv.com
+    // subdomains), which capture.js reads; capture/peacock.js adds the ad periods and seeking.
+    { id: 'peacock', name: 'Peacock', hosts: ['peacocktv.com'], sample: 'https://www.peacocktv.com/watch/playback/vod/_/5be52114-b871-3dc6-b2a2-d85df3f11eeb',
+      watch: url => /^\/watch\/playback\/[^/]+\/[^/]+\/[^/]+\/?$/.test(url.pathname),
+      key: url => /^\/watch\/playback\/[^/]+\/[^/]+\/([^/]+)/.exec(url.pathname)?.[1] || url.pathname,
+      captureAdapter: 'capture/peacock.js' },
     // The local test clip, played by the plain html5 behaviour in site.js (no adapter file).
     { id: 'demo', name: 'Video', development: true, adapter: false, sample: 'http://127.0.0.1:43127/demo',
       patterns: ['http://127.0.0.1/*'], owns: url => url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.pathname === '/demo' },

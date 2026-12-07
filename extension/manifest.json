@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Smart Subtitles",
-  "version": "1.6.1",
-  "description": "Bilingual subtitles for YouTube, Netflix, Hulu and Disney+. Browser translation, your ChatGPT plan, or your own API. Runs in Chrome.",
+  "version": "1.7.0",
+  "description": "Bilingual subtitles on YouTube, Netflix, Peacock, Hulu and Disney+, translated by your browser, your ChatGPT plan or your own API.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -31,6 +31,8 @@
     "https://youtube-nocookie.com/*",
     "https://*.netflix.com/*",
     "https://netflix.com/*",
+    "https://*.peacocktv.com/*",
+    "https://peacocktv.com/*",
     "http://127.0.0.1/*",
     "https://*.dssott.com/*",
     "https://*.dssedge.com/*"
@@ -60,12 +62,15 @@
         "https://youtube-nocookie.com/*",
         "https://*.netflix.com/*",
         "https://netflix.com/*",
+        "https://*.peacocktv.com/*",
+        "https://peacocktv.com/*",
         "http://127.0.0.1/*"
       ],
       "js": [
         "sites.js",
         "capture/youtube.js",
         "capture/netflix.js",
+        "capture/peacock.js",
         "capture.js"
       ],
       "run_at": "document_start",
@@ -84,6 +89,8 @@
         "https://youtube-nocookie.com/*",
         "https://*.netflix.com/*",
         "https://netflix.com/*",
+        "https://*.peacocktv.com/*",
+        "https://peacocktv.com/*",
         "http://127.0.0.1/*"
       ],
       "js": [
@@ -95,6 +102,7 @@
         "players/disney.js",
         "players/youtube.js",
         "players/netflix.js",
+        "players/peacock.js",
         "tracks.js",
         "builtin.js",
         "units.js",

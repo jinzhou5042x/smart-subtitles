@@ -4,7 +4,7 @@
 
 ## English
 
-Bilingual subtitles for YouTube, Netflix, Hulu and Disney+, including Hulu content on Disney+. English subtitles appear alongside your chosen translation.
+Bilingual subtitles for YouTube, Netflix, Peacock, Hulu and Disney+, including Hulu content on Disney+. English subtitles appear alongside your chosen translation.
 
 [Chrome Web Store](https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno) · [Issues](https://github.com/jinzhou5042x/smart-subtitles/issues) · [Terms & Privacy](https://jinzhou5042x.github.io/smart-subtitles/)
 
@@ -25,6 +25,8 @@ On the video, **−** slows down and **+** (or **=**) speeds up by 0.05×, withi
 ### Choose a translator
 
 YouTube supports recorded videos, playlists, Shorts and directly opened embedded players with English manual or automatic captions. The extension reads declared caption files and native player responses, and can recover an already-loaded English caption request. If direct retrieval fails, it briefly loads English captions through the native player, then restores the original caption switch and any active language. This does not require clicking Subtitles. The attempt is bounded, and explicit caption changes by the viewer take priority. If a caption response is empty or unreadable, the popup reports a capture failure with Retry; Copy diagnostics includes the response reason without signed request URLs. Ongoing live streams and videos without English captions are not supported.
+
+On Peacock, plans with ads work too: the subtitles disappear during each ad break and continue at the right line after it, and seeking past an ad lets Peacock play that ad as usual. Peacock's own subtitles can stay off.
 
 **Settings → Subtitle database → Choose folder…** keeps originals and translations in a `smart-subtitles-db` subfolder. SHA-256 identifies the subtitle content, target language, translator, model and server; refreshing or changing signed download URLs does not create a new translation. Saved tracks load in one step; only missing lines are translated. Browser storage keeps up to 100,000 lines; the folder is not automatically evicted. Folder files contain readable subtitles and translation settings, never account tokens or API keys. If access is lost, reconnect the folder in Settings. Disconnecting or uninstalling keeps these files; **Clear…** removes translations from the browser and connected folder, retaining the originals.
 
@@ -134,7 +136,7 @@ Browser checks use synthetic API responses and a fresh browser profile. They che
 
 ## 中文
 
-为 YouTube、Netflix、Hulu、Disney+（包括 Disney+ 内的 Hulu 内容）显示双语字幕。视频需要有英文字幕。
+为 YouTube、Netflix、Peacock、Hulu、Disney+（包括 Disney+ 内的 Hulu 内容）显示双语字幕。视频需要有英文字幕。
 
 [Chrome 应用商店](https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno) · [反馈问题](https://github.com/jinzhou5042x/smart-subtitles/issues) · [条款与隐私](https://jinzhou5042x.github.io/smart-subtitles/)
 
@@ -155,6 +157,8 @@ Windows、macOS、Linux 都只需要桌面版 Chrome 扩展，不用另下 ZIP �
 ### 设置页
 
 YouTube 支持带英文手动字幕或自动字幕的录播视频、播放列表、Shorts，以及直接打开的嵌入播放器页面。扩展读取声明的字幕文件和播放器响应，也会尝试恢复播放器此前已加载的英文字幕请求，直接读取失败时，会短暂调用原生播放器加载英文字幕，然后恢复原字幕开关及原先开启的语言，不需要手动点击 Subtitles。每个视频只自动尝试一次；用户主动切换字幕时优先保留用户的选择。字幕响应为空或格式无法解析时，会显示读取失败并提供 Retry；Copy diagnostics 包含具体响应原因，不包含带签名的请求链接。正在进行的直播和没有英文字幕的视频暂不支持。
+
+Peacock 有广告的套餐也能用：广告期间字幕自动隐藏，广告结束后从正确的那一句继续；跳过广告位置时 Peacock 照常播放那段广告。Peacock 自带字幕可以保持关闭。
 
 **Settings → Subtitle database → Choose folder…** 可以选择字幕数据库目录，文件保存在其下的 `smart-subtitles-db` 文件夹。SHA-256 根据字幕内容、目标语言、翻译器、模型和服务器生成索引，刷新或字幕下载地址变化不会触发重译。整条轨道一次恢复，只补译缺失部分。浏览器缓存最多 100,000 行，目录中的文件不会自动淘汰。文件包含可读的原文、译文和翻译配置，不包含登录令牌或 API key；权限失效时在设置里重连。断开目录或卸载扩展不会删除这些文件；**Clear…** 清除浏览器及已连接目录中的译文，保留原文文件。
 
@@ -231,7 +235,7 @@ Codex 的计时来自旧版 CLI 连接，**不代表新版浏览器内 ChatGPT �
 
 ## Español
 
-Subtítulos bilingües para YouTube, Netflix, Hulu y Disney+, incluido el contenido de Hulu en Disney+. El video debe tener subtítulos en inglés.
+Subtítulos bilingües para YouTube, Netflix, Peacock, Hulu y Disney+, incluido el contenido de Hulu en Disney+. El video debe tener subtítulos en inglés.
 
 [Chrome Web Store](https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno) · [Reportar un problema](https://github.com/jinzhou5042x/smart-subtitles/issues) · [Términos y privacidad](https://jinzhou5042x.github.io/smart-subtitles/)
 
@@ -252,6 +256,8 @@ En el video, **−** reduce la velocidad y **+** (o **=**) la aumenta en 0,05×,
 ### Ajustes
 
 YouTube admite videos grabados, listas, Shorts y reproductores insertados abiertos directamente, con subtítulos en inglés manuales o automáticos. La extensión lee los archivos declarados y las respuestas del reproductor y puede recuperar una solicitud de subtítulos ya cargada, Si falla la lectura directa, carga brevemente los subtítulos en inglés mediante el reproductor y restaura el interruptor y el idioma activo anteriores, sin necesidad de pulsar Subtitles. Solo se intenta automáticamente una vez por vídeo y los cambios explícitos del usuario tienen prioridad. Si la respuesta está vacía o no se puede interpretar, muestra un error de lectura y Retry; Copy diagnostics incluye el motivo sin enlaces firmados. Las emisiones en directo y los videos sin subtítulos en inglés no se admiten.
+
+En Peacock también funcionan los planes con anuncios: los subtítulos desaparecen durante cada pausa publicitaria y siguen en la línea correcta después, y al saltar más allá de un anuncio Peacock lo reproduce como siempre. Los subtítulos propios de Peacock pueden quedarse desactivados.
 
 En **Settings → Subtitle database → Choose folder…** puedes guardar originales y traducciones en una subcarpeta `smart-subtitles-db`. El índice SHA-256 depende del contenido, idioma, traductor, modelo y servidor. Al recargar se restaura toda la pista y solo se traduce lo que falta. Para traducir un vídeo de nuevo (tras cambiar de modelo o si la traducción salió mal), pulsa dos veces la flecha circular en la parte superior de la ventana: borra las traducciones guardadas de ese vídeo con el traductor en uso y empieza desde la primera línea. La carpeta conserva los archivos aunque desinstales la extensión y no guarda claves ni tokens. **Clear…** borra las traducciones del navegador y la carpeta conectada; conserva los originales.
 

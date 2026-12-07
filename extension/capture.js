@@ -42,12 +42,12 @@
   const otherFile = url =>/\.(woff2?|ttf|otf|png|jpe?g|gif|webp|svg|css|js|json|mp4|m4s|m4a|ts|aac|mp3)(?:[?#]|$)/i.test(url);
   function emit(data) { if (!stopped && data.page === here()) window.postMessage(data, location.origin); }
   // `declared`: the player's own data named this file as a subtitle track.
-  function publish(url, text, page, language = '', duration = 0, timeOrigin = 0, declared = false) {
+  function publish(url, text, page, language = '', duration = 0, timeOrigin = 0, declared = false, label = '') {
     if (typeof text !== 'string' || text.length > 5_000_000 || page !== here()) return false;
     const normalized = captureAdapter ? captureAdapter.normalize(url, text, page) : null;
     if (captureAdapter && !normalized) return false;
     if (normalized) ({ text, language, duration, declared } = normalized);
-    let name; try { name = new URL(url, location.href).pathname.split('/').at(-1); } catch { name = 'captions'; }
+    let name = label; if (!name) try { name = new URL(url, location.href).pathname.split('/').at(-1); } catch { name = 'captions'; }
     const data = { type: 'smart-subtitles-captured', page, name: normalized?.name || name, text, language, duration, timeOrigin, declared, automatic: normalized?.automatic === true };
     buffer.push(data); if (buffer.length > 12) buffer.shift(); emit(data);
     report(page, { received: 1 });
@@ -119,6 +119,13 @@
     if (!/#EXT-X-ENDLIST/.test(list)) throw new Error('Live subtitle playlists are not supported');
     if (/#EXT-X-KEY:(?![^\n]*METHOD=NONE)/.test(list)) throw new Error('Encrypted subtitles are not supported');
     const urls = list.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#')).map(l => new URL(l, url).href);
+    const duration = [...list.matchAll(/^#EXTINF:([\d.]+)/gm)].reduce((sum, match) => sum + Number(match[1]), 0);
+    const { text, first } = await joinSegments(urls, signal, true);
+    publish(url, text, page, language, duration, first, declared);
+  }
+  // Downloads WebVTT segments in order and joins them into one file. `mapped`: apply each segment's
+  // X-TIMESTAMP-MAP (HLS); DASH segments already carry the period's own times.
+  async function joinSegments(urls, signal, mapped) {
     if (!urls.length || urls.length > 5000 || urls.some(u => !subtitleURL(u))) throw new Error('Unexpected subtitle playlist');
     const texts = new Array(urls.length); let next = 0, bytes = 0;
     await Promise.all(Array.from({ length: Math.min(6, urls.length) }, async () => {
@@ -130,9 +137,9 @@
         if (bytes > 5_000_000) throw new Error('Subtitle playlist is too large');
       }
     }));
-    const seen = new Set(), cues = [], first = timestampMap(texts[0]);
+    const seen = new Set(), cues = [], first = mapped ? timestampMap(texts[0]) : 0;
     for (const text of texts) {
-      const shift = timestampMap(text) - first;
+      const shift = mapped ? timestampMap(text) - first : 0;
       for (const block of text.replace(/\r/g, '').split(/\n{2,}/)) {
         const lines = block.split('\n'), at = lines.findIndex(l => l.includes('-->'));
         if (at < 0) continue; // WEBVTT header, X-TIMESTAMP-MAP, STYLE, REGION and NOTE blocks
@@ -142,8 +149,80 @@
       }
     }
     if (!cues.length) throw new Error('The subtitle segments are not WebVTT');
-    const duration = [...list.matchAll(/^#EXTINF:([\d.]+)/gm)].reduce((sum, match) => sum + Number(match[1]), 0);
-    publish(url, `WEBVTT\n\n${cues.join('\n\n')}\n`, page, language, duration, first, declared);
+    return { text: `WEBVTT\n\n${cues.join('\n\n')}\n`, first };
+  }
+  // A DASH subtitle track listed as WebVTT segments (SegmentTemplate), across every period of the
+  // manifest: with server-inserted ads the episode is cut into periods, and the same track goes on
+  // in each one. Bookkept like fetchSubtitle: once per page and track, retried with backoff.
+  const segmentLists = new Map();
+  async function fetchSegments(key, urls, page, language, duration, label) {
+    remember(segmentLists, key, { key, urls, page, language, duration, label });
+    if (stopped || requested.has(key) || Date.now() < (failures.get(key)?.after || 0)) return; requested.add(key);
+    report(page, { found: 1, pending: 1 });
+    const controller = new AbortController(); downloads.add(controller);
+    try {
+      const { text } = await joinSegments(urls, controller.signal, false);
+      if (!publish(key.slice(key.indexOf('|') + 1), text, page, language, duration, 0, true, label)) throw new Error('No usable subtitle content');
+      failures.delete(key);
+    } catch {
+      const count = (failures.get(key)?.count || 0) + 1;
+      remember(failures, key, { count, after: Date.now() + Math.min(60000, 2000 * 2 ** Math.min(count - 1, 5)) });
+      requested.delete(key); emit({ type: 'smart-subtitles-capture-error', page, error: 'The complete subtitle file cannot be read right now' });
+    } finally { downloads.delete(controller); report(page, { pending: -1 }); }
+  }
+  // ISO 8601 durations as DASH writes them (PT1H2M3.5S), in seconds.
+  const isoSeconds = value => { const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(value || ''); return m ? (+(m[1] || 0)) * 86400 + (+(m[2] || 0)) * 3600 + (+(m[3] || 0)) * 60 + (+(m[4] || 0)) : 0; };
+  const own = (node, tag) => [...node.children].filter(child => child.localName === tag);
+  // The segment URLs of one SegmentTemplate ($Number$, $Time$, $RepresentationID$, $Bandwidth$).
+  function templateURLs(template, representation, base, periodSeconds) {
+    const media = template.getAttribute('media'); if (!media) return [];
+    const timescale = Number(template.getAttribute('timescale')) || 1, start = Number(template.getAttribute('startNumber') ?? 1);
+    const fill = (number, time) => media.replace(/\$(Number|Time|RepresentationID|Bandwidth)(?:%0(\d+)d)?\$/g, (_, name, width) => {
+      const value = String(name === 'Number' ? number : name === 'Time' ? time : name === 'Bandwidth' ? representation.getAttribute('bandwidth') : representation.getAttribute('id'));
+      return width ? value.padStart(Number(width), '0') : value;
+    }).replace(/\$\$/g, '$');
+    const urls = [], timeline = own(template, 'SegmentTimeline')[0];
+    if (timeline) {
+      let time = 0, number = start;
+      for (const s of own(timeline, 'S')) {
+        if (s.hasAttribute('t')) time = Number(s.getAttribute('t'));
+        const d = Number(s.getAttribute('d')); let r = Number(s.getAttribute('r') || 0);
+        if (!(d > 0)) break;
+        if (r < 0) r = Math.max(0, Math.ceil((periodSeconds * timescale - time) / d) - 1);
+        for (let i = 0; i <= r && urls.length < 5000; i++) { urls.push(new URL(fill(number++, time), base).href); time += d; }
+      }
+    } else {
+      const d = Number(template.getAttribute('duration'));
+      const count = d > 0 && periodSeconds > 0 ? Math.ceil(periodSeconds * timescale / d) : 0;
+      for (let i = 0; i < Math.min(count, 5000); i++) urls.push(new URL(fill(start + i, i * d), base).href);
+    }
+    return urls;
+  }
+  function segmentedTracks(xml, url, page) {
+    const mpd = xml.documentElement, tracks = new Map();
+    const baseOf = (node, parent) => { const b = own(node, 'BaseURL')[0]?.textContent.trim(); return b ? new URL(b, parent).href : parent; };
+    const root = baseOf(mpd, url), periods = own(mpd, 'Period'), total = isoSeconds(mpd.getAttribute('mediaPresentationDuration'));
+    for (const period of periods) {
+      const periodBase = baseOf(period, root), periodSeconds = isoSeconds(period.getAttribute('duration')) || (periods.length === 1 ? total : 0);
+      for (const set of own(period, 'AdaptationSet')) {
+        const mime = set.getAttribute('mimeType') || own(set, 'Representation')[0]?.getAttribute('mimeType') || '';
+        if (!/text\/vtt/i.test(mime)) continue;
+        const language = set.getAttribute('lang') || '';
+        // English (or unlabelled) full subtitles only; forced narratives cover foreign-language parts only.
+        if (language && !/^(?:en|eng)(?:[-_]|$)/i.test(language)) continue;
+        if (own(set, 'Role').some(role => /forced/i.test(role.getAttribute('value') || ''))) continue;
+        const setBase = baseOf(set, periodBase);
+        for (const representation of own(set, 'Representation')) {
+          const template = own(representation, 'SegmentTemplate')[0] || own(set, 'SegmentTemplate')[0];
+          if (!template || !/\.(?:web)?vtt(?:[?#]|$)/i.test(template.getAttribute('media') || '')) continue;
+          const key = `${page}|${url.replace(/[?#].*$/, '')}#${language || 'text'}:${representation.getAttribute('id') || template.getAttribute('media')}`;
+          const track = tracks.get(key) || { urls: [], language, label: own(set, 'Label')[0]?.textContent.trim() || '' };
+          for (const u of templateURLs(template, representation, baseOf(representation, setBase), periodSeconds)) if (!track.urls.includes(u)) track.urls.push(u);
+          tracks.set(key, track);
+        }
+      }
+    }
+    for (const [key, track] of tracks) if (track.urls.length) void fetchSegments(key, track.urls, page, track.language, total, track.label);
   }
   const attributes = line => Object.fromEntries([...line.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]));
   const manifestsSeen = new Set();
@@ -160,7 +239,11 @@
   function dash(text, url, page) {
     const xml = new DOMParser().parseFromString(text, 'application/xml');
     if (xml.querySelector('parsererror')) return;
+    // The service's adapter reads what it needs from the manifest (its ad periods, say) and may
+    // claim it: a manifest that is not the episode's is then left alone.
+    if (captureAdapter?.manifest?.(xml, url, page, captureAPI) === true) return;
     report(page, { manifests: 1 });
+    segmentedTracks(xml, url, page);
     const base = new URL(xml.getElementsByTagName('BaseURL')[0]?.parentElement?.localName === 'MPD' ? xml.getElementsByTagName('BaseURL')[0].textContent.trim() : '', url).href;
     for (const set of xml.getElementsByTagName('AdaptationSet')) {
       const mime = set.getAttribute('mimeType') || set.getElementsByTagName('Representation')[0]?.getAttribute('mimeType') || '';
@@ -244,10 +327,13 @@
     try { captureAdapter?.scan(captureAPI); } catch { /* player startup or navigation */ }
     for (const t of document.querySelectorAll('video track[src]')) void fetchSubtitle(t.src, here(), t.srclang || '', false, true);
   }
-  const captureAPI = { here, fetchSubtitle, active: () => active, status: (state, detail) => emit({ type: 'smart-subtitles-track-state', page: here(), state, detail }) };
+  const captureAPI = { here, fetchSubtitle, manifest, active: () => active, status: (state, detail) => emit({ type: 'smart-subtitles-track-state', page: here(), state, detail }) };
   function retryDiscovered() {
     for (const item of [...discovered.values()]) {
       if (item.page === here()) void fetchSubtitle(item.url, item.page, item.language, item.listed, item.declared);
+    }
+    for (const item of [...segmentLists.values()]) {
+      if (item.page === here()) void fetchSegments(item.key, item.urls, item.page, item.language, item.duration, item.label);
     }
   }
   let lastReplay = 0;
