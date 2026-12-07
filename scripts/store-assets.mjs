@@ -37,24 +37,22 @@ async function popup(target, info, height, scale = 2) {
 // real title and no service's logo. Never assume the viewer reads Chinese (or any one language):
 // the samples are Spanish, a common target for English shows, not the owner's language.
 const icon = ext('icon.svg'), GREEN = '#0f7f4d';
-const grain = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .5 0"/></filter><rect width="240" height="240" filter="url(#n)"/></svg>')}")`;
 const css = `
 *{box-sizing:border-box}
 body{margin:0;overflow:hidden;font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 .abs{position:absolute}
 h1{margin:0;font-weight:700;letter-spacing:-.035em;line-height:1.04}
 h1 .dim{opacity:.48}
-.brand{display:flex;align-items:center;gap:14px;font-size:30px;font-weight:700;letter-spacing:-.02em}
-.brand img{display:block;width:46px;height:46px}
-.film{background:#0b0b0b}
-.film:before{content:"";position:absolute;inset:0;background-image:${grain};opacity:.07;mix-blend-mode:screen}
+.brand{display:flex;align-items:center;gap:16px;font-size:38px;font-weight:700;letter-spacing:-.02em}
+.brand img{display:block;width:56px;height:56px}
 .subs{position:absolute;left:0;right:0;display:flex;flex-direction:column;align-items:center;font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
-.subs span{display:block;width:max-content;max-width:94%;line-height:1.22;border-radius:.22em;padding:.1em .5em .14em;color:#fff;font-weight:600;letter-spacing:.005em;background:rgba(40,42,46,.62);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);text-shadow:0 1px 2px rgba(0,0,0,.6)}
-.subs .o{color:rgba(255,255,255,.88);background:rgba(40,42,46,.42);margin-top:.3em}
+.subs span{display:block;width:max-content;max-width:94%;line-height:1.22;border-radius:.22em;padding:.1em .5em .14em;color:#fff;font-weight:600;letter-spacing:.005em;background:#161616;text-shadow:none}
+.subs .o{color:rgba(255,255,255,.9);background:#3b3b3b;margin-top:.3em}
+.keys b.on{background:#13a865;border-color:#0f8a52;box-shadow:0 10px 0 #0f8a52;color:#fff}
 .popup{position:absolute;overflow:hidden;border-radius:16px;box-shadow:0 30px 70px -20px rgba(0,0,0,.55),0 0 0 1px rgba(0,0,0,.08)}
 .popup img{display:block;width:100%}
 .keys{display:flex;gap:36px}
-.keys div{display:flex;flex-direction:column;align-items:center;gap:24px;font-size:27px;font-weight:600;color:#444}
+.keys div{display:flex;flex-direction:column;align-items:center;gap:22px;font-size:34px;font-weight:600;color:#444}
 .keys b{display:grid;place-items:center;width:168px;height:160px;border-radius:26px;background:#fff;border:2px solid #d9d9d9;box-shadow:0 10px 0 #d9d9d9;font-size:76px;font-weight:600;color:#111}`;
 // The body has the image's size: headless Chrome keeps windows at least ~500 px wide, so the viewport is not the image.
 const page = (body, width, height) => `<!doctype html><html><head><meta charset="utf-8"><title>Smart Subtitles</title><style>${css}body{position:relative;width:${width}px;height:${height}px}</style></head><body>${body}</body></html>`;
@@ -63,21 +61,28 @@ const subs = (bottom, translation, original, size, originalSize) => `<div class=
 const works = `Works on ${sites.slice(0, -1).join(', ')} and ${sites.at(-1)}`;
 
 // Centred compositions: the name small at the top, one big two-tone headline, then the thing itself.
-const top = color => `<div class="abs" style="left:0;right:0;top:48px;display:flex;justify-content:center">${brand(color)}</div>`;
-const headline = (color, text, at = 128, size = 96) => `<h1 class="abs" style="left:0;right:0;top:${at}px;text-align:center;font-size:${size}px;color:${color}">${text}</h1>`;
+// Art direction: quiet and typographic. One flat paper colour, ink-dark type, the product's
+// green as the only accent, and the product's own subtitle boxes as the picture. No gradients,
+// no photos, no colour for its own sake.
+const INK = '#141414', PAPER = '#f4f2ed', ACCENT = '#13a865';
+const mark = size => `<img src="${icon}" alt="" style="display:block;width:${size}px;height:${size}px">`;
+const wordmark = (size = 30) => `<div style="display:flex;align-items:center;gap:${size * .45}px;font-size:${size}px;font-weight:700;letter-spacing:-.02em;color:${INK}">${mark(size * 1.5)}Smart Subtitles</div>`;
+const canvas = () => `<div class="abs" style="inset:0;background:${PAPER}"></div>`;
+const hero = (size, lines) => `<h1 style="font-size:${size}px;font-weight:800;letter-spacing:-.045em;line-height:.98">${lines}</h1>`;
+const center = (top, html) => `<div class="abs" style="left:0;right:0;top:${top}px;display:flex;justify-content:center;text-align:center">${html}</div>`;
 const shots = {
-  // The product in one look: the translation above the original, large, on a dark picture.
-  'screenshot-1.png': [1280, 800, `<div class="abs film" style="inset:0"></div>
-${top('#fff')}
-${headline('#fff', 'Your language on top.<br><span class="dim">English underneath.</span>')}
-${subs(150, 'Mejor no vayamos esta noche.', 'Let’s not go there tonight.', 76, 58)}
-<div class="abs" style="left:0;right:0;bottom:56px;text-align:center;font-size:22px;color:rgba(255,255,255,.62)">${works}</div>`],
-  // Shadowing: the three keys.
-  'screenshot-2.png': [1280, 800, `<div class="abs" style="inset:0;background:#f3f3f1"></div>
-${top('#111')}
-${headline('#111', 'Practise one line <span class="dim">at a time.</span>', 150)}
-<div class="abs keys" style="left:0;right:0;top:330px;justify-content:center"><div><b>A</b>Previous line</div><div><b>S</b>Again</div><div><b>D</b>Next line</div></div>
-<div class="abs" style="left:0;right:0;top:632px;text-align:center;font-size:28px;line-height:1.5;color:#444">Turn on <span style="color:#111;font-weight:600">Pause after each line</span> and the video stops after every subtitle.<br>Press Space to go on, or slow it down to 0.5×.</div>`],
+  // The product in one look: your language above the English.
+  'screenshot-1.png': [1280, 800, `${canvas()}
+${center(48, wordmark())}
+${center(132, `<div style="color:${INK}">${hero(116, `Your language on top.<br><span style="color:#a3a09a">English underneath.</span>`)}</div>`)}
+${subs(122, 'Mejor no vayamos esta noche.', 'Let’s not go there tonight.', 68, 52)}
+<div class="abs" style="left:0;right:0;bottom:44px;text-align:center;font-size:24px;color:#77746e">${works}</div>`],
+  // Shadowing: the keys, the one that repeats in green.
+  'screenshot-2.png': [1280, 800, `${canvas()}
+${center(48, wordmark())}
+${center(132, `<div style="color:${INK}">${hero(116, `Practise one line<br><span style="color:${ACCENT}">at a time.</span>`)}</div>`)}
+<div class="abs keys" style="left:0;right:0;top:418px;justify-content:center"><div><b>A</b>Previous</div><div><b class="on">S</b>Again</div><div><b>D</b>Next</div></div>
+<div class="abs" style="left:0;right:0;top:704px;text-align:center;font-size:32px;color:#55524c">Pause after each line, then <b style="color:${INK}">Space</b> for the next.</div>`],
 };
 for (const [file, [width, height, body]] of Object.entries(shots)) {
   const html = path.join(work, file.replace('.png', '.html'));
@@ -88,16 +93,17 @@ for (const [file, [width, height, body]] of Object.entries(shots)) {
 // The popup as it opens from the toolbar, and the small tile. Copied to docs/store/assets too.
 const promoPopup = await popup('es', { tone: 'done', status: 'Subtitles ready', detail: 'Saved in this browser', total: 1081, translated: 1081, complete: true }, 402, 3);
 const promos = {
-  // The headline and the popup side by side, the pair centred on the image.
-  'promo-1280x800.png': [1280, 800, `<div class="abs" style="inset:0;background:${GREEN}"></div>
-<div class="abs" style="inset:0;display:flex;align-items:center;justify-content:center;gap:72px">
-<div style="width:540px;color:#fff">${brand('#fff')}<h1 style="margin-top:28px;font-size:104px">Everything<br>in one click.</h1>
-<div style="margin-top:28px;font-size:29px;line-height:1.5;color:rgba(255,255,255,.85)">Pick a language and who translates: Chrome for free, your ChatGPT plan, or your own API key.</div></div>
-<div class="popup" style="position:relative;width:480px;flex:none"><img src="${promoPopup}" alt=""></div></div>`],
-  // Small in the store's grid: the name is the biggest thing, with one short bilingual line.
-  'promo-440x280.png': [440, 280, `<div class="abs film" style="inset:0"></div>
-<div class="abs" style="left:28px;top:28px;display:flex;align-items:center;gap:12px;color:#fff;font-size:34px;font-weight:700;letter-spacing:-.025em"><img src="${icon}" alt="" style="width:44px;height:44px">Smart Subtitles</div>
-${subs(34, '¿Estás seguro?', 'Are you sure?', 40, 28)}`],
+  // The headline and the real popup side by side, the pair centred.
+  'promo-1280x800.png': [1280, 800, `${canvas()}
+<div class="abs" style="inset:0;display:flex;align-items:center;justify-content:center;gap:80px">
+<div style="width:580px;color:${INK}">${wordmark(30)}
+<div style="margin-top:36px">${hero(116, `Everything<br><span style="color:${ACCENT}">in one click.</span>`)}</div>
+<div style="margin-top:36px;font-size:32px;line-height:1.4;color:#55524c">Chrome for free, your ChatGPT plan or your own API key.</div></div>
+<div class="popup" style="position:relative;width:420px;flex:none;box-shadow:0 40px 80px -30px rgba(20,20,20,.35),0 0 0 1px rgba(20,20,20,.08)"><img src="${promoPopup}" alt=""></div></div>`],
+  // Small in the store's grid: the name, as large as the tile allows.
+  'promo-440x280.png': [440, 280, `${canvas()}
+<div class="abs" style="inset:0;display:flex;flex-direction:column;justify-content:center;padding-left:30px">
+${mark(40)}<div style="margin-top:14px;color:${INK}">${hero(92, `Smart<br><span style="color:${ACCENT}">Subtitles</span>`)}</div></div>`],
 };
 for (const [file, [width, height, body]] of Object.entries(promos)) {
   const html = path.join(work, file.replace('.png', '.html'));
