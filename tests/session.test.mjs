@@ -4,12 +4,13 @@ import '../extension/session.js';
 const { TranslationSession, nextWindow } = globalThis.SubtitleSession;
 const cues = Array.from({ length: 600 }, (_, i) => ({ id: `c${i}`, text: `Line ${i}`, start: i * 3, end: i * 3 + 2.9 }));
 const segments = cues => cues.map(c => ({ sourceIds: [c.id], text: `Translated ${c.text}`, start: c.start, end: c.end }));
-// position: how far the viewer has watched; far enough here for the ahead limit not to apply.
-const where = { session: 'video-one', title: 'Test', position: 1e6 };
+// The viewer at the start (at), with the paid limit out of the way (position: how far they have
+// watched): these tests are about the queue itself.
+const where = { session: 'video-one', title: 'Test', position: 1e6, at: -5 }; // just before the first line
 function setup(handler) { const asked = []; let serial = 0, clock = 0; const session = new TranslationSession({ id: () => String(++serial), now: () => clock, send: async m => { asked.push(m); if (['cancel', 'ping'].includes(m.type)) return {}; return handler(m); } }); session.use(cues); session.configure({ provider: 'google', target: 'zh-CN', enabled: true, concurrency: 1 }); return { session, asked, advance: (ms = 1000) => { clock += ms; } }; }
-test('opening a video at 15 minutes still starts translation at the first cue', async () => {
+test('a video watched from the start is translated from its first line', async () => {
  const { session, asked } = setup(m => ({ segments: segments(m.request.cues) }));
- await session.run({ ...where, time: 900 });
+ await session.run({ ...where });
  const window = asked.find(m => m.type === 'translateWindow').request;
  assert.equal(window.cues[0].id, 'c0'); assert.ok(window.cues.length <= 12);
  assert.equal(session.lines.size, window.cues.length);
@@ -163,13 +164,13 @@ test('a request cancelled by a reset or a settings change is not a failure', asy
   assert.equal(session.complete, true); assert.equal(session.attempts, 0); assert.equal(session.interrupted, ''); assert.equal(session.error, '');
 });
 
-test('a paid translator starts at the viewer, stays 10 minutes ahead, fills in what came before, and goes on as they watch', async () => {
+test('a paid translator starts at the viewer, stays 10 minutes ahead, fills in only the 3 minutes before, and goes on as they watch', async () => {
   const { session, asked, advance } = setup(m => ({ segments: segments(m.request.cues) }));
   const ids = () => asked.filter(m => m.type === 'translateWindow').flatMap(m => m.request.cues);
   // Resumed at 5 minutes: the first request is the line on screen.
-  await session.run({ ...where, position: 300 }); advance();
+  await session.run({ ...where, position: 300, at: 300 }); advance();
   assert.ok(ids()[0].start <= 300 && ids()[0].end > 300, `starts at the viewer (${ids()[0].start})`);
-  for (let i = 0; i < 200; i++) { await session.run({ ...where, position: 300 }); advance(); }
+  for (let i = 0; i < 200; i++) { await session.run({ ...where, position: 300, at: 300 }); advance(); }
   const first = ids();
   assert.equal(session.ahead, true); assert.equal(session.complete, false);
   const forward = first.filter(c => c.start >= 299);
@@ -177,12 +178,16 @@ test('a paid translator starts at the viewer, stays 10 minutes ahead, fills in w
   // Full batches at the limit: one starting under it takes its whole 30 s (never one line per request).
   const batches = asked.filter(m => m.type === 'translateWindow').map(m => m.request.cues.length);
   assert.ok(batches.filter(n => n < 10).length <= 3, `bounded small batches (${batches.join(',')})`);
-  assert.ok(first.some(c => c.start < 10), 'then the lines before the viewer');
+  assert.ok(first.some(c => c.start < 299 && c.end >= 120), 'then the 3 minutes before the viewer');
+  assert.equal(first.some(c => c.end < 120), false, 'nothing older: a part jumped over is not paid for');
   assert.ok(first.findIndex(c => c.start < 299) > first.findIndex(c => c.start > 850), 'ahead first, earlier lines after');
-  for (let i = 0; i < 200 && !session.complete; i++) { await session.run({ ...where, position: 1800 }); advance(); }
-  assert.equal(session.complete, true);
+  // Watching on to 15 minutes: on to 25, each line once; the start is translated if they go back to it.
+  for (let i = 0; i < 200; i++) { await session.run({ ...where, position: 900, at: 900 }); advance(); }
+  assert.ok(ids().some(c => c.start > 1450)); assert.equal(ids().some(c => c.end < 120), false);
+  for (let i = 0; i < 50; i++) { await session.run({ ...where, position: 900, at: 0 }); advance(); }
+  assert.ok(ids().some(c => c.end < 120), 'going back translates it');
   const all = ids().map(c => c.id);
-  assert.equal(new Set(all).size, all.length, 'each line once'); assert.deepEqual([...all].sort(), cues.map(c => c.id).sort());
+  assert.equal(new Set(all).size, all.length, 'each line once');
 });
 
 test('the viewer place: a lingering line, a long cue, gaps, and the paid limit counted from the furthest point', () => {
@@ -225,14 +230,14 @@ test('a seek moves where translation goes on; each line is still translated once
 test('the browser translator is not held back: it costs nothing', () => {
   const session = new TranslationSession({ now: () => 0, builtin: { close() {}, translate: async () => [] }, send: async () => ({ segments: [], missing: [] }) });
   session.use(cues); session.configure({ provider: 'builtin', target: 'zh-CN', enabled: true });
-  void session.run({ ...where, position: 0 }); assert.equal(session.ahead, false);
+  void session.run({ ...where, position: 0, at: 0 }); assert.equal(session.ahead, false);
 });
 
 test('a viewer waiting on an untranslated line gets a short first batch, then full ones', async () => {
   const { session, asked, advance } = setup(m => ({ segments: segments(m.request.cues) }));
   const sizes = () => asked.filter(m => m.type === 'translateWindow').map(m => m.request.cues.length);
-  await session.run({ ...where, position: 300 }); advance();
-  await session.run({ ...where, position: 300 }); advance();
+  await session.run({ ...where, position: 300, at: 300 }); advance();
+  await session.run({ ...where, position: 300, at: 300 }); advance();
   assert.deepEqual(sizes(), [4, 10], 'the line on screen first, then the rest of its 30 s');
 });
 
@@ -247,23 +252,23 @@ test('a paid translator sends up to its concurrency of batches at once, each lin
   const pending = [];
   const { session, asked } = setup(m => new Promise(resolve => pending.push(() => resolve({ segments: segments(m.request.cues) }))));
   session.configure({ provider: 'google', target: 'zh-CN', enabled: true, concurrency: 4 });
-  const run = session.run({ ...where, position: 300 }); await Promise.resolve();
+  const run = session.run({ ...where, position: 300, at: 300 }); await Promise.resolve();
   const sent = () => asked.filter(m => m.type === 'translateWindow').map(m => m.request.cues);
   assert.equal(sent().length, 4, 'four batches out at once');
   assert.equal(sent()[0][0].id, 'c100'); assert.equal(sent()[0].length, 4, 'the line on screen first, in a short batch');
   const ids = sent().flat().map(c => c.id); assert.equal(new Set(ids).size, ids.length, 'no line in two batches');
-  await session.run({ ...where, position: 300 }); assert.equal(sent().length, 4, 'no fifth while four are out');
+  await session.run({ ...where, position: 300, at: 300 }); assert.equal(sent().length, 4, 'no fifth while four are out');
   pending.splice(0).forEach(done => done()); await run;
-  const next = session.run({ ...where, position: 300 }); await Promise.resolve(); assert.equal(sent().length, 8);
+  const next = session.run({ ...where, position: 300, at: 300 }); await Promise.resolve(); assert.equal(sent().length, 8);
   pending.splice(0).forEach(done => done()); await next;
 });
 
 test('batches failing together count as one failed attempt', async () => {
   const { session, advance } = setup(() => Promise.reject(Object.assign(new Error('Network down'), { code: 'network' })));
   session.configure({ provider: 'google', target: 'zh-CN', enabled: true, concurrency: 4 });
-  await session.run({ ...where, position: 300 });
+  await session.run({ ...where, position: 300, at: 300 });
   assert.equal(session.attempts, 1); assert.equal(session.error, ''); assert.match(session.interrupted, /Network/);
-  advance(3000); await session.run({ ...where, position: 300 }); assert.equal(session.attempts, 2);
+  advance(3000); await session.run({ ...where, position: 300, at: 300 }); assert.equal(session.attempts, 2);
 });
 
 test('run: while a paid translator waits for the place (an ad first), the first lines are sent once', async () => {
@@ -296,4 +301,13 @@ test('a rate limit is waited out with fewer requests at once, without counting a
   await session.run({ session: 'v', title: '', at: 0 }); assert.equal(calls, 4, 'nothing sent while it waits');
   for (let i = 0; i < 30 && !session.complete; i++) { clock += 2100; await session.run({ session: 'v', title: '', at: 0 }); }
   assert.equal(session.complete, true); assert.equal(session.interrupted, '');
+});
+
+test('behind the viewer a paid translator fills in only the last 3 minutes; Chrome\'s own goes back to the start', () => {
+  const at = cues[200].start + 0.1, done = new Map(cues.slice(200).map(c => [c.id, {}]));
+  const back = nextWindow(cues, done, 12, at, Infinity, 0, 180);
+  assert.ok(back.length && back[0].end >= at - 180, 'a gap within 3 minutes is filled');
+  const near = new Map([...done, ...cues.filter(c => c.end >= at - 180).map(c => [c.id, {}])]);
+  assert.deepEqual(nextWindow(cues, near, 12, at, Infinity, 0, 180), [], 'nothing older for a paid translator');
+  assert.equal(nextWindow(cues, near, 12, at)[0].id, 'c0', 'the free translator goes back to the start');
 });

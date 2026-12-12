@@ -1,5 +1,5 @@
 // Translate the track in batches, from where the viewer is: the line on screen and on to the end,
-// then what comes before it. A seek moves the start with the viewer. A paid translator has up to
+// then what comes before it (a paid translator: the last 3 minutes). A seek moves the start with the viewer. A paid translator has up to
 // `concurrency` batches out at once (Settings, default 4); Chrome's own translator one.
 (function (scope) {
   // Pauses before trying a failed batch again, for failures the software can recover from (a
@@ -17,8 +17,10 @@
   const RATE_WAIT = 5000, RATE_TRIES = 8, LINE_TRIES = 2, SKIPS_IN_ROW = 3;
   // Context for each request: the 8 lines before (with their translations) and the 4 after. Paid
   // translators also stay at most 10 minutes ahead of the viewer, so an episode left after a few
-  // minutes is not translated to the end; meanwhile they fill in what comes before the viewer.
-  const BEFORE = 8, AFTER = 4, AHEAD = 600, FIRST = 4, CONCURRENCY = 4;
+  // minutes is not translated to the end; meanwhile they fill in the 3 minutes before the viewer.
+  // Behind the viewer only the last 3 minutes are filled in (owner, 2026-12-12): a part jumped over is
+  // not paid for; it is translated if the viewer goes back to it.
+  const BEFORE = 8, AFTER = 4, AHEAD = 600, BACK = 180, FIRST = 4, CONCURRENCY = 4;
   // The next lines to translate: from the line on screen at `at` (title seconds; a line counts for
   // `linger` s after it ends, as the overlay keeps it up) on, else from the first untranslated line
   // before it. `until`: a first line starting later waits (a paid translator's limit); the batch
@@ -26,7 +28,8 @@
   // translated line inside, so its context is the real neighbours): at most `limit` (at least one),
   // starting within 30 seconds of the first. Each line shows exactly its own translation.
   // `lines`: what is translated or being translated (any object with has(id)).
-  function nextWindow(cues, lines, limit = BATCH, at = 0, until = Infinity, linger = 0) {
+  // `back`: how far before the viewer the gaps are filled in (a paid translator: BACK).
+  function nextWindow(cues, lines, limit = BATCH, at = 0, until = Infinity, linger = 0, back = Infinity) {
     let here = cues.findIndex(c => c.start > at);
     if (here < 0) here = cues.length;
     if (here > 0 && cues[here - 1].end + linger > at) here--;
@@ -36,7 +39,7 @@
     let end = cues.length;
     if (first < 0 || cues[first].start > until) {
       first = -1; end = here;
-      for (let i = 0; i < here; i++) if (open(i)) { first = i; break; }
+      for (let i = 0; i < here; i++) if (open(i) && cues[i].end >= at - back) { first = i; break; }
     }
     if (first < 0) return [];
     const out = [], start = cues[first].start;
@@ -99,7 +102,7 @@
       const until = paid ? Math.max(position, at) + AHEAD : Infinity;
       const taken = { has: id => this.lines.has(id) || this.reserved.has(id) || this.skipped.has(id) }, launched = [];
       while (this.running < slots && !this.error && this.now() >= this.retryAt) {
-        let window = nextWindow(this.cues, taken, this.limit, at, until, linger);
+        let window = nextWindow(this.cues, taken, this.limit, at, until, linger, paid ? BACK : Infinity);
         // The batch starts with the line on screen (just opened, or after a seek): the viewer is
         // waiting for it, so a short batch answers sooner; the batches after it are full.
         if (paid && window[0] && window[0].start <= at + 1 && window[0].end + linger > at) window = window.slice(0, FIRST);

@@ -193,9 +193,16 @@ try {
   assert.equal(calls.length, before, 'asking changes nothing');
   await popup.locator('#retranslate').click(); await popup.locator('#confirmYes').click();
   await popup.waitForFunction(() => document.querySelector('#toast').textContent === 'Deleted 600 translated lines. Translating again from where you are.', null, { timeout: 20000 });
-  // At 900 s the translator stays within 10 minutes (to 1500 s); near the end it finishes.
-  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) >= 450, null, { timeout: 60000 });
-  await setPlayback(1790); await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
+  // At 900 s the translator stays within 10 minutes ahead (to 1500 s) and fills in only the 3
+  // minutes before (from 720 s): 260 lines, and nothing more, however long it waits.
+  const translatedNow = () => page.evaluate(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated));
+  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) >= 260, null, { timeout: 60000 });
+  // (+ at most one batch that started under the 10-minute limit and takes its whole 30 s.)
+  await page.waitForTimeout(1500); assert.ok(await translatedNow() <= 272, `nothing older than 3 minutes before the viewer (${await translatedNow()})`);
+  // Jumping to 29:50: the end and the 3 minutes before it (25:00 to 26:50, jumped over, waits);
+  // going back to the start translates everything that is left.
+  await setPlayback(1790); await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) >= 320, null, { timeout: 60000 });
+  await setPlayback(5); await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   await setPlayback(900);
   const again = calls.slice(before);
   once(again.flatMap(p => p.cues.map(c => c.text)));
