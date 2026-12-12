@@ -21,6 +21,7 @@
 (function (scope) {
   const domain = (host, root) => host === root || host.endsWith('.' + root);
   const playing = () => globalThis.document?.documentElement?.dataset.smartSubtitlesTitle || '';
+  const PARAMOUNT = /^\/(?:[a-z]{2}\/)?(?:shows|movies)\/(?:[\w-]+\/)?video\/([\w-]+)(?:\/[\w-]*)?\/?$/;
   const SUBTITLE_FILE = /\.(m3u8|vtt|webvtt|ttml|dfxp|srt)$/i;
   const services = [
     // Episodes play on /watch/<id>. Autoplay of the next episode moves to a new path.
@@ -61,6 +62,13 @@
       watch: () => !!playing(),
       key: () => playing(),
       captureAdapter: 'capture/appletv.js' },
+    // Paramount+ plays an episode on /shows/video/<id>/ (or /shows/<show>/video/<id>/<slug>) and a
+    // movie on /movies/video/<id>/, the movie's own page, after Watch Now. Its subtitles are listed
+    // in the DASH manifest Google's ad insertion serves, which capture/paramount.js reads.
+    { id: 'paramount', name: 'Paramount+', hosts: ['paramountplus.com'], sample: 'https://www.paramountplus.com/shows/video/jzfISYtV0qTGSg_ohRqNz_9d3_ha4sXH/',
+      watch: url => PARAMOUNT.test(url.pathname),
+      key: url => PARAMOUNT.exec(url.pathname)?.[1] || url.pathname,
+      captureAdapter: 'capture/paramount.js' },
     { id: 'demo', name: 'Video', development: true, adapter: false, sample: 'http://127.0.0.1:43127/demo',
       patterns: ['http://127.0.0.1/*'], owns: url => url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.pathname === '/demo' },
   ].map(service => Object.freeze({

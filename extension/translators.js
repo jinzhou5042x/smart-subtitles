@@ -46,7 +46,7 @@ export function effortFor(provider, model, saved = '') {
 export const EFFORT_NAMES = { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
 // Labels for a list of levels: the first is the fastest, the last the slowest.
 export const effortLabels = levels => levels.map((level, i) => [level, (EFFORT_NAMES[level] || level) + (i === 0 && levels.length > 1 ? ' · fastest' : i === levels.length - 1 && levels.length > 1 ? ' · slowest' : '')]);
-export const DEFAULTS = { enabled: true, target: 'zh-CN', provider: 'builtin', fontSize: 60, subtitleOffset: 0, playbackRate: 1, pauseAfterLine: false, repeatLine: 1, exportTimestamps: false, exportTranslation: false };
+export const DEFAULTS = { enabled: true, target: 'zh-CN', provider: 'builtin', fontSize: 40, subtitleOffset: 0, playbackRate: 1, pauseAfterLine: false, repeatLine: 1, exportTimestamps: false, exportTranslation: false };
 export function endpoint(provider, profile = {}) {
   const preset = PROVIDERS[provider]; if (!preset) throw new Error('Unknown translator');
   const url = new URL(profile.baseUrl || preset.baseUrl);

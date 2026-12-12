@@ -173,7 +173,7 @@
     clockOffset = known ? video.currentTime - time : null; drawn = active.map(c => c.id).join();
     if (known) followLine(time);
     overlay.position = settings.subtitleOffset;
-    const size = value => Math.max(18, Math.min(100, Number(value) || 60));
+    const size = value => Math.max(18, Math.min(100, Number(value) || 40));
     overlay.draw({ parent: site.overlayParent(), rect, fontSize: size(settings.fontSize), originalSize: size(settings.originalFontSize ?? settings.fontSize),
       translated: [...new Set(active.map(c => session.lines.get(c.id).text))].join(' '), original: active.map(c => c.text).join(' '),
       notice: Date.now() < flash.until ? flash.text : cues.length && site.awaitingClock(video) ? 'Move your pointer over the video or pause once to sync subtitles' : problemNotice(info) });

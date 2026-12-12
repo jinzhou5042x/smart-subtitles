@@ -154,14 +154,15 @@
   // A DASH subtitle track listed as WebVTT segments (SegmentTemplate), across every period of the
   // manifest: with server-inserted ads the episode is cut into periods, and the same track goes on
   // in each one. Bookkept like fetchSubtitle: once per page and track, retried with backoff.
+  // `init`: the track is WebVTT in fragmented MP4 (wvtt), with this initialization segment.
   const segmentLists = new Map();
-  async function fetchSegments(key, urls, page, language, duration, label) {
-    remember(segmentLists, key, { key, urls, page, language, duration, label });
+  async function fetchSegments(key, urls, page, language, duration, label, init = '') {
+    remember(segmentLists, key, { key, urls, page, language, duration, label, init });
     if (stopped || requested.has(key) || Date.now() < (failures.get(key)?.after || 0)) return; requested.add(key);
     report(page, { found: 1, pending: 1 });
     const controller = new AbortController(); downloads.add(controller);
     try {
-      const { text } = await joinSegments(urls, controller.signal, false);
+      const { text } = init ? await joinFragments(init, urls, controller.signal) : await joinSegments(urls, controller.signal, false);
       if (!publish(key.slice(key.indexOf('|') + 1), text, page, language, duration, 0, true, label)) throw new Error('No usable subtitle content');
       failures.delete(key);
     } catch {
@@ -169,6 +170,87 @@
       remember(failures, key, { count, after: Date.now() + Math.min(60000, 2000 * 2 ** Math.min(count - 1, 5)) });
       requested.delete(key); emit({ type: 'smart-subtitles-capture-error', page, error: 'The complete subtitle file cannot be read right now' });
     } finally { downloads.delete(controller); report(page, { pending: -1 }); }
+  }
+  // WebVTT carried in fragmented MP4 (ISO/IEC 14496-30; DASH codecs="wvtt"). Each fragment's
+  // samples are timed by tfdt and trun on the track's timescale (mdhd in the init segment); a
+  // sample holds cues (vttc: settings in sttg, text in payl) or nothing (vtte). A cue that lasts
+  // across fragments is written again in each one; the copies are joined into one cue.
+  function* boxes(view, start, end) {
+    for (let at = start; at + 8 <= end;) {
+      let size = view.getUint32(at), header = 8;
+      const type = String.fromCharCode(view.getUint8(at + 4), view.getUint8(at + 5), view.getUint8(at + 6), view.getUint8(at + 7));
+      if (size === 1) { size = Number(view.getBigUint64(at + 8)); header = 16; } else if (size === 0) size = end - at;
+      if (size < header || at + size > end) return;
+      yield { type, at, start: at + header, end: at + size };
+      at += size;
+    }
+  }
+  const child = (view, box, type) => { for (const b of boxes(view, box.start, box.end)) if (b.type === type) return b; return null; };
+  function mp4Timescale(buffer) {
+    const view = new DataView(buffer); let box = { start: 0, end: view.byteLength };
+    for (const type of ['moov', 'trak', 'mdia', 'mdhd']) { box = child(view, box, type); if (!box) return 0; }
+    return view.getUint8(box.start) === 1 ? view.getUint32(box.start + 20) : view.getUint32(box.start + 12);
+  }
+  function wvttCues(buffer, timescale) {
+    const view = new DataView(buffer), utf8 = new TextDecoder(), cues = [];
+    let mdat = null;
+    for (const box of boxes(view, 0, view.byteLength)) if (box.type === 'mdat') { mdat = box; break; }
+    for (const moof of boxes(view, 0, view.byteLength)) {
+      if (moof.type !== 'moof') continue;
+      for (const traf of boxes(view, moof.start, moof.end)) {
+        if (traf.type !== 'traf') continue;
+        const tfhd = child(view, traf, 'tfhd'), tfdt = child(view, traf, 'tfdt'), trun = child(view, traf, 'trun');
+        if (!tfhd || !trun) continue;
+        const hf = view.getUint32(tfhd.start) & 0xffffff; let h = tfhd.start + 8, base = moof.at, defaultDuration = 0, defaultSize = 0;
+        if (hf & 0x1) { base = Number(view.getBigUint64(h)); h += 8; }
+        if (hf & 0x2) h += 4;
+        if (hf & 0x8) { defaultDuration = view.getUint32(h); h += 4; }
+        if (hf & 0x10) { defaultSize = view.getUint32(h); h += 4; }
+        let time = tfdt ? (view.getUint8(tfdt.start) === 1 ? Number(view.getBigUint64(tfdt.start + 4)) : view.getUint32(tfdt.start + 4)) : 0;
+        const rf = view.getUint32(trun.start) & 0xffffff, count = view.getUint32(trun.start + 4); let r = trun.start + 8;
+        let data = rf & 0x1 ? base + view.getInt32(r) : mdat ? mdat.start : -1; if (rf & 0x1) r += 4;
+        if (rf & 0x4) r += 4;
+        if (data < 0) continue;
+        for (let i = 0; i < count && r <= trun.end; i++) {
+          let duration = defaultDuration, size = defaultSize;
+          if (rf & 0x100) { duration = view.getUint32(r); r += 4; }
+          if (rf & 0x200) { size = view.getUint32(r); r += 4; }
+          if (rf & 0x400) r += 4;
+          if (rf & 0x800) r += 4;
+          if (data + size > view.byteLength) break;
+          for (const vttc of boxes(view, data, data + size)) {
+            if (vttc.type !== 'vttc') continue;
+            const read = type => { const b = child(view, vttc, type); return b ? utf8.decode(new Uint8Array(buffer, b.start, b.end - b.start)) : ''; };
+            const text = read('payl').trim();
+            if (text) cues.push({ start: time / timescale, end: (time + duration) / timescale, settings: read('sttg').trim(), text });
+          }
+          time += duration; data += size;
+        }
+      }
+    }
+    return cues;
+  }
+  async function joinFragments(init, urls, signal) {
+    if (!urls.length || urls.length > 5000) throw new Error('Unexpected subtitle playlist');
+    const first = await get(init, signal); if (!first.ok) throw new Error('Could not read the subtitle track');
+    const timescale = mp4Timescale(await first.arrayBuffer()); if (!(timescale > 0)) throw new Error('The subtitle track is not WebVTT in MP4');
+    const parts = new Array(urls.length); let next = 0, bytes = 0;
+    await Promise.all(Array.from({ length: Math.min(6, urls.length) }, async () => {
+      while (next < urls.length) {
+        const i = next++, response = await get(urls[i], signal);
+        if (!response.ok) throw new Error('Could not read a subtitle segment');
+        const buffer = await response.arrayBuffer(); bytes += buffer.byteLength;
+        if (bytes > 5_000_000) throw new Error('Subtitle playlist is too large');
+        parts[i] = wvttCues(buffer, timescale);
+      }
+    }));
+    const cues = [];
+    for (const cue of parts.flat().sort((a, b) => a.start - b.start)) {
+      const same = cues.findLast(c => c.text === cue.text && c.settings === cue.settings && Math.abs(c.end - cue.start) < 0.002);
+      if (same) same.end = Math.max(same.end, cue.end); else cues.push(cue);
+    }
+    if (!cues.length) throw new Error('The subtitle segments are not WebVTT');
+    return { text: `WEBVTT\n\n${cues.map(c => `${stamp(c.start)} --> ${stamp(c.end)}${c.settings ? ' ' + c.settings : ''}\n${c.text}`).join('\n\n')}\n` };
   }
   // ISO 8601 durations as DASH writes them (PT1H2M3.5S), in seconds.
   const isoSeconds = value => { const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(value || ''); return m ? (+(m[1] || 0)) * 86400 + (+(m[2] || 0)) * 3600 + (+(m[3] || 0)) * 60 + (+(m[4] || 0)) : 0; };
@@ -206,7 +288,9 @@
       const periodBase = baseOf(period, root), periodSeconds = isoSeconds(period.getAttribute('duration')) || (periods.length === 1 ? total : 0);
       for (const set of own(period, 'AdaptationSet')) {
         const mime = set.getAttribute('mimeType') || own(set, 'Representation')[0]?.getAttribute('mimeType') || '';
-        if (!/text\/vtt/i.test(mime)) continue;
+        const codecs = set.getAttribute('codecs') || own(set, 'Representation')[0]?.getAttribute('codecs') || '';
+        const fragmented = /application\/mp4/i.test(mime) && /^wvtt$/i.test(codecs);
+        if (!/text\/vtt/i.test(mime) && !fragmented) continue;
         const language = set.getAttribute('lang') || '';
         // English (or unlabelled) full subtitles only; forced narratives cover foreign-language parts only.
         if (language && !/^(?:en|eng)(?:[-_]|$)/i.test(language)) continue;
@@ -214,12 +298,14 @@
         const setBase = baseOf(set, periodBase);
         for (const representation of own(set, 'Representation')) {
           const template = own(representation, 'SegmentTemplate')[0] || own(set, 'SegmentTemplate')[0];
-          if (!template || !/\.(?:web)?vtt(?:[?#]|$)/i.test(template.getAttribute('media') || '')) continue;
+          if (!template || (!fragmented && !/\.(?:web)?vtt(?:[?#]|$)/i.test(template.getAttribute('media') || ''))) continue;
+          if (fragmented && !template.getAttribute('initialization')) continue;
           // One track per segment address pattern: the parts of a title share it across periods,
           // while another video in the same stream (a preview, an ad) has its own.
           const base = baseOf(representation, setBase);
           const key = `${page}|${new URL(template.getAttribute('media'), base).href.replace(/[?#].*$/, '')}#${language || 'text'}`;
-          const track = tracks.get(key) || { urls: [], language, label: own(set, 'Label')[0]?.textContent.trim() || '' };
+          const track = tracks.get(key) || { urls: [], language, label: own(set, 'Label')[0]?.textContent.trim() || '', init: '' };
+          if (fragmented) track.init ||= new URL(template.getAttribute('initialization').replace(/\$(RepresentationID|Bandwidth)\$/g, (_, name) => representation.getAttribute(name === 'Bandwidth' ? 'bandwidth' : 'id') || ''), base).href;
           for (const u of templateURLs(template, representation, base, periodSeconds)) if (!track.urls.includes(u)) track.urls.push(u);
           tracks.set(key, track);
         }
@@ -228,7 +314,7 @@
     // An adapter that knows which track is the title's (wantsTrack) keeps the others from being read.
     for (const [key, track] of tracks) {
       const address = key.slice(key.indexOf('|') + 1).replace(/#[^#]*$/, '');
-      if (track.urls.length && captureAdapter?.wantsTrack?.(address, page) !== false) void fetchSegments(key, track.urls, page, track.language, total, track.label);
+      if (track.urls.length && captureAdapter?.wantsTrack?.(address, page) !== false) void fetchSegments(key, track.urls, page, track.language, total, track.label, track.init);
     }
   }
   const attributes = line => Object.fromEntries([...line.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]));
@@ -395,7 +481,7 @@
       if (item.page === here()) void fetchSubtitle(item.url, item.page, item.language, item.listed, item.declared);
     }
     for (const item of [...segmentLists.values()]) {
-      if (item.page === here()) void fetchSegments(item.key, item.urls, item.page, item.language, item.duration, item.label);
+      if (item.page === here()) void fetchSegments(item.key, item.urls, item.page, item.language, item.duration, item.label, item.init);
     }
   }
   let lastReplay = 0;

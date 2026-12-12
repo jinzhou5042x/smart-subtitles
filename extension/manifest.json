@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Smart Subtitles",
-  "version": "1.10.2",
+  "version": "1.11.0",
   "description": "Bilingual subtitles for streaming video: your language above the English line, translated by Chrome, ChatGPT or your own API key.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -37,6 +37,8 @@
     "https://hbomax.com/*",
     "https://*.tv.apple.com/*",
     "https://tv.apple.com/*",
+    "https://*.paramountplus.com/*",
+    "https://paramountplus.com/*",
     "http://127.0.0.1/*",
     "https://*.dssott.com/*",
     "https://*.dssedge.com/*"
@@ -72,6 +74,8 @@
         "https://hbomax.com/*",
         "https://*.tv.apple.com/*",
         "https://tv.apple.com/*",
+        "https://*.paramountplus.com/*",
+        "https://paramountplus.com/*",
         "http://127.0.0.1/*"
       ],
       "js": [
@@ -81,6 +85,7 @@
         "capture/peacock.js",
         "capture/hbomax.js",
         "capture/appletv.js",
+        "capture/paramount.js",
         "capture.js"
       ],
       "run_at": "document_start",
@@ -105,6 +110,8 @@
         "https://hbomax.com/*",
         "https://*.tv.apple.com/*",
         "https://tv.apple.com/*",
+        "https://*.paramountplus.com/*",
+        "https://paramountplus.com/*",
         "http://127.0.0.1/*"
       ],
       "js": [
@@ -119,6 +126,7 @@
         "players/peacock.js",
         "players/hbomax.js",
         "players/appletv.js",
+        "players/paramount.js",
         "tracks.js",
         "builtin.js",
         "session.js",

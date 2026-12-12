@@ -4,7 +4,7 @@
 
 ## English
 
-Bilingual subtitles for YouTube, Netflix, HBO Max, Apple TV, Peacock, Hulu and Disney+, including Hulu content on Disney+. English subtitles appear alongside your chosen translation.
+Bilingual subtitles for YouTube, Netflix, HBO Max, Apple TV, Paramount+, Peacock, Hulu and Disney+, including Hulu content on Disney+. English subtitles appear alongside your chosen translation.
 
 [Chrome Web Store](https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno) · [Issues](https://github.com/jinzhou5042x/smart-subtitles/issues) · [Terms & Privacy](https://jinzhou5042x.github.io/smart-subtitles/)
 
@@ -29,6 +29,8 @@ YouTube supports recorded videos, playlists, Shorts and directly opened embedded
 On Peacock and HBO Max, plans with ads work too: the subtitles disappear during each ad break and continue at the right line after it. On Peacock, seeking past an ad lets Peacock play that ad as usual. On HBO Max, the preview of the next episode and featurettes after an episode show no subtitles. Their own subtitles can stay off.
 
 On Apple TV, the subtitles follow the episode or film itself: nothing shows during the Apple TV logo, the promo before it or the end cards. Apple TV's own subtitles can stay off.
+
+On Paramount+, episodes and movies work, including plans with ads: the subtitles disappear during each ad break and the promo before a title, and continue at the right line after it. Paramount+'s own subtitles can stay off.
 
 **Settings → Subtitle database → Choose folder…** keeps originals and translations in a `smart-subtitles-db` subfolder. SHA-256 identifies the subtitle content, target language, translator, model and server; refreshing or changing signed download URLs does not create a new translation. Saved tracks load in one step; only missing lines are translated. Browser storage keeps up to 100,000 lines; the folder is not automatically evicted. Folder files contain readable subtitles and translation settings, never account tokens or API keys. If access is lost, reconnect the folder in Settings. Disconnecting or uninstalling keeps these files; **Clear…** removes translations from the browser and connected folder, retaining the originals.
 
@@ -138,7 +140,7 @@ Browser checks use synthetic API responses and a fresh browser profile. They che
 
 ## 中文
 
-为 YouTube、Netflix、HBO Max、Apple TV、Peacock、Hulu、Disney+（包括 Disney+ 内的 Hulu 内容）显示双语字幕。视频需要有英文字幕。
+为 YouTube、Netflix、HBO Max、Apple TV、Paramount+、Peacock、Hulu、Disney+（包括 Disney+ 内的 Hulu 内容）显示双语字幕。视频需要有英文字幕。
 
 [Chrome 应用商店](https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno) · [反馈问题](https://github.com/jinzhou5042x/smart-subtitles/issues) · [条款与隐私](https://jinzhou5042x.github.io/smart-subtitles/)
 
@@ -163,6 +165,8 @@ YouTube 支持带英文手动字幕或自动字幕的录播视频、播放列表
 Peacock 和 HBO Max 有广告的套餐也能用：广告期间字幕自动隐藏，广告结束后从正确的那一句继续。Peacock 上跳过广告位置时会照常播放那段广告；HBO Max 正片后面的下集预告和花絮不显示字幕。两者自带字幕都可以保持关闭。
 
 Apple TV 上字幕只跟随正片：开头的 Apple TV 标志、正片前的宣传片和片尾卡片期间不显示字幕。Apple TV 自带字幕可以保持关闭。
+
+Paramount+ 的剧集和电影都支持，有广告的套餐也能用：广告和正片前的宣传片期间字幕自动隐藏，结束后从正确的那一句继续。Paramount+ 自带字幕可以保持关闭。
 
 **Settings → Subtitle database → Choose folder…** 可以选择字幕数据库目录，文件保存在其下的 `smart-subtitles-db` 文件夹。SHA-256 根据字幕内容、目标语言、翻译器、模型和服务器生成索引，刷新或字幕下载地址变化不会触发重译。整条轨道一次恢复，只补译缺失部分。浏览器缓存最多 100,000 行，目录中的文件不会自动淘汰。文件包含可读的原文、译文和翻译配置，不包含登录令牌或 API key；权限失效时在设置里重连。断开目录或卸载扩展不会删除这些文件；**Clear…** 清除浏览器及已连接目录中的译文，保留原文文件。
 
@@ -239,7 +243,7 @@ Codex 的计时来自旧版 CLI 连接，**不代表新版浏览器内 ChatGPT �
 
 ## Español
 
-Subtítulos bilingües para YouTube, Netflix, HBO Max, Apple TV, Peacock, Hulu y Disney+, incluido el contenido de Hulu en Disney+. El video debe tener subtítulos en inglés.
+Subtítulos bilingües para YouTube, Netflix, HBO Max, Apple TV, Paramount+, Peacock, Hulu y Disney+, incluido el contenido de Hulu en Disney+. El video debe tener subtítulos en inglés.
 
 [Chrome Web Store](https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno) · [Reportar un problema](https://github.com/jinzhou5042x/smart-subtitles/issues) · [Términos y privacidad](https://jinzhou5042x.github.io/smart-subtitles/)
 
@@ -264,6 +268,8 @@ YouTube admite videos grabados, listas, Shorts y reproductores insertados abiert
 En Peacock y HBO Max también funcionan los planes con anuncios: los subtítulos desaparecen durante cada pausa publicitaria y siguen en la línea correcta después. En Peacock, al saltar más allá de un anuncio, Peacock lo reproduce como siempre. En HBO Max, el avance del siguiente episodio y los extras tras el episodio no muestran subtítulos. Los subtítulos propios de ambos pueden quedarse desactivados.
 
 En Apple TV, los subtítulos siguen al episodio o la película: no se muestran durante el logotipo de Apple TV, la promoción previa ni los créditos finales. Los subtítulos propios de Apple TV pueden quedarse desactivados.
+
+En Paramount+ funcionan episodios y películas, también con planes con anuncios: los subtítulos desaparecen durante cada pausa publicitaria y la promoción previa, y siguen en la línea correcta después. Los subtítulos propios de Paramount+ pueden quedarse desactivados.
 
 En **Settings → Subtitle database → Choose folder…** puedes guardar originales y traducciones en una subcarpeta `smart-subtitles-db`. El índice SHA-256 depende del contenido, idioma, traductor, modelo y servidor. Al recargar se restaura toda la pista y solo se traduce lo que falta. Para traducir un vídeo de nuevo (tras cambiar de modelo o si la traducción salió mal), pulsa dos veces la flecha circular en la parte superior de la ventana: borra las traducciones guardadas de ese vídeo con el traductor en uso y empieza desde la primera línea. La carpeta conserva los archivos aunque desinstales la extensión y no guarda claves ni tokens. **Clear…** borra las traducciones del navegador y la carpeta conectada; conserva los originales.
 
