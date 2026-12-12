@@ -70,7 +70,9 @@ export function parseModelSegments(text, cues, target = '') {
   let segments;
   try { segments = validateSegments(parsed.segments.map(s => ({ sourceIds: [s?.id], text: s?.text })), cues); }
   catch (error) { if (error.diagnostic) error.diagnostic.outputChars = text.length; throw error; }
-  const copied = cues.length > 1 && target && !/^en\b/i.test(target) ? segments.filter((s, i) => words(cues[i].text).length >= 4 && letters(s.text) === letters(cues[i].text)).length : 0;
+  // Song lyrics (♪) are often rightly left as sung: not counted as untranslated.
+  const LYRICS = /[♪♫]/;
+  const copied = cues.length > 1 && target && !/^en\b/i.test(target) ? segments.filter((s, i) => words(cues[i].text).length >= 4 && !LYRICS.test(cues[i].text) && letters(s.text) === letters(cues[i].text)).length : 0;
   if (copied) throw responseError('The translator left some lines in English.', { stage: 'model_output', reason: 'untranslated', expected: cues.length, received: segments.length, copied, outputChars: text.length });
   return segments;
 }

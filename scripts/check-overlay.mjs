@@ -71,7 +71,9 @@ const rows = await page.evaluate(() => [
   SubtitleOverlay.rows('I was going to tell her\n—and then he walked in.'), SubtitleOverlay.rows('Wait!\n-'),
   SubtitleOverlay.rows('-- Wait\n-- What?'), SubtitleOverlay.rows('- Where?'),
   SubtitleOverlay.rows('如果我们对此严格，\n无论他走到哪里'), SubtitleOverlay.rows('오늘 밤\n어디 가요?'),
+  SubtitleOverlay.rows('>> HEY, YOU SHOULD WRITE\nAN ARTICLE.'), SubtitleOverlay.rows('>> WHERE?\n>> HOME.'),
 ]);
+rows.splice(-2).forEach((got, i) => assert.deepEqual(got, [['HEY, YOU SHOULD WRITE AN ARTICLE.'], ['WHERE?', 'HOME.']][i], '">>" marks a speaker and is never shown'));
 rows.splice(-2).forEach((got, i) => assert.deepEqual(got, [['如果我们对此严格，无论他走到哪里'], ['오늘 밤 어디 가요?']][i], 'CJK lines join without a space; Korean keeps it'));
 assert.deepEqual(rows, [['Where?', 'Home.'], ["It's going to be -10 degrees tonight."], ['I was going to tell her —and then he walked in.'], ['Wait! -'], ['Wait', 'What?'], ['- Where?']]);
 await page.evaluate(() => { document.body.innerHTML = ''; });

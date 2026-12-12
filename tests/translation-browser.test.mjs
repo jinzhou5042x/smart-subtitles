@@ -151,3 +151,10 @@ test('a line returned in English is rejected as untranslated before anything is 
   // name, not a reason to stop the episode.
   assert.equal(parseModelSegments(JSON.stringify({ segments: [{ id: 'a', text: 'dollars, which are things like stocks,' }] }), lines.slice(0, 1), 'zh-CN')[0].text, 'dollars, which are things like stocks,');
 });
+
+test('lyrics left in English are not taken for an untranslated line', async () => {
+  const { parseModelSegments } = await import('../extension/translation.js');
+  const lines = [{ id: 'a', text: '♪ I will follow you into the dark ♪' }, { id: 'b', text: 'Where are you going tonight?' }];
+  const reply = JSON.stringify({ segments: [{ id: 'a', text: '♪ I will follow you into the dark ♪' }, { id: 'b', text: '¿Adónde vas esta noche?' }] });
+  assert.equal(parseModelSegments(reply, lines, 'es').length, 2);
+});

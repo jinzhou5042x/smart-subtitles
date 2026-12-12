@@ -28,7 +28,8 @@
   // on screen starts a new part, drawn after a thin separator instead of the dash.
   // A speaker's dash: one or two hyphens or en dashes before a word (not "-10 degrees"), or an em
   // dash followed by a space ("—and then" goes on a sentence; it is not a new speaker).
-  const DASH = /^(?:[-‐–]{1,2}\s*(?=[^\s\d.,])|—\s+)/;
+  // ">>" (broadcast captions, as on Peacock) marks a new speaker too; it is never shown.
+  const DASH = /^(?:>>\s*|[-‐–]{1,2}\s*(?=[^\s\d.,])|—\s+)/, CHEVRONS = /^>>\s*/;
   // Chinese and Japanese text runs on without spaces: a line break between two such characters joins
   // without one (Korean keeps its spaces).
   const CJK = /[　-ヿ㐀-鿿豈-﫿＀-￯]/;
@@ -38,7 +39,7 @@
   // Cues on screen together come separated by a blank line (content.js lines()).
   const rows = text => {
     const parts = String(text || '').split(/\n\s*\n/).flatMap(speakers);
-    return parts.length > 1 ? parts.map(part => part.replace(DASH, '').trim()).filter(Boolean) : parts;
+    return (parts.length > 1 ? parts.map(part => part.replace(DASH, '')) : parts.map(part => part.replace(CHEVRONS, ''))).map(part => part.trim()).filter(Boolean);
   };
   // Writes the parts with a thin bar between them; only when they changed.
   function show(line, parts) {

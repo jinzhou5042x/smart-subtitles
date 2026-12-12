@@ -46,6 +46,8 @@
           : { status: 'Translation interrupted', detail: `${session.interrupted.replace(/[.…]?$/, m => m || '.')}${retryIn}` };
       }
       if (session.ahead) return { status: 'Translated ahead of you', detail: `${lines}. The rest follows as you watch.`, ahead: true };
+      // A paid translator waits for the title's place (a promo or an ad plays first).
+      if (!session.lines.size && !session.busy && !Number.isFinite(lastAt) && settings?.provider !== 'builtin') return { status: 'Subtitles ready', detail: 'Translation starts with the episode.' };
       return { status: 'Translating subtitles…', detail: `${lines} translated` };
     }
     // Pre-roll ads: the title's subtitles are only requested once it starts.
@@ -185,7 +187,7 @@
   function render() {
     hideNativeCaptions();
     const info = progressInfo(), cues = session.cues;
-    overlay.describe({ version, site: site.id, source, cues: cues.length, translated: session.lines.size, status: info.status, detail: info.detail, error: session.error, captured: tracks.length, captureError,
+    overlay.describe({ version, site: site.id, source, cues: cues.length, translated: session.lines.size, failure: session.lastFailure ? JSON.stringify(session.lastFailure) : '', running: session.running, status: info.status, detail: info.detail, error: session.error, captured: tracks.length, captureError,
       complete: session.complete, timeOrigin: selected?.timeOrigin || 0, files: JSON.stringify(tracks.map(t => ({ name: t.name, language: t.language, count: t.cues.length, end: t.cues.at(-1)?.end, declared: t.declared }))) });
     if (!settings?.enabled || !video || site.adBreak()) { clockOffset = null; overlay.hide(); return; }
     const videoStyle = getComputedStyle(video), bounds = video.getBoundingClientRect();
@@ -209,11 +211,11 @@
   // A translation of a cue with two or more speakers ("- Where?\n- Home.") that came back on one row
   // ("- ¿Dónde? - A casa.", as Google returns it) is split again at the same speakers, so the
   // translation shows the same parts as the original.
-  const SPEAKER = /^[-‐–—]\s*\S/;
+  const SPEAKER = /^(?:>>|[-‐–—])\s*\S/;
   function speakers(original, translation) {
     const count = original.split('\n').filter(line => SPEAKER.test(line.trim())).length;
     if (count < 2 || translation.includes('\n')) return translation;
-    const parts = translation.trim().split(/\s+(?=[-‐–—]\s*\S)/);
+    const parts = translation.trim().split(/\s+(?=(?:>>|[-‐–—])\s*\S)/);
     return parts.length === count && parts.every(part => SPEAKER.test(part)) ? parts.join('\n') : translation;
   }
   function lines(cues) {
