@@ -1,42 +1,49 @@
 /* The popup: what is happening on this video, in one card with at most one action, then the
-   choices a viewer changes while watching. Every change answers in a line below them.
-   Every colour is a token with a light and a dark value. */
+   choices a viewer changes while watching. Every change answers in one line under the card, in a
+   slot that always keeps its height, so nothing moves under the pointer.
+   Every colour is a token with a light and a dark value; text is at least 4.5:1 on its background,
+   controls' edges at least 3:1. */
 :root{
-  --bg:#f6f6f4;--surface:#fff;--fg:#171a18;--muted:#666d68;--faint:#8b928d;--line:#e6e7e3;
-  --accent:#0f8a54;--accent-fg:#fff;--track:#e3e6e2;--danger:#b3261e;--warn-bg:#fdf1ef;
+  --bg:#f6f6f4;--surface:#fff;--fg:#171a18;--muted:#5f6662;--faint:#6b716d;--line:#e6e7e3;
+  --accent:#0b7a4a;--accent-fg:#fff;--track:#e3e6e2;--off:#868c87;--knob:#fff;--hover:#ecefeb;
+  --danger:#b3261e;--danger-fg:#fff;--warn-bg:#fdf1ef;
   font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);background:var(--bg);color-scheme:light
 }
 @media (prefers-color-scheme:dark){
-  :root{--bg:#131514;--surface:#1c1f1d;--fg:#f1f3f1;--muted:#a3aaa5;--faint:#7d857f;--line:#2b2f2c;
-    --accent:#4ccb8b;--accent-fg:#08130d;--track:#303531;--danger:#ff9a92;--warn-bg:#2b1c1a;
+  :root{--bg:#131514;--surface:#1c1f1d;--fg:#f1f3f1;--muted:#a9b0ab;--faint:#9aa29c;--line:#2b2f2c;
+    --accent:#4ccb8b;--accent-fg:#08130d;--track:#303531;--off:#6f7872;--knob:#08130d;--hover:#262a27;
+    --danger:#ff9a92;--danger-fg:#1a0806;--warn-bg:#2b1c1a;
     color-scheme:dark}
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 body{width:360px;max-width:100%;max-height:600px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;margin:0;font:inherit;background:var(--bg);-webkit-font-smoothing:antialiased}
 main{padding:12px 16px 10px}
 p{margin:0}
-header{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+header{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .logo{flex:none;width:24px;height:24px;border-radius:6px}
-h1{flex:1;min-width:0;margin:0;font-size:15px;line-height:1.2;font-weight:600;letter-spacing:-.1px}
+h1{flex:1;min-width:0;margin:0;font-size:16px;line-height:1.2;font-weight:600;letter-spacing:-.1px}
 .switch{position:relative;flex:none;width:38px;height:22px;cursor:pointer}
 .switch input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
-.switch span{position:absolute;inset:0;border-radius:11px;background:var(--track);pointer-events:none;transition:background .15s}
+.switch span{position:absolute;inset:0;border-radius:11px;background:var(--off);pointer-events:none;transition:background .15s}
 .switch span:after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s}
 .switch input:checked+span{background:var(--accent)}
-.switch input:checked+span:after{transform:translateX(16px)}
-.switch input:focus-visible+span,button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.switch input:checked+span:after{transform:translateX(16px);background:var(--knob)}
+.switch input:focus-visible+span,button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
-/* Settings: the one way into the full settings page, beside the switch. */
+/* Header buttons: download, translate again, settings. */
 .icon{flex:none;display:grid;place-items:center;width:30px;height:30px;padding:0;border-radius:8px;color:var(--muted);background:transparent}
-.icon:hover{color:var(--fg);background:var(--track)}
-.icon svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
+.icon:hover:not(:disabled){color:var(--fg);background:var(--hover)}
+.icon:active:not(:disabled){background:var(--track)}
+.icon svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.icon[aria-expanded=true]{color:var(--danger);background:var(--warn-bg)}
 
 /* Status card */
-.card{margin-bottom:10px;padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}
+.card{padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}
 .card[data-tone=error]{background:var(--warn-bg);border-color:transparent}
 #status{font-size:16px;line-height:1.3;font-weight:600;letter-spacing:-.2px;overflow-wrap:anywhere}
-.card[data-tone=done] #status:before{content:"✓ ";color:var(--accent)}
+.card[data-tone=done] #status:before{content:"✓ " / "";color:var(--accent)}
 .card[data-tone=error] #status{color:var(--danger)}
 .card[data-tone=off] #status,.card[data-tone=waiting] #status{font-weight:500}
 #detail{margin-top:4px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
@@ -44,46 +51,58 @@ h1{flex:1;min-width:0;margin:0;font-size:15px;line-height:1.2;font-weight:600;le
 .track{height:4px;margin-top:10px;border-radius:2px;background:var(--track);overflow:hidden}
 .fill{height:100%;width:0;border-radius:inherit;background:var(--accent);transition:width .3s}
 .card-action:has(> :not([hidden])){margin-top:10px}
-button,.button{display:inline-block;font:inherit;font-size:13px;font-weight:600;border-radius:8px;padding:7px 14px;border:1px solid transparent;cursor:pointer;text-decoration:none}
+button,.button{display:inline-block;font:inherit;font-size:13px;font-weight:600;border-radius:8px;padding:7px 14px;border:1px solid transparent;cursor:pointer;text-decoration:none;white-space:nowrap}
 .primary{color:var(--accent-fg);background:var(--accent)}
-.primary:hover{filter:brightness(1.07)}
+.primary:hover:not(:disabled){filter:brightness(1.08)}
+.danger{color:var(--danger-fg);background:var(--danger)}
+.danger:hover:not(:disabled){filter:brightness(1.08)}
+.secondary{color:var(--fg);background:transparent;border-color:var(--off)}
+.secondary:hover:not(:disabled){background:var(--hover)}
+button:active:not(:disabled),.button:active{transform:translateY(1px)}
 button:disabled{opacity:.6;cursor:default}
-button{white-space:nowrap}
+.confirm{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.confirm p{font-size:13px}
+.confirm-actions{display:flex;gap:8px;margin-top:8px}
 
-/* Choices */
-.group{padding:0 14px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
-.row{display:flex;align-items:center;gap:14px;min-height:34px;padding:3px 0}
-.row+.row{border-top:1px solid var(--line)}
-.row label{flex:none;color:var(--fg)}
-select{flex:1;min-width:0;font:inherit;color:var(--muted);border:0;border-radius:6px;padding:6px 4px;cursor:pointer;appearance:auto;text-align:right;text-align-last:right;
-  background:transparent;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-select:hover{color:var(--fg)}
-select option,select optgroup{background:var(--surface);color:var(--fg);text-align:left}
-/* Every slider row on one grid, so the sliders start and end together: label, slider, value,
-   then the row's own buttons (the size link, or − and + for speed). */
-.row:has(input[type=range]){display:grid;grid-template-columns:76px minmax(0,1fr) 44px 58px;gap:10px}
-input[type=range]{min-width:0;height:22px;margin:0;accent-color:var(--accent);cursor:pointer}
-.tools{display:flex;gap:6px;justify-content:flex-end}
-/* Shadowing: its switch sits at the row's end; the keys on the video in one quiet line. */
-.group+.group{margin-top:10px}
-.row .switch{margin-left:auto}
-.keys{display:block;padding:6px 0;font-size:12px;line-height:1.7;color:var(--muted)}
-kbd{display:inline-block;min-width:18px;padding:0 5px;font:600 11px/17px system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;color:var(--fg);background:var(--track);border-radius:4px}
-
-/* − and + after the speed slider: one step each. */
-button.step{flex:none;display:grid;place-items:center;width:26px;height:26px;padding:0;border-radius:50%;font-size:16px;font-weight:500;line-height:1;color:var(--fg);background:var(--track)}
-button.step:hover:not(:disabled){filter:brightness(.95)}
-button.step:disabled{opacity:.35}
-output{flex:none;min-width:44px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
-
-#toast{margin:8px 2px 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
-#toast:empty{display:none}
+/* One answer line, always the same height (two rows), so the controls below never move. */
+#toast{min-height:calc(2 * 1.4em + 8px);margin:0;padding:4px 2px;font-size:13px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #toast[data-tone=success]{color:var(--accent)}
 #toast[data-tone=error]{color:var(--danger)}
 
-footer{margin-top:6px;padding:0 2px}
+/* Choices */
+.group{padding:0 14px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.row{display:flex;align-items:center;gap:12px;min-height:38px;padding:3px 0}
+.row+.row,.row+.keys{border-top:1px solid var(--line)}
+.row label{flex:none;color:var(--fg)}
+select{flex:1;min-width:0;font:inherit;color:var(--muted);border:0;border-radius:6px;padding:6px 4px;cursor:pointer;appearance:auto;text-align:right;text-align-last:right;
+  background:transparent;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+select:hover{color:var(--fg);background:var(--hover)}
+select option,select optgroup{background:var(--surface);color:var(--fg);text-align:left}
+/* Both slider rows on one grid, so the sliders start and end together: label, slider, value, − +. */
+.row:has(input[type=range]){display:grid;grid-template-columns:minmax(64px,max-content) minmax(0,1fr) 44px 58px;gap:10px}
+input[type=range]{min-width:0;height:22px;margin:0;accent-color:var(--accent);cursor:pointer}
+.tools{display:flex;gap:6px;justify-content:flex-end}
+.group+.group{margin-top:10px}
+.row .switch{margin-left:auto}
+
+/* − and + after a slider: one step each. */
+button.step{flex:none;display:grid;place-items:center;width:26px;height:26px;padding:0;border-radius:50%;font-size:16px;font-weight:500;line-height:1;color:var(--fg);background:var(--track)}
+button.step:hover:not(:disabled){background:var(--hover);box-shadow:inset 0 0 0 1px var(--off)}
+button.step:disabled{opacity:.35}
+output{flex:none;min-width:44px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* The keys on the video, folded until asked for. */
+.keys{padding:4px 0 6px;font-size:12.5px;color:var(--muted)}
+.keys summary{cursor:pointer;padding:6px 0;color:var(--fg);font-size:14px;list-style-position:inside}
+.keys dl{display:grid;gap:4px;margin:2px 0 4px}
+.keys dl div{display:grid;grid-template-columns:96px 1fr;gap:8px;align-items:baseline}
+.keys dt{white-space:nowrap}.keys dd{margin:0}
+kbd{display:inline-block;min-width:18px;padding:0 5px;font:600 11px/17px system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;color:var(--fg);background:var(--track);border-radius:4px}
+
+footer{margin-top:8px;padding:0 2px}
 footer nav{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px}
-footer a{color:var(--faint);text-decoration:none;white-space:nowrap}
-footer a:hover{color:var(--fg)}
-.size-link{width:26px;height:26px}.size-link[aria-pressed=true]{color:var(--accent)}
-.icon[data-confirm]{color:var(--fg);background:var(--track);box-shadow:inset 0 0 0 1.5px currentColor}
+footer a,.linklike{color:var(--faint);text-decoration:none;white-space:nowrap}
+.linklike{padding:0;border:0;background:none;font:inherit;font-size:12px;font-weight:400;cursor:pointer}
+footer a:hover,.linklike:hover{color:var(--fg);text-decoration:underline}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

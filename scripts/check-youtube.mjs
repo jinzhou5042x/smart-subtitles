@@ -93,7 +93,7 @@ try {
   await worker.evaluate(() => chrome.scripting.registerContentScripts([{ id: 'youtube-clock', matches: ['https://www.youtube.com/*'], js: ['youtube-test-clock.js'], world: 'ISOLATED', runAt: 'document_start', persistAcrossSessions: false }]));
   const settings = await context.newPage(); await settings.goto(`chrome-extension://${id}/settings.html#custom`);
   await settings.locator('#baseUrl').fill(base); await settings.locator('#model').fill('fixture-model'); await settings.locator('#key').fill('fixture-key');
-  await settings.locator('#connect').click(); await settings.getByText('Connected. Now using Other / local model.').waitFor();
+  await settings.locator('#connect').click(); await settings.getByText('Connected. Now using Other or local server.').waitFor();
   const page = await context.newPage(); await page.goto(`https://www.youtube.com/watch?v=${firstId}`);
   const state = () => worker.evaluate(async () => { const [tab] = await chrome.tabs.query({ url: 'https://www.youtube.com/*' }); return chrome.tabs.sendMessage(tab.id, { type: 'snapshot' }, { frameId: 0 }); });
   await page.waitForFunction(() => !!document.querySelector('#smart-subtitles'));
@@ -101,7 +101,7 @@ try {
   assert.equal((await state()).capture.captionResponse.reason, 'empty_response');
   assert.equal(await page.locator('#movie_player').getAttribute('data-caption-clicks'), null, 'the extension never enables native captions');
   await page.locator('.ytp-subtitles-button').click();
-  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.status === 'Retrying translation…');
+  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.status === 'Translating in smaller parts…');
   const failure = (await state()).translation.lastFailure;
   assert.equal(failure.expected, 4); assert.equal(failure.received, 3); assert.equal(failure.missing, 1);
   assert.equal(failure.provider, 'custom'); assert.equal(failure.model, 'fixture-model');
@@ -123,7 +123,10 @@ try {
   await page.keyboard.press('k');
   await page.waitForFunction(() => !document.querySelector('video').paused);
   await page.keyboard.press('='); await page.waitForFunction(() => document.querySelector('video').playbackRate === 1.05);
-  await page.keyboard.press('0'); await page.waitForFunction(() => document.querySelector('video').playbackRate === 1);
+  await page.keyboard.press('r'); await page.waitForFunction(() => document.querySelector('video').playbackRate === 1);
+  // 0 stays YouTube's own (jump to the start): it never changes the speed.
+  await page.keyboard.press('=');  await page.waitForFunction(() => document.querySelector('video').playbackRate === 1.05); await page.keyboard.press('0'); await page.waitForTimeout(300);
+  assert.equal(await page.locator('video').evaluate(video => video.playbackRate), 1.05); await page.keyboard.press('r'); await page.waitForFunction(() => document.querySelector('video').playbackRate === 1);
   await page.locator('#search').focus(); await page.keyboard.press('=');
   assert.equal(await page.locator('video').evaluate(video => video.playbackRate), 1);
   await page.locator('#search').blur();

@@ -29,8 +29,11 @@
   const controls = () => ({ sample: timelineSample()?.signature, pause: pauseAnnouncement() });
   function nudgeControls(video) {
     if (typeof MouseEvent !== 'function' || !video.dispatchEvent) return;
-    const rect = video.getBoundingClientRect();
-    video.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
+    // Measured 2026-12-12: the player shows its controls for a mousemove on its controls layer
+    // (main-app-controls-overlay); one on the <video>, the document or a pointermove does nothing.
+    const rect = video.getBoundingClientRect(), layer = document.querySelector('main-app-controls-overlay');
+    const target = typeof layer?.dispatchEvent === 'function' ? layer : video;
+    target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, composed: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
   }
 
   const watcher = P.adWatcher(controls);
@@ -80,11 +83,12 @@
       if (this.generation === ads.generation) return;
       this.generation = ads.generation; this.nudges = 0; this.nextNudge = 0; this.expire();
     }
-    // Asks the player to show its controls: at once, then after 1, 2, 4 ... up to 30 seconds,
-    // for as long as there is no reading. A page that has just loaded may not answer yet.
+    // Asks the player to show its controls: at once, then after 1, 2, 4, 8 and 16 seconds while there
+    // is no reading (a page that has just loaded may not answer yet). Then it stops: the controls
+    // would keep covering the picture; the popup asks the viewer to move the pointer instead.
     nudge(video) {
       const now = Date.now();
-      if (now < this.nextNudge) return;
+      if (now < this.nextNudge || this.nudges >= 6) return;
       this.nextNudge = now + Math.min(30000, 1000 * 2 ** this.nudges++); nudgeControls(video);
     }
     readPause(video) {
@@ -164,6 +168,17 @@
     // 2026-10-10: 1.098, 1.124 and 1.129 s on the three lines followed by a pause (of 1.7 to 30 s),
     // against -0.033 s (median) on the 23 lines followed by another line. One episode, one sitting.
     captionLinger: 1.1,
+    // The controls' footer (timeline and buttons), measured 2026-12-12: in the overlay's shadow root,
+    // present only while the controls show.
+    // Read every frame: the bar found stays in use while connected; a miss (controls hidden: the bar
+    // is not in the page) is looked for again at most twice a second.
+    controlBarElement() {
+      if (this.footer?.isConnected) return this.footer;
+      const now = Date.now(); if (now < (this.footerAt || 0)) return null;
+      this.footerAt = now + 500;
+      const root = document.querySelector('main-app-controls-overlay')?.shadowRoot;
+      return (this.footer = root ? root.querySelector('.controls-footer') || deepFind(root, '.controls-footer') : null);
+    },
     adBreak: () => watcher.observe(),
     // Only the length of the track's own complete playlist. The Hive element's duration is the
     // end of what it has buffered (133 s was seen on a 50-minute episode), and a single segment

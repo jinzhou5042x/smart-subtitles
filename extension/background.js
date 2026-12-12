@@ -15,13 +15,18 @@ const pathOf = url => url?.split(/[?#]/)[0];
 const isPage = sender => !!sender.tab && !!globalThis.SubtitleSites.identify(sender.url);
 const isUI = sender => ['popup.html', 'settings.html'].some(file => pathOf(sender.url) === chrome.runtime.getURL(file));
 const clientOf = sender => `tab-${sender.tab.id}-${sender.frameId || 0}`;
+// The language to translate into until the viewer chooses one: the browser's own language, else the
+// first other language the viewer reads (navigator.languages), else Spanish. English is the source.
+function defaultTarget() {
+  const L = globalThis.SubtitleLanguages;
+  for (const tag of [chrome.i18n?.getUILanguage?.(), ...(navigator.languages || [])]) { const language = L.match(tag); if (language && !/^en/i.test(tag)) return language.code; }
+  return 'es';
+}
 async function settings() {
   const { preferences = {} } = await chrome.storage.local.get('preferences');
-  // The two sizes are linked (one slider) unless the viewer unlinks them; preferences saved before
-  // the link existed count as linked when both sizes are the same.
-  const merged = { ...DEFAULTS, ...preferences }, original = merged.originalFontSize ?? merged.fontSize;
-  const linkSizes = merged.linkSizes ?? original === merged.fontSize;
-  return { ...merged, linkSizes, originalFontSize: linkSizes ? merged.fontSize : original };
+  // One size for both lines (2026-12-12): sizes saved per line before then are dropped.
+  const { originalFontSize, linkSizes, ...saved } = preferences;
+  return { ...DEFAULTS, target: defaultTarget(), ...saved };
 }
 // Every change to the preferences reads and writes them in turn, so a dragged subtitle position
 // and a setting saved at the same moment cannot overwrite each other.
@@ -90,11 +95,13 @@ async function saveSettings({ settings: changes = {} }) {
     if (typeof changes.enabled === 'boolean') next.enabled = changes.enabled;
     if (changes.target !== undefined) next.target = changes.target;
     if (changes.provider !== undefined) next.provider = changes.provider;
-    // Sizes of the translation and the original line, each set on its own (18–100 px on a 1280-px player).
-    // Linked, the original takes the translation's size.
-    if (typeof changes.linkSizes === 'boolean') next.linkSizes = changes.linkSizes;
-    for (const key of ['fontSize', 'originalFontSize']) if (Number.isFinite(changes[key])) next[key] = Math.max(18, Math.min(100, Math.round(changes[key])));
-    if (next.linkSizes) next.originalFontSize = next.fontSize;
+    // Size of both lines: 18–100 px on a picture 720 px high (it scales with the picture).
+    if (Number.isFinite(changes.fontSize)) next.fontSize = Math.max(18, Math.min(100, Math.round(changes.fontSize)));
+    // What is shown: both lines, the translation only, or the original only (nothing is translated).
+    if (['both', 'translation', 'original'].includes(changes.display)) next.display = changes.display;
+    // Height above the bottom, a fraction of the picture (0 = the bottom): dragging the preview in
+    // Settings or Move back to the bottom; dragging on a video saves through savePosition.
+    if (Number.isFinite(changes.subtitleOffset)) next.subtitleOffset = Math.max(0, Math.min(.85, changes.subtitleOffset));
     // Playback speed: 0.5× to 2× in steps of 0.05.
     if (Number.isFinite(changes.playbackRate)) next.playbackRate = Math.max(0.5, Math.min(2, Math.round(changes.playbackRate * 20) / 20));
     // Shadowing: pause after each line; play each line 1, 2, 3 or 5 times, or 0: until the viewer moves on.
@@ -204,7 +211,7 @@ function translateWindow(message, sender) {
     cancel.throwIfAborted();
     if (missing.length) await checkTrackStorage(request.sourceHash);
     if (!missing.length || s.provider === 'builtin') return { segments: cached.filter(Boolean), missing, cached: !missing.length };
-    if (s.provider !== 'chatgpt' && !p.key && s.provider !== 'custom') throw Object.assign(new Error('Add your API key in Translator settings'), { needsUser: true });
+    if (s.provider !== 'chatgpt' && !p.key && s.provider !== 'custom') throw Object.assign(new Error('Add your API key in Settings.'), { needsUser: true });
     // Each line gets its own translation. Only the translator's call has a time limit: a reply that
     // came in time is saved however long the save waits behind other writes (it was paid for).
     const timeout = AbortSignal.any([cancel, AbortSignal.timeout(s.provider === 'chatgpt' ? 100000 : 25000)]);
@@ -271,10 +278,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     const [allowed, handle] = HANDLERS[message.type];
     if (allowed !== from && !(allowed === 'any' && from !== 'callback')) throw new Error(REFUSED[allowed]);
     return handle(message, sender);
-  })().then(data => respond({ ok: true, data }), error => respond({ ok: false, error: error.name === 'TimeoutError' ? 'Translation timed out. Retry or choose a faster model.' : error.message,
+  })().then(data => respond({ ok: true, data }), error => respond({ ok: false, error: error.name === 'TimeoutError' ? 'The translator took too long to answer.' : error.message,
     // Aborted by a reset, a newer request or a settings change: nothing for the viewer to see.
     code: error.name === 'AbortError' ? 'cancelled' : error.code || '', needsUser: !!error.needsUser,
-    ...(error.code === 'subtitle_response_invalid' ? { diagnostic: error.diagnostic } : {}) }));
+    ...(error.diagnostic ? { diagnostic: error.diagnostic } : {}) }));
   return true;
 });
+// A first install opens the welcome: choose a language, pin the button, play a video.
+chrome.runtime.onInstalled.addListener(({ reason }) => { if (reason === 'install') void chrome.tabs.create({ url: chrome.runtime.getURL('settings.html#welcome') }); });
 chrome.tabs.onRemoved.addListener(tabId => { for (const [client, controller] of active) if (client.startsWith(`tab-${tabId}-`)) { controller.abort(); active.delete(client); } });

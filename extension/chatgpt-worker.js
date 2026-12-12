@@ -24,7 +24,7 @@ self.onmessage = async ({ data: { id, command, args } }) => {
     }
     self.postMessage({ id, ok: true, data, metadata: client.metadata() });
   } catch (error) {
-    self.postMessage({ id, ok: false, error: { message: error.name === 'TimeoutError' ? 'ChatGPT took too long. Retry this subtitle batch.' : error.message, code: error.code || '', status: error.status || 0, needsUser: !!error.needsUser,
+    self.postMessage({ id, ok: false, error: { message: error.name === 'TimeoutError' ? 'ChatGPT took too long to answer.' : error.message, code: error.code || '', status: error.status || 0, needsUser: !!error.needsUser,
       ...(error.code === 'subtitle_response_invalid' ? { diagnostic: error.diagnostic } : {}) }, metadata: client?.metadata() });
   } finally { controllers.delete(id); }
 };

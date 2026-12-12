@@ -531,7 +531,7 @@ test('after a seek while paused, a Disney bar that no longer changes is taken on
 // Measured on Disney+ (2026-10-10): after a reload the film played for two minutes with all
 // translations loaded and no subtitle, because the controls were never asked for on a fresh page.
 // One synthetic pointer move on the video revealed them at once.
-test('a fresh Disney page asks for the controls itself and keeps asking, less and less often', () => {
+test('a fresh Disney page asks for the controls itself, less and less often, then stops', () => {
   const p = profile('https://www.disneyplus.com/play/film');
   let clock = 0; p.Date = { now: () => clock };
   p.MouseEvent = class { constructor(type, init) { this.type = type; Object.assign(this, init); } };
@@ -540,8 +540,8 @@ test('a fresh Disney page asks for the controls itself and keeps asking, less an
   assert.ok(Number.isNaN(p.SubtitleSite.subtitleTime(movie)));
   assert.deepEqual(moves, [[0, 'mousemove']], 'the first poll of a fresh page already asks');
   for (clock = 150; clock <= 120000; clock += 150) p.SubtitleSite.subtitleTime(movie);
-  assert.ok(moves.length >= 8 && moves.length <= 14, `asks on through two minutes, with growing pauses (${moves.length} times)`);
-  assert.ok(moves.at(-1)[0] - moves.at(-2)[0] <= 30000);
+  assert.equal(moves.length, 6, `asks 6 times with growing pauses, then stops (${moves.length} times)`);
+  assert.ok(moves.at(-1)[0] < 40000 && moves.at(-1)[0] - moves.at(-2)[0] <= 16500);
 });
 
 // Seen on Disney+ (2026-10-10): the Hive element reported a duration of 133.3 s on a 50-minute

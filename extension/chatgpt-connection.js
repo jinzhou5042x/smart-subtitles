@@ -59,8 +59,8 @@ export function beginLogin(args) {
 }
 async function startLogin(args, attempt) {
   const signal = attempt.controller.signal;
-  const timeout = setTimeout(() => attempt.controller.abort(new Error('Could not open ChatGPT. Please try again.')), 15000);
-  const step = async promise => { const value = await withDeadline(promise, 15000, 'Could not open ChatGPT. Please try again.', signal); signal.throwIfAborted(); return value; };
+  const timeout = setTimeout(() => attempt.controller.abort(new Error('Could not open ChatGPT. Try again.')), 15000);
+  const step = async promise => { const value = await withDeadline(promise, 15000, 'Could not open ChatGPT. Try again.', signal); signal.throwIfAborted(); return value; };
   try {
     if (!await step(chrome.permissions.contains(CHATGPT_PERMISSIONS))) throw new Error('Allow the Chrome connection to open ChatGPT.');
     const state = await step(chatgpt('status'));
@@ -107,9 +107,9 @@ export async function cancelLogin(message = '') {
 }
 export async function focusLogin() {
   const state = await chatgpt('status');
-  if (!state.login) throw new Error('The sign-in page has closed. Start sign-in again.');
+  if (!state.login) throw new Error('The sign-in page was closed. Start sign-in again.');
   try { const tab = await chrome.tabs.update(state.login.tabId, { active: true }); await chrome.windows.update(tab.windowId, { focused: true }); }
-  catch { await cancelLogin('The sign-in page has closed. Please try again.'); throw new Error(loginError); }
+  catch { await cancelLogin('The sign-in page has closed. Try again.'); throw new Error(loginError); }
 }
 export async function finishLogin(sender, params) {
   if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0 || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('auth-callback.html')) throw new Error('Unexpected sign-in callback.');
@@ -117,8 +117,8 @@ export async function finishLogin(sender, params) {
   catch (error) { loginError = error.message; throw error; }
   finally { if (!(await chatgpt('status')).pending) await endLogin(sender.tab.id); }
 }
-chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === LOGIN_ALARM) void cancelLogin('Sign-in expired. Please try again.').catch(() => {}); });
+chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === LOGIN_ALARM) void cancelLogin('Sign-in expired. Try again.').catch(() => {}); });
 chrome.tabs.onRemoved.addListener(tabId => { void (async () => {
-  if (starting?.tabId === tabId) starting.controller.abort(new Error('The sign-in page was closed. Please try again.'));
-  if (await hasRuntime() && await chatgpt('cancel', { tabId }).catch(() => false)) { loginError = 'The sign-in page was closed. Please try again.'; await endLogin(tabId); }
+  if (starting?.tabId === tabId) starting.controller.abort(new Error('The sign-in page was closed. Try again.'));
+  if (await hasRuntime() && await chatgpt('cancel', { tabId }).catch(() => false)) { loginError = 'The sign-in page was closed. Try again.'; await endLogin(tabId); }
 })().catch(() => {}); });

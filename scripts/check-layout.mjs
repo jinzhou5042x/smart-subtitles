@@ -17,7 +17,7 @@ const id = new URL(worker.url()).hostname;
 // Every leaf with text, and every control, compared with every other: overlapping boxes, text wider
 // than its box, and boxes outside the page.
 const inspect = () => {
-  const visible = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.closest('[hidden]'); };
+  const visible = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none' && !e.closest('[hidden]') && !e.closest('details:not([open]) > :not(summary)'); };
   const name = e => `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}${e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : ''} "${(e.textContent || e.value || '').trim().slice(0, 30)}"`;
   const items = [...document.querySelectorAll('button,a,label,input,select,output,kbd,span,p,h1,h2,h3,strong,small,em,b')].filter(e => visible(e) && (e.matches('button,a,input,select,output') || [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())));
   const problems = [];
@@ -28,6 +28,8 @@ const inspect = () => {
     const text = range.getBoundingClientRect(), box = e.getBoundingClientRect();
     if (!e.matches('select,input') && text.width > 0 && (text.left < box.left - 1 || text.right > box.right + 1)) problems.push(`text outside its box: ${name(e)} (${Math.round(text.width)} > ${Math.round(box.width)})`);
     if (e.scrollWidth > e.clientWidth + 1 && !e.matches('select,input')) problems.push(`overflows: ${name(e)} (${e.scrollWidth} > ${e.clientWidth})`);
+    // Text clamped to a number of rows: its end must not be cut off.
+    if (getComputedStyle(e).webkitLineClamp !== 'none' && e.scrollHeight > e.clientHeight + 1) problems.push(`cut off: ${name(e)} (${e.scrollHeight} > ${e.clientHeight})`);
     const r = e.getBoundingClientRect();
     if (r.right > document.documentElement.clientWidth + 1) problems.push(`off the page: ${name(e)}`);
   }
@@ -55,11 +57,12 @@ async function check(page, label) {
   report.push([label, problems]);
 }
 
-for (const scheme of ['light', 'dark']) for (const width of [900, 420]) {
+for (const scheme of ['light', 'dark']) for (const width of [1400, 1100, 900, 420]) {
   const page = await context.newPage();
   await page.emulateMedia({ colorScheme: scheme });
   await page.setViewportSize({ width, height: 900 });
-  await page.goto(`chrome-extension://${id}/settings.html`); await page.waitForTimeout(600);
+  // With the welcome shown, as on a first install.
+  await page.goto(`chrome-extension://${id}/settings.html#welcome`); await page.waitForTimeout(600);
   await check(page, `settings-${scheme}-${width}`);
   // Each translator opened in turn: only one may be open, and each detail must lay out.
   const rows = await page.locator('[data-provider]').all();
@@ -83,7 +86,7 @@ for (const scheme of ['light', 'dark']) {
   await page.setViewportSize({ width: 360, height: 600 });
   await page.goto(`chrome-extension://${id}/popup.html`); await page.waitForTimeout(600);
   await check(page, `popup-${scheme}`);
-  await page.evaluate(() => { for (const e of document.querySelectorAll('[hidden]')) e.hidden = false; document.getElementById('toast').textContent = 'Click again to translate this video from the start. Uses your OpenAI quota.'; document.getElementById('detail').textContent = 'Retry. If that does not help, reload the video.'; });
+  await page.evaluate(() => { for (const e of document.querySelectorAll('[hidden]')) e.hidden = false; document.getElementById('keys').open = true; document.getElementById('confirmText').textContent = 'Delete this video’s 1,240 saved translated lines and translate it again from where you are? OpenAI bills you for it again.'; document.getElementById('toast').textContent = 'Downloading 12,240 lines (10,000 translated). Options: Settings → Text download.'; document.getElementById('detail').textContent = 'Retry. If that does not help, reload the video.'; });
   await check(page, `popup-${scheme}-everything`);
   await page.close();
 }

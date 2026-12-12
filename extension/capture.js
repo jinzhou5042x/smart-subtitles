@@ -385,10 +385,15 @@
     }
     visit(data);
   }
+  // Every finished request, for an adapter that recognises its player's own files by address
+  // (adapter.response(url, page, api, body)), so it does not wait for the next scan. body() gives the
+  // response's text (a promise); call it at once, inside response(), or not at all.
+  const seen = (url, at, body) => { try { captureAdapter?.response?.(url, at, captureAPI, body); } catch { /* never in the player's way */ } };
   window.fetch = function (...args) {
     const page = here(), result = Reflect.apply(fetchOriginal, this, args);
     result.then(response => {
       if (!response.ok || Number(response.headers.get('content-length') || 0) > 5_000_000) return;
+      seen(response.url, page, () => response.clone().text());
       const mime = response.headers.get('content-type') || '', kind = responseKind(response.url, mime);
       if (kind === 'subtitle') response.clone().text().then(text => publish(response.url, text, page)).catch(() => {});
       else if (kind === 'manifest') response.clone().text().then(text => inspect(response.url, text, page, mime)).catch(() => {});
@@ -400,6 +405,8 @@
     this.addEventListener('load', () => {
       const request = requests.get(this); if (!request || this.status < 200 || this.status >= 300) return;
       const url = this.responseURL || request.url, mime = this.getResponseHeader('content-type') || '', kind = responseKind(url, mime);
+      const xhr = this;
+      seen(url, request.page, async () => (typeof xhr.response === 'string' ? xhr.response : xhr.responseType === 'json' ? JSON.stringify(xhr.response) : xhr.responseType === 'arraybuffer' ? new TextDecoder().decode(xhr.response) : xhr.responseText));
       try {
         if (kind === 'subtitle') {
           if (!this.responseType || this.responseType === 'text') publish(url, this.responseText, request.page);
@@ -446,7 +453,7 @@
   window.addEventListener('popstate', () => { navigatedAt = performance.now(); });
   function postTimeline() {
     const page = here(), found = active && globalThis.SubtitleSites.watching(location.href) && timelines.get(page);
-    if (found) window.postMessage({ type: `smart-subtitles-${service}-timeline`, page, periods: found.periods, ads: found.ads || [], duration: found.duration }, location.origin);
+    if (found) window.postMessage({ type: `smart-subtitles-${service}-timeline`, page, periods: found.periods, ads: found.ads || [], duration: found.duration, mediaDuration: found.mediaDuration || 0 }, location.origin);
   }
   setInterval(postTimeline, 1000);
   const seconds = value => { const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(value || ''); return m ? (+(m[1] || 0)) * 86400 + (+(m[2] || 0)) * 3600 + (+(m[3] || 0)) * 60 + (+(m[4] || 0)) : NaN; };

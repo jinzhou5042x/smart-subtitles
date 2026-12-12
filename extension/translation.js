@@ -19,10 +19,10 @@ export function validateSegments(segments, cues) {
     invalidText: Array.isArray(segments) ? segments.filter(segment => typeof segment?.text !== 'string' || !segment.text.trim() || segment.text.length > 6000).length : 0,
     outOfOrder: ids.filter((id, i) => id !== cues[i]?.id).length };
   if (!Array.isArray(segments) || segments.length !== cues.length) throw responseError(
-    `The translator returned an incomplete subtitle window (expected ${cues.length} lines, received ${Array.isArray(segments) ? segments.length : 'no segment array'}).`, { ...diagnostic, reason: 'count_mismatch' });
+    'The translator’s reply did not match the subtitle lines.', { ...diagnostic, reason: 'count_mismatch' });
   return cues.map((cue, i) => {
     const s = segments[i];
-    if (s?.sourceIds?.length !== 1 || s.sourceIds[0] !== cue.id || typeof s.text !== 'string' || !s.text.trim() || s.text.length > 6000) throw responseError('The translator changed subtitle IDs or returned empty text.', { ...diagnostic, reason: 'invalid_segments' });
+    if (s?.sourceIds?.length !== 1 || s.sourceIds[0] !== cue.id || typeof s.text !== 'string' || !s.text.trim() || s.text.length > 6000) throw responseError('The translator’s reply did not match the subtitle lines.', { ...diagnostic, reason: 'invalid_segments' });
     return { sourceIds: [cue.id], text: s.text.trim(), start: cue.start, end: cue.end };
   });
 }
@@ -58,11 +58,11 @@ export const subtitlePrompt = (request, target) => JSON.stringify({ targetLangua
 // Alone in its request it is accepted: a song, a name or a title is often meant to stay English.
 const words = text => text.toLowerCase().match(/[a-z']+/g) || [], letters = text => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 export function parseModelSegments(text, cues, target = '') {
-  if (typeof text !== 'string') throw responseError('The model returned no text.', { stage: 'model_output', reason: 'no_text', expected: cues.length, received: null });
+  if (typeof text !== 'string') throw responseError('The translator returned an empty reply.', { stage: 'model_output', reason: 'no_text', expected: cues.length, received: null });
   let parsed;
   try { parsed = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); }
-  catch { throw responseError('The model returned invalid JSON. Retry or choose another model.', { stage: 'model_output', reason: 'invalid_json', expected: cues.length, received: null, outputChars: text.length }); }
-  if (!Array.isArray(parsed?.segments)) throw responseError(`The model response has no segments array (expected ${cues.length} lines).`, {
+  catch { throw responseError('The translator’s reply could not be read.', { stage: 'model_output', reason: 'invalid_json', expected: cues.length, received: null, outputChars: text.length }); }
+  if (!Array.isArray(parsed?.segments)) throw responseError('The translator’s reply did not match the subtitle lines.', {
     stage: 'model_output', reason: 'missing_segments_array', expected: cues.length, received: null, outputChars: text.length,
     rootType: Array.isArray(parsed) ? 'array' : parsed === null ? 'null' : typeof parsed,
     segmentsType: parsed?.segments === null ? 'null' : typeof parsed?.segments });
@@ -70,7 +70,7 @@ export function parseModelSegments(text, cues, target = '') {
   try { segments = validateSegments(parsed.segments.map(s => ({ sourceIds: [s?.id], text: s?.text })), cues); }
   catch (error) { if (error.diagnostic) error.diagnostic.outputChars = text.length; throw error; }
   const copied = cues.length > 1 && target && !/^en\b/i.test(target) ? segments.filter((s, i) => words(cues[i].text).length >= 4 && letters(s.text) === letters(cues[i].text)).length : 0;
-  if (copied) throw responseError(`The translator returned ${copied} line${copied > 1 ? 's' : ''} in English instead of translating ${copied > 1 ? 'them' : 'it'}.`, { stage: 'model_output', reason: 'untranslated', expected: cues.length, received: segments.length, copied, outputChars: text.length });
+  if (copied) throw responseError('The translator left some lines in English.', { stage: 'model_output', reason: 'untranslated', expected: cues.length, received: segments.length, copied, outputChars: text.length });
   return segments;
 }
 // The reply every model is held to, for providers that can enforce a JSON schema.
@@ -81,7 +81,8 @@ const SEGMENTS_SCHEMA = { type: 'object', additionalProperties: false, required:
 const openaiReasoning = model => /^gpt-6/.test(model);                                 // reasoning.effort 'low' is accepted
 const claudeSchema = model => /^claude-(?:haiku|sonnet|opus|fable)-(?:4-[5-9]|5)/.test(model);  // output_config.format
 const claudeEffort = model => /^claude-(?:haiku|sonnet|opus|fable)-5/.test(model);       // output_config.effort
-const fail = (message, needsUser) => Object.assign(new Error(message), { needsUser });
+// `diagnostic` (HTTP status, the provider's code) goes to Copy diagnostics, not on screen.
+const fail = (message, needsUser, diagnostic) => Object.assign(new Error(message), { needsUser, ...(diagnostic ? { diagnostic } : {}) });
 const safeCode = value => typeof value === 'string' && /^[\w.-]{1,80}$/.test(value) ? value : '';
 
 // Builds one request for the provider's documented API.
@@ -92,7 +93,7 @@ function requestFor(provider, base, profile, request, target) {
     return { url: base, headers, body: { q: request.cues.map(c => oneLine(c.text)), source: 'en', target, format: 'text' } };
   }
   const model = profile.model || PROVIDERS[provider].model;
-  if (!model) throw fail('Choose a model in Translator settings', true);
+  if (!model) throw fail('Choose a model in Settings.', true);
   const prompt = subtitlePrompt(request, target), instructions = subtitleInstructions;
   // The chosen level for a listed model; '' for one entered by name.
   const effort = effortFor(provider, model, profile.effort);
@@ -123,7 +124,8 @@ async function failure(provider, response) {
   const status = response.status, data = await readJSON(response, 20000).catch(() => ({}));
   const error = data.error || {}, code = safeCode(error.code) || safeCode(data.code) || safeCode(error.type);
   const reason = safeCode(error.errors?.[0]?.reason) || safeCode(error.details?.find(d => d.reason)?.reason);
-  const name = PROVIDERS[provider].name, says = (text, needsUser) => fail(`${name}: ${text} (HTTP ${status}${code || reason ? `, ${code || reason}` : ''}).`, needsUser);
+  // Each message says what happened and what to do; whether it is retried is said by the popup.
+  const name = PROVIDERS[provider].short, says = (text, needsUser) => fail(`${name}: ${text}.`, needsUser, { stage: 'http', status, code: code || reason || '' });
   if (provider === 'openai' && status === 429 && (error.type === 'insufficient_quota' || /credit_balance|spend_limit|usage_limit|quota/.test(code))) return says('your credit or spending limit is used up. Check billing on platform.openai.com', true);
   if (provider === 'claude' && status === 429 && !response.headers.get('retry-after')) return says('your spending limit for this month is reached. Check your Claude Console', true);
   if (provider === 'qwen') {
@@ -134,36 +136,36 @@ async function failure(provider, response) {
     if (code === 'ModelNotFound') return says('this model is not available in this region. Check the model name', true);
   }
   if (provider === 'google' && status === 403) {
-    if (/^(?:rateLimitExceeded|userRateLimitExceeded|RATE_LIMIT_EXCEEDED)$/.test(reason)) return says('rate limit reached. Retrying shortly', false);
+    if (/^(?:rateLimitExceeded|userRateLimitExceeded|RATE_LIMIT_EXCEEDED)$/.test(reason)) return says('rate limit reached; it passes in a moment', false);
     if (/dailyLimitExceeded|RESOURCE_QUOTA_EXCEEDED/.test(reason)) return says('the daily quota is used up. Raise it in Google Cloud or try tomorrow', true);
     if (/SERVICE_DISABLED|accessNotConfigured|API_KEY_SERVICE_BLOCKED/.test(reason)) return says('the Cloud Translation API is not enabled for this key. Enable it in Google Cloud', true);
     if (/BILLING_DISABLED|billing/i.test(reason)) return says('billing is not enabled for this Google Cloud project', true);
   }
   if (status === 402) return says('your balance or billing needs attention', true);
-  if (status === 401 || status === 403 || /API_KEY_INVALID/.test(reason)) return says('the key was not accepted. Check it in Translator settings', true);
-  if (status === 404) return says('the model or address was not found. Check them in Translator settings', true);
-  if (status === 400 || status === 422) return says('the request was refused. Check the model name in Translator settings', true);
-  if (status === 429) return says('rate limit reached. Retrying shortly', false);
-  return says('the service is busy or unavailable. Retrying shortly', false);
+  if (status === 401 || status === 403 || /API_KEY_INVALID/.test(reason)) return says('the key was not accepted. Check it in Settings', true);
+  if (status === 404) return says('the model or address was not found. Check them in Settings', true);
+  if (status === 400 || status === 422) return says('the request was refused. Check the model name in Settings', true);
+  if (status === 429) return says('rate limit reached; it passes in a moment', false);
+  return says('the service is busy or unavailable', false);
 }
 
 // The model's text from a successful response, or why there is none.
 function replyText(provider, data) {
   if (provider === 'openai') {
-    if (data.status === 'incomplete') throw fail(`OpenAI API stopped early (${safeCode(data.incomplete_details?.reason) || 'incomplete'}). Retrying.`, false);
+    if (data.status === 'incomplete') throw fail('OpenAI stopped before finishing this part.', false, { stage: 'model_output', reason: safeCode(data.incomplete_details?.reason) || 'incomplete' });
     const content = (data.output || []).filter(o => o.type === 'message' || !o.type).flatMap(o => o.content || []);
-    if (content.some(c => c.type === 'refusal')) throw fail('OpenAI API declined to translate this part.', false);
+    if (content.some(c => c.type === 'refusal')) throw fail('OpenAI declined to translate this part.', false);
     return content.filter(c => c.type === 'output_text').map(c => c.text).join('');
   }
   if (provider === 'claude') {
-    if (data.stop_reason === 'max_tokens') throw fail('Claude API stopped before finishing this part. Retrying.', false);
-    if (data.stop_reason === 'refusal') throw fail('Claude API declined to translate this part.', false);
+    if (data.stop_reason === 'max_tokens') throw fail('Claude stopped before finishing this part.', false);
+    if (data.stop_reason === 'refusal') throw fail('Claude declined to translate this part.', false);
     return (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
   }
   const choice = data.choices?.[0];
-  if (choice?.finish_reason === 'length') throw fail(`${PROVIDERS[provider].name} stopped before finishing this part. Retrying.`, false);
+  if (choice?.finish_reason === 'length') throw fail(`${PROVIDERS[provider].short} stopped before finishing this part.`, false);
   // DeepSeek documents that JSON mode may occasionally return empty content.
-  if (!choice?.message?.content?.trim()) throw fail(`${PROVIDERS[provider].name} returned an empty reply. Retrying.`, false);
+  if (!choice?.message?.content?.trim()) throw fail(`${PROVIDERS[provider].short} returned an empty reply.`, false);
   return choice.message.content;
 }
 
@@ -174,7 +176,7 @@ export async function translateRemote(settings, profile, request, signal, fetche
   if (!response.ok) throw await failure(provider, response);
   const data = await readJSON(response); let segments;
   if (provider === 'google') {
-    if (data.data?.translations?.length !== request.cues.length) throw new Error('Google returned an incomplete translation');
+    if (data.data?.translations?.length !== request.cues.length) throw new Error('Google Cloud: the reply did not match the subtitle lines.');
     segments = data.data.translations.map((t, i) => ({ sourceIds: [request.cues[i].id], text: oneLine(decode(t.translatedText)) }));
   } else segments = parseModelSegments(replyText(provider, data), request.cues, settings.target);
   return { segments: validateSegments(segments, request.cues), usage: provider === 'google' ? { characters: request.cues.reduce((n, c) => n + [...oneLine(c.text)].length, 0) } : data.usage || {} };

@@ -94,3 +94,10 @@ test('every subtitle exports as its own block, even when two share a translation
   assert.equal(text.split('谢谢。').length - 1, 2);
   assert.match(text, /\[00:00:00\.000 --> 00:00:02\.000\]\r\nThank you\.\r\n谢谢。\r\n\r\n\[00:00:02\.000 --> 00:00:04\.000\]/);
 });
+
+test('the file is named after the title, without the tab count or the site name', () => {
+  const name = title => bilingualText({ title, cues: [{ text: 'a', start: 0, end: 1 }] }).filename;
+  assert.equal(name('(3) The Crash Is The Plan - YouTube'), 'The Crash Is The Plan - en.txt');
+  assert.equal(name('Severance | Apple TV+'), 'Severance - en.txt');
+  assert.equal(name('Spider-Man - Far From Home'), 'Spider-Man - Far From Home - en.txt');
+});

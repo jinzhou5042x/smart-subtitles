@@ -3,9 +3,21 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Settings · Smart Subtitles</title><link rel="stylesheet" href="settings.css"></head>
 <body>
 <main class="shell">
-  <header class="top"><img class="logo" src="icon.svg" alt="" width="32" height="32"><h1>Smart Subtitles</h1><span id="version" class="version"></span></header>
+  <header class="top"><img class="logo" src="icon.svg" alt="" width="32" height="32"><h1>Smart Subtitles <span class="page">Settings</span></h1><span id="version" class="version"></span></header>
+  <p id="pageError" class="feedback" data-tone="error" role="alert" hidden></p>
 
-  <section aria-labelledby="translatorHeading">
+  <section id="welcome" class="welcome" aria-labelledby="welcomeHeading" hidden>
+    <h2 id="welcomeHeading">Welcome</h2>
+    <p class="intro">Your language above the English line, on videos with English subtitles. Three steps:</p>
+    <ol class="steps">
+      <li><strong>Choose your language</strong> below, under Translation.</li>
+      <li><strong>Pin Smart Subtitles</strong>: click the puzzle piece (🧩) at the top right of Chrome, then the pin beside Smart Subtitles. Its button shows what is happening on each video.</li>
+      <li><strong>Play a video</strong> with English subtitles on <span id="siteList"></span>. Subtitles start on their own (the first time with Chrome, click the green button on the video so Chrome can download your language).</li>
+    </ol>
+    <div class="actions"><button id="welcomeDone" type="button" class="secondary">Got it</button></div>
+  </section>
+
+  <section class="main" aria-labelledby="translatorHeading">
     <h2 id="translatorHeading">Translation</h2>
     <div class="group">
       <div class="item"><label for="target">Translate into</label><select id="target" class="inline"></select></div>
@@ -22,27 +34,27 @@
         <div id="loginPanel" class="login" data-state="idle" aria-live="polite" aria-atomic="true">
           <p class="login-title"><span class="indicator" aria-hidden="true"></span><strong id="accountStatus">Connect your ChatGPT account</strong></p>
           <p id="loginDetail" class="note"></p>
+          <p class="fine" id="personalNote">Personal plans only: work workspaces (Business, Enterprise, Edu) do not let apps use their plan. <a href="https://github.com/jinzhou5042x/smart-subtitles#work-accounts-chatgpt-business-enterprise-edu" target="_blank" rel="noopener">Why&nbsp;↗</a></p>
           <div class="actions"><button id="signin" type="button" class="primary">Continue with ChatGPT</button><button id="returnLogin" type="button" class="primary" hidden>Return to sign-in</button><button id="cancelLogin" type="button" class="link" hidden>Cancel</button><button id="otherAccount" type="button" class="link" hidden>Use a different account</button></div>
-          <p class="fine" id="personalNote">Personal plans only. <a href="https://github.com/jinzhou5042x/smart-subtitles#work-accounts-chatgpt-business-enterprise-edu" target="_blank" rel="noopener">Why&nbsp;↗</a></p>
         </div>
         <div id="chatgptReady" class="fields" hidden>
           <div class="field"><label for="account">Account</label><select id="account"></select></div>
           <div class="field"><label for="chatgptModel">Model</label><select id="chatgptModel"></select></div>
-          <div class="field" id="effortRow"><label for="chatgptEffort">Effort</label><select id="chatgptEffort"></select></div>
-          <div class="actions"><button id="testChatgpt" type="button" class="secondary">Test</button><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Usage&nbsp;↗</a><button id="signout" type="button" class="link push">Sign out</button></div>
+          <div class="field" id="effortRow"><label for="chatgptEffort">Thinking</label><select id="chatgptEffort" aria-describedby="chatgptEffortHint"></select><span class="hint" id="chatgptEffortHint">More thinking is slower and uses more of your plan.</span></div>
+          <div class="actions" id="chatgptActions"><button id="testChatgpt" type="button" class="secondary">Test</button><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Usage&nbsp;↗</a><button id="addAccount" type="button" class="link">Add another account</button><button id="signout" type="button" class="link push">Sign out</button></div>
         </div>
       </div>
 
       <form class="panel" id="cloud" hidden novalidate>
-        <div class="fields">
+        <div class="fields" id="cloudFields">
           <div class="field" id="keyRow"><label for="key">API key</label><div class="stack"><p id="keySaved" class="saved" hidden><span id="keyMask"></span><span class="key-actions"><button id="changeKey" type="button" class="link">Change</button><button id="remove" type="button" class="link">Remove</button></span></p><input id="key" type="password" autocomplete="new-password" spellcheck="false"><span class="hint" id="keyHint"><a id="guide" target="_blank" rel="noopener">Get a key&nbsp;↗</a><button id="cancelKey" type="button" class="link" hidden>Cancel</button></span></div></div>
-          <div class="field" id="modelRow"><label for="modelChoice">Model</label><div class="stack"><select id="modelChoice"></select><input id="model" autocomplete="off" spellcheck="false" placeholder="Model name from your provider" aria-label="Model name"></div></div>
-          <div class="field" id="cloudEffortRow"><label for="cloudEffort">Effort</label><select id="cloudEffort"></select></div>
+          <div class="field" id="modelRow"><label for="modelChoice">Model</label><div class="stack"><select id="modelChoice"></select><input id="model" autocomplete="off" spellcheck="false" placeholder="Model name from your provider" aria-label="Model name"><span class="hint" id="modelHint"></span></div></div>
+          <div class="field" id="cloudEffortRow"><label for="cloudEffort">Thinking</label><select id="cloudEffort" aria-describedby="cloudEffortHint"></select><span class="hint" id="cloudEffortHint">More thinking is slower and costs more.</span></div>
           <div class="field" id="regionRow"><label for="region">Region</label><select id="region"></select></div>
           <div class="field" id="endpointRow"><label for="baseUrl">Server</label><div class="stack"><input id="baseUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://your-provider.example/v1"><span id="endpointHelp" class="hint"></span></div></div>
         </div>
+        <p class="secure" id="secure"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7V5.2a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z"/></svg><span><span id="secureText"></span> <a href="legal.html#api-keys" target="_blank">How&nbsp;↗</a></span></p>
         <div class="actions"><button id="connect" class="primary" type="submit">Connect</button><button id="removeSetup" type="button" class="link push" hidden>Remove</button></div>
-        <p class="secure"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7V5.2a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z"/></svg><span><span id="secureText"></span> <a href="legal.html#api-keys" target="_blank">How&nbsp;↗</a></span></p>
       </form>
 
       <div class="actions" id="useRow" hidden><button type="button" class="primary" id="use">Use</button></div>
@@ -51,42 +63,45 @@
     </div>
   </section>
 
+  <div class="side">
   <section aria-labelledby="subtitlesHeading">
     <h2 id="subtitlesHeading">Subtitles</h2>
     <div class="group">
-      <div class="item"><label id="fontSizeLabel" for="fontSize" data-linked="Subtitle size" data-separate="Translation size">Subtitle size</label><div class="range"><input id="fontSize" type="range" min="18" max="100"><output id="fontSizeValue" for="fontSize"></output><button id="linkSizes" class="size-link" type="button" aria-label="Same size for translation and original" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.6 11.4a3 3 0 0 0 4.2 0l2.4-2.4a3 3 0 0 0-4.2-4.2l-1 1M11.4 8.6a3 3 0 0 0-4.2 0L4.8 11a3 3 0 0 0 4.2 4.2l1-1"/></svg></button></div></div>
-      <div class="item" id="originalSizeRow" hidden><label for="originalFontSize">Original size</label><div class="range"><input id="originalFontSize" type="range" min="18" max="100"><output id="originalFontSizeValue" for="originalFontSize"></output></div></div>
-      <figure class="preview" aria-label="Preview">
-        <div class="screen" id="preview"><p class="line translated" id="previewTranslated" dir="auto"></p><p class="line original" id="previewOriginal">I don’t think we should go there tonight.</p></div>
-        <figcaption>As it looks on a 1280-pixel-wide player. Drag the subtitles on the video to move them.</figcaption>
+      <div class="item"><label for="display"><span>Show</span><span class="sub" id="displayHint"></span></label><select id="display" class="inline"><option value="both">Translation and original</option><option value="translation">Translation only</option><option value="original">Original only</option></select></div>
+      <div class="item"><label for="fontSize">Size</label><div class="range"><button id="fontSizeDown" class="step" type="button" aria-label="Smaller subtitles">−</button><input id="fontSize" type="range" min="18" max="100" step="2"><button id="fontSizeUp" class="step" type="button" aria-label="Larger subtitles">+</button><output id="fontSizeValue" for="fontSize" aria-hidden="true"></output></div></div>
+      <figure class="preview" aria-label="Preview of the subtitles on a video">
+        <div class="screen" id="preview"></div>
+        <figcaption>Subtitles grow and shrink with the video. Drag them up or down, here or on a video, to move them. <button id="resetPosition" type="button" class="link">Move back to the bottom</button></figcaption>
       </figure>
     </div>
     <p id="subtitlesResult" class="feedback" role="status" aria-live="polite"></p>
   </section>
 
   <section aria-labelledby="exportHeading">
-    <h2 id="exportHeading">TXT export</h2>
-    <p class="intro">Download from the <svg class="glyph" viewBox="0 0 20 20" aria-label="download"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg> button in the popup.</p>
+    <h2 id="exportHeading">Text download</h2>
+    <p class="intro">Download a video’s subtitles with the <svg class="glyph" viewBox="0 0 20 20" role="img" aria-label="download"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg> button in the popup. The file includes:</p>
     <div class="group">
-      <div class="item"><label for="exportTimestamps"><span>Include timestamps</span><span class="sub">Each subtitle with its start and end time.</span></label><span class="switch"><input id="exportTimestamps" type="checkbox" role="switch"><span aria-hidden="true"></span></span></div>
-      <div class="item"><label for="exportTranslation"><span>Include translation</span><span class="sub">The translation under each original line.</span></label><span class="switch"><input id="exportTranslation" type="checkbox" role="switch"><span aria-hidden="true"></span></span></div>
+      <div class="item"><label for="exportTimestamps"><span>Times</span><span class="sub">Each line with its start and end time.</span></label><span class="switch"><input id="exportTimestamps" type="checkbox" role="switch"><span aria-hidden="true"></span></span></div>
+      <div class="item"><label for="exportTranslation"><span>Translation</span><span class="sub">The translation under each original line.</span></label><span class="switch"><input id="exportTranslation" type="checkbox" role="switch"><span aria-hidden="true"></span></span></div>
     </div>
-    <p class="hint below">With both off, the original text reads as paragraphs of about 100 words.</p>
+    <p class="hint below">With both off, the original reads as paragraphs of about 100 words.</p>
     <p id="exportResult" class="feedback" role="status" aria-live="polite"></p>
   </section>
 
   <section aria-labelledby="databaseHeading">
-    <h2 id="databaseHeading">Saved subtitles</h2>
-    <p class="intro">Reloading a video reuses its saved translations instead of translating again.</p>
+    <h2 id="databaseHeading">Saved translations</h2>
+    <p class="intro">Opening a video again reuses its saved translations instead of translating it again.</p>
     <div class="group">
-      <div class="item"><p class="label"><span>Stored in</span><span class="sub" id="cacheFolderStatus">Checking…</span></p><span class="item-actions"><button id="browserStorage" type="button" class="link" hidden>Use browser</button><button id="reconnectFolder" type="button" class="primary" hidden>Reconnect</button><button id="chooseFolder" type="button" class="secondary">Choose folder…</button></span></div>
-      <div class="item"><p class="label"><span>Translations</span><span class="sub" id="cacheBytes">Checking…</span></p><button id="clear" type="button" class="secondary" aria-haspopup="dialog">Clear…</button></div>
+      <div class="item"><p class="label"><span>Saved in</span><span class="sub" id="cacheFolderStatus">Checking…</span></p><span class="item-actions"><button id="browserStorage" type="button" class="link" hidden>Save in this browser instead</button><button id="reconnectFolder" type="button" class="primary" hidden>Reconnect</button><button id="chooseFolder" type="button" class="secondary">Choose folder…</button></span></div>
+      <div class="item"><p class="label"><span>Saved lines</span><span class="sub" id="cacheBytes">Checking…</span></p><button id="clear" type="button" class="secondary" aria-haspopup="dialog">Clear…</button></div>
     </div>
-    <p class="hint below">A folder keeps originals and translations as readable files outside this browser, grouped by subtitles, language and translator.</p>
+    <p class="hint below">A folder keeps the original subtitles and translations as files outside the browser, so they survive clearing it. Files are named by a code, not by the video’s title.</p>
     <p id="databaseResult" class="feedback" role="status" aria-live="polite"></p>
   </section>
-  <footer><a href="https://github.com/jinzhou5042x/smart-subtitles#readme" target="_blank" rel="noopener">User guide</a><a href="legal.html" target="_blank">Privacy</a><a href="https://github.com/jinzhou5042x/smart-subtitles/issues" target="_blank" rel="noopener">Feedback</a></footer>
+  </div>
+  <footer><a href="https://github.com/jinzhou5042x/smart-subtitles#readme" target="_blank" rel="noopener">User guide</a><a href="legal.html" target="_blank">Terms &amp; privacy</a><a href="https://github.com/jinzhou5042x/smart-subtitles/issues" target="_blank" rel="noopener">Report an issue</a></footer>
 </main>
-<dialog id="clearDialog"><h2>Clear saved translations?</h2><p>Deletes translations from browser storage and your connected database folder. Original subtitle files, sign-ins and keys stay. Videos will be translated again.</p><div class="actions"><button id="cancelClear" type="button" class="secondary">Keep</button><button id="confirmClear" type="button" class="primary destructive">Clear</button></div></dialog>
+<dialog id="clearDialog" aria-labelledby="clearTitle" aria-describedby="clearText"><h2 id="clearTitle">Clear saved translations?</h2><p id="clearText"></p><div class="actions"><button id="cancelClear" type="button" class="secondary">Keep</button><button id="confirmClear" type="button" class="primary destructive">Clear</button></div></dialog>
+<script src="overlay.js"></script>
 <script type="module" src="settings.js"></script>
 </body></html>

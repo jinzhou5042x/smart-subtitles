@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Smart Subtitles",
-  "version": "1.11.0",
-  "description": "Bilingual subtitles for streaming video: your language above the English line, translated by Chrome, ChatGPT or your own API key.",
+  "version": "1.12.4",
+  "description": "Bilingual subtitles for streaming video: your language above the English line, translated by Chrome, your AI plan or your API key.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -128,6 +128,7 @@
         "players/appletv.js",
         "players/paramount.js",
         "tracks.js",
+        "languages.js",
         "builtin.js",
         "session.js",
         "overlay.js",

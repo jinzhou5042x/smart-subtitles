@@ -1,8 +1,16 @@
 // Shared by the isolated content script and Node tests. No dependencies.
 (function (scope) {
   const hash = text => { let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
-  function clean(text) {
-    return String(text).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[\t ]+/g, ' ').trim();
+  // Subtitle text as it is shown: markup tags (<i>, <c.yellow>, <v Bob>, <00:01.000>) removed, then
+  // entities decoded once (so "&amp;lt;" stays "&lt;" and "I <3 you > me" keeps its words). Text a
+  // parser already decoded (TTML) passes `decoded` and is only tidied.
+  const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', lrm: '', rlm: '', hellip: '…', mdash: '—', ndash: '–' };
+  const entity = (whole, name) => name[0] !== '#' ? (ENTITIES[name.toLowerCase()] ?? whole)
+    : (code => Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole)(name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : Number(name.slice(1)));
+  function clean(text, { decoded = false } = {}) {
+    let value = String(text);
+    if (!decoded) value = value.replace(/<\/?[a-zA-Z][^<>]*>|<\d[\d:.]*>/g, '').replace(/&(#\d{1,7}|#[xX][\da-fA-F]{1,6}|[a-zA-Z]{2,8});/g, entity);
+    return value.replace(/[\u200e\u200f]/g, '').replace(/[\t ]+/g, ' ').replace(/ *\n */g, '\n').trim();
   }
   function cue(start, end, text) { text = clean(text); return { id: hash(`${start.toFixed(3)}|${end.toFixed(3)}|${text}`), start, end, text }; }
   function timestamp(s) { const p = s.replace(',', '.').split(':').map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1]; }
@@ -32,9 +40,9 @@
   // What is on screen at `time`. Subtitles that follow one another are written a frame or two
   // apart (0.033 s in 482 of 694 changes of one episode, 2026-10-10); taking that gap literally
   // makes the lines blink off between them. The earlier subtitle is held through a gap of up to
-  // `bridge` seconds. `linger` is how long the player's own captions keep a line after its end
-  // when no other line follows (a fact of each player, measured; site.js): with it the lines leave
-  // the screen together with the player's. Without it a subtitle followed by silence ends when it ends.
+  // `bridge` seconds. `linger` keeps a line on screen after its end while no other line has started:
+  // the player's own measured linger (site.js), or longer so that a bilingual pair (twice the text
+  // of the original alone) can be read to the end. The next line always replaces it.
   function onScreen(cues, time, { bridge = 0.1, linger = 0 } = {}) {
     const now = active(cues, time); if (now.length) return now;
     let ended = -Infinity, next = Infinity;

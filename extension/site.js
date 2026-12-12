@@ -15,6 +15,10 @@
 //                       follows; ours leave with them. 0 until measured (Copy diagnostics, playerCaptions)
 //   nativeCaptions      CSS selector of the player's own caption display, hidden (never switched off)
 //                       while ours are shown; '' where it has not been measured
+//   controlBar          CSS selector of the player's controls while they are on screen (none while
+//                       hidden); our lines move up above them. '' where it has not been measured
+//   controlBarElement(video) the same, for controls a selector cannot reach (a shadow root) or that
+//                  belong to this video's own player
 //   (adapters may define timelineSeconds(), the player's own timeline length, for titleSeconds)
 //   subtitleTime(video, origin)  seconds on the subtitle track's timeline, or NaN: show nothing
 //   awaitingClock(video)         only the viewer can help the clock now (show the prompt)
@@ -32,6 +36,8 @@
 // Everything here lives in the page and is rebuilt from nothing on a reload: no clock, offset
 // or sample is stored anywhere.
 (function (scope) {
+  // Faded out by a parent (opacity is not inherited in the computed style): up to the player's root.
+  const faded = element => { for (let e = element.parentElement, n = 0; e && n < 8; e = e.parentElement, n++) if (Number(getComputedStyle(e).opacity) <= 0.05) return true; return false; };
   const shown = element => {
     const rect = element.getBoundingClientRect(), style = getComputedStyle(element);
     return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0.05;
@@ -75,11 +81,19 @@
   }
 
   const html5 = {
-    id: 'demo', name: 'Video', clockPolicy: 'media-v1', captionLinger: 0, nativeCaptions: '',
+    id: 'demo', name: 'Video', clockPolicy: 'media-v1', captionLinger: 0, nativeCaptions: '', controlBar: '',
     isWatchPage: () => globalThis.SubtitleSites.watching(location.href),
     episodeKey: () => globalThis.SubtitleSites.pageKey(location.href),
     contentVideo: largestVideo,
     overlayParent: () => document.fullscreenElement || document.body,
+    // How much of the picture's bottom the player's controls cover now, in pixels.
+    // rect: the picture as the overlay draws it (on Netflix the <video> is larger and cropped).
+    controlsHeight(video, rect = video?.getBoundingClientRect()) {
+      const bar = this.controlBarElement?.(video) || (this.controlBar && document.querySelector(this.controlBar));
+      if (!bar || !rect || !shown(bar) || faded(bar)) return 0;
+      const picture = rect, top = bar.getBoundingClientRect().top;
+      return Math.max(0, Math.min(picture.height / 3, picture.bottom - top));
+    },
     pictureClip: () => null,
     adBreak: () => false,
     timelineSeconds: () => null,
@@ -107,13 +121,19 @@
       const d = event.data;
       if (d.page !== page() || !Array.isArray(d.periods) || !d.periods.length || d.periods.length > 400) return;
       const periods = valid(d.periods).filter(p => Number.isFinite(p.offset) && p.offset >= 0);
-      if (periods.length) timeline = { page: d.page, periods, ads: valid(d.ads).slice(0, 400), duration: Number(d.duration) > 0 ? Number(d.duration) : 0 };
+      if (periods.length) timeline = { page: d.page, periods, ads: valid(d.ads).slice(0, 400), duration: Number(d.duration) > 0 ? Number(d.duration) : 0, mediaDuration: Number(d.mediaDuration) > 0 ? Number(d.mediaDuration) : 0 };
     });
     const known = () => timeline?.page === page() ? timeline : null;
     const part = time => known()?.periods.find(p => time >= p.start && time < p.end) || null;
     return {
       known, part,
       // Inside a listed ad period; without such a list, anywhere outside the title once it is known.
+      // Where the player swaps the element's media for an ad (Peacock's JSON manifest), the element's
+      // duration is not the title's.
+      // The element holds other media (an ad inserted by the player): much shorter than the title, or
+      // not known yet while the player swaps media. Never longer: the last segments may run past the
+      // manifest's duration.
+      otherMedia: video => { const t = known(); if (!t?.mediaDuration || !video) return false; const d = video.duration; return !Number.isFinite(d) ? d !== Infinity : d < t.mediaDuration - 5; },
       inAd: time => { const t = known(); return !!t && Number.isFinite(time) && (t.ads.length ? t.ads.some(a => time >= a.start && time < a.end) : !part(time)); },
       titleTime: time => { const p = Number.isFinite(time) ? part(time) : null; return p ? p.offset + time - p.start : NaN; },
       mediaTime: title => { const p = known()?.periods.find(q => title >= q.offset && title < q.offset + q.end - q.start); return p ? p.start + title - p.offset : NaN; },
@@ -130,9 +150,9 @@
     win?.postMessage?.({ type: `smart-subtitles-${facts.id}-hello` }, location.origin);
     register({ ...facts,
       contentVideo: () => [...(within()?.querySelectorAll(video) || [])].find(shown) || (largest ? largestVideo() : undefined),
-      adBreak() { return ad() || t.inAd(this.contentVideo()?.currentTime); },
+      adBreak() { const v = this.contentVideo(); return ad() || t.otherMedia(v) || t.inAd(v?.currentTime); },
       titleSeconds: () => t.duration() || 0,
-      subtitleTime: video => !video || video.seeking || ad() ? NaN : t.titleTime(video.currentTime),
+      subtitleTime: video => !video || video.seeking || ad() || t.otherMedia(video) ? NaN : t.titleTime(video.currentTime),
       clockState: video => ({ mediaTime: video?.currentTime, ...t.state(), ...(badge ? { ad: ad() } : {}) }),
       seek: seekInPage
         ? (video, time) => win?.postMessage({ type: `smart-subtitles-${facts.id}-seek`, page: globalThis.SubtitleSites.pageKey(location.href), time }, location.origin)
@@ -142,7 +162,7 @@
   const adapters = [], register = adapter => adapters.push(Object.setPrototypeOf(adapter, html5));
   const current = () => adapters.find(a => globalThis.SubtitleSites.identify(location.href) === a.id) || html5;
   const site = Object.defineProperties({}, Object.fromEntries(['name', 'id', 'clockPolicy', 'captionLinger', 'nativeCaptions'].map(key => [key, { get: () => current()[key], enumerable: true }])));
-  for (const method of ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'pictureClip', 'adBreak', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState', 'pause', 'play', 'seek']) site[method] = (...args) => current()[method](...args);
+  for (const method of ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'controlsHeight', 'pictureClip', 'adBreak', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState', 'pause', 'play', 'seek']) site[method] = (...args) => current()[method](...args);
   // Only playback pages have a title on screen.
   const contentVideo = site.contentVideo; site.contentVideo = () => site.isWatchPage() ? contentVideo() : undefined;
   scope.SubtitlePlayers = { register, html5, shown, deepFind, largestVideo, adWatcher, stitchedPlayer };

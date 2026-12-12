@@ -9,6 +9,12 @@
     id: 'youtube', name: 'YouTube', clockPolicy: 'youtube-media-v1',
     // YouTube's own captions, measured 2026-12-06 (.caption-window segments live inside it).
     nativeCaptions: '.ytp-caption-window-container',
+    // The control bar, only while shown (the player has .ytp-autohide while it is hidden).
+    // The bar of this video's own player (a hover preview has another), unless it is hidden.
+    controlBarElement(video) {
+      const player = video?.closest('.html5-video-player');
+      return player && !player.classList.contains('ytp-autohide') ? player.querySelector('.ytp-chrome-bottom') : null;
+    },
     contentVideo() {
       const player = root();
       if (!player) return undefined;

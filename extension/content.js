@@ -10,6 +10,8 @@
   const C = globalThis.SubtitleCore, T = globalThis.SubtitleTracks, site = globalThis.SubtitleSite, version = chrome.runtime.getManifest().version;
   const send = async message => { const r = await chrome.runtime.sendMessage(message); if (!r?.ok) throw Object.assign(new Error(r?.error || 'Connection lost; reload the page'), { needsUser: r?.needsUser, code: r?.code, diagnostic: r?.diagnostic }); return r.data; };
   const session = new globalThis.SubtitleSession.TranslationSession({ send });
+  // Chrome's "Start … subtitles" button goes on the video, where the overlay goes.
+  if (session.builtin) session.builtin.anchor = () => { const v = video || site.contentVideo(); return { parent: site.overlayParent(), rect: v?.getBoundingClientRect() }; };
   const overlay = globalThis.SubtitleOverlay.createOverlay({ onMove: subtitleOffset => { settings = { ...settings, subtitleOffset }; send({ type: 'savePosition', subtitleOffset }).catch(() => {}); } });
   const here = () => globalThis.SubtitleSites.pageKey(location.href);
   const parseXml = text => new DOMParser().parseFromString(text, 'application/xml');
@@ -27,50 +29,66 @@
   // limit) or none. Counts of captured files stay in the diagnostics (snapshot).
   function progressInfo() {
     const seconds = contentStarted ? Math.floor((Date.now() - contentStarted) / 1000) : 0, waiting = seconds >= 20;
-    const cues = session.cues, lines = `${session.translated.toLocaleString('en-US')} of ${cues.length.toLocaleString('en-US')} lines`;
-    if (session.complete) return { status: 'Subtitles ready', detail: session.cacheInfo?.storage === 'folder' ? 'Saved in your folder' : 'Saved in this browser' };
+    const cues = session.cues, count = n => n.toLocaleString(), lines = `${count(session.translated)} of ${count(cues.length)} lines`;
+    if (capture.state === 'live') return { status: 'Live streams are not supported', detail: 'Open a recorded video with English subtitles.', final: true };
+    if (selected && settings?.display === 'original') return { status: 'Showing English only', detail: `${count(cues.length)} lines · Translation is off in Settings → Subtitles.`, final: true };
+    if (session.complete) return { status: 'Subtitles ready', detail: `${count(cues.length)} lines · ${session.cacheInfo?.storage === 'folder' ? 'Saved in your folder' : 'Saved in this browser'}` };
     if (session.restoring) return { status: 'Loading saved subtitles…', detail: '' };
-    if (capture.state === 'live') return { status: 'Live captions are not supported', detail: 'Open a recorded video with English captions.' };
-    if (session.awaiting) return { status: 'Click Start subtitles on the video', detail: 'Chrome downloads its translation for this language once.' };
-    if (session.error) return { status: 'Translation paused', detail: session.error, action: session.errorCode === 'subtitle_database' ? 'database' : /usage limit/i.test(session.error) ? 'usage' : session.needsUser ? 'settings' : 'retry' };
+    if (session.awaiting) return { status: 'Click the green button on the video', detail: 'Chrome downloads this language once; then subtitles start.' };
+    if (session.error) return stopped();
     if (!video) return { status: `Play a video on ${site.name}`, detail: '' };
     if (selected) {
-      if (session.interrupted) return { status: session.errorCode === 'subtitle_response_invalid' ? 'Retrying translation…' : 'Reconnecting…', detail: `${session.interrupted.replace(/[.…]?$/, m => m || '.')} Trying again in ${Math.max(1, Math.ceil((session.retryAt - Date.now()) / 1000))} s.` };
-      if (session.ahead) return { status: 'Translated ahead of you', detail: `${lines}. The rest follows as you watch.` };
+      if (session.interrupted) {
+        const seconds = Math.ceil((session.retryAt - Date.now()) / 1000), retryIn = seconds >= 1 ? ` Trying again in ${seconds} s.` : '';
+        return session.errorCode === 'subtitle_response_invalid' && seconds < 1 ? { status: 'Translating in smaller parts…', detail: lines + ' translated' }
+          : { status: 'Translation interrupted', detail: `${session.interrupted.replace(/[.…]?$/, m => m || '.')}${retryIn}` };
+      }
+      if (session.ahead) return { status: 'Translated ahead of you', detail: `${lines}. The rest follows as you watch.`, ahead: true };
       return { status: 'Translating subtitles…', detail: `${lines} translated` };
     }
     // Pre-roll ads: the title's subtitles are only requested once it starts.
-    if (site.adBreak()) return { status: 'Waiting for the ads to finish', detail: 'Subtitles start with the episode.' };
-    if (capture.state === 'noEnglish') return { status: 'No English captions available', detail: 'Choose a video with English captions or English automatic captions.' };
+    if (site.adBreak()) return { status: 'Waiting for the ads to finish', detail: 'Subtitles start after the ads.' };
+    if (capture.state === 'noEnglish') return { status: 'This video has no English subtitles', detail: 'Choose a video with English subtitles or English automatic captions.', final: true };
     // The player is still being asked for its captions; it may not have YouTube's token yet.
-    if (capture.state === 'unavailable' && capture.nativeLoad?.pending) return { status: 'Loading YouTube captions…', detail: 'Captions are read from the player; this can take a few seconds.' };
-    if (capture.state === 'unavailable') return { status: 'Could not read YouTube captions', detail: capture.captionResponse?.reason === 'empty_response' ? 'YouTube returned an empty subtitle file. Retry to check the player’s loaded captions.' : 'The subtitle response could not be parsed. Retry or copy diagnostics.', action: 'retry' };
-    if (!contentStarted && !tracks.length && !capture.pending) return { status: 'Waiting for the episode to start', detail: '' };
+    if (capture.state === 'unavailable' && capture.nativeLoad?.pending) return { status: 'Loading YouTube captions…', detail: 'This can take a few seconds.' };
+    if (capture.state === 'unavailable') return { status: 'Could not read YouTube captions', detail: capture.captionResponse?.reason === 'empty_response' ? 'YouTube sent an empty subtitle file. Retry, or reload the video.' : 'YouTube’s subtitle file could not be read. Retry, or reload the video.', action: 'retry' };
+    if (!contentStarted && !tracks.length && !capture.pending) return { status: 'Waiting for the video to start', detail: '' };
     if (tracks.length) {
       const judged = T.assess(tracks, titleSeconds);
-      if (!judged.some(a => a.seconds)) return waiting ? { status: 'No English subtitles yet', detail: 'Retry, or reload the video.', action: 'retry' } : { status: 'Looking for English subtitles…', detail: '' };
-      if (!judged.some(a => a.track.detected !== 'other')) return { status: 'No English subtitles found', detail: 'This video has subtitles only in other languages.', action: 'retry' };
+      if (!judged.some(a => a.seconds)) return waiting ? { status: 'English subtitles not found yet', detail: 'Retry, or reload the video.', action: 'retry' } : { status: 'Looking for English subtitles…', detail: '' };
+      if (!judged.some(a => a.track.detected !== 'other')) return { status: 'This video has no English subtitles', detail: 'Its subtitles are in other languages only.', final: true };
       return { status: 'The subtitles do not match this video', detail: 'Retry. If that does not help, reload the video.', action: 'retry' };
     }
     if (captureError) return { status: 'Could not read the subtitles', detail: captureError, action: 'retry' };
-    if (waiting) return { status: 'No subtitles found yet', detail: site.id === 'youtube' ? 'Retry to check the player’s loaded captions, or reload the video.' : 'Turn on English captions in the player once, then Retry.', action: 'retry' };
+    if (waiting) return { status: 'English subtitles not found yet', detail: site.id === 'youtube' ? 'Retry, or reload the video.' : 'Turn on English subtitles in the player once, then Retry.', action: 'retry' };
     return { status: 'Looking for English subtitles…', detail: '' };
   }
+  // Translation stopped: the title names the cause, the detail what to do; the action is the one
+  // that helps. Decided by error codes, never by the message's words.
+  function stopped() {
+    const code = session.errorCode;
+    const action = code === 'subtitle_database' ? 'database' : code === 'subscription_sharing_usage_limit_exceeded' ? 'usage' : session.needsUser ? 'settings' : 'retry';
+    const status = action === 'database' ? 'Subtitle folder unavailable' : action === 'usage' ? 'ChatGPT usage limit reached' : 'Translation stopped';
+    const detail = session.error.replace(/[.…]?$/, m => m || '.') + (action === 'retry' ? ' Click Retry to try again.' : '');
+    return { status, detail, action };
+  }
 
-  // The same reason on the picture, for ten seconds each time it changes: the viewer is watching
-  // the film, not the popup. Only what stops the subtitles (a state with an action).
+  // The same reason on the picture, in full for ten seconds each time it changes (the viewer is
+  // watching the film, not the popup), then, while translation stays stopped, only its title: the
+  // English lines go on alone and the viewer should know why. Only states with an action.
   let noticed = { status: '', until: 0 };
   function problemNotice(info) {
     if (!info.action || session.complete) { noticed = { status: '', until: 0 }; return ''; }
     if (info.status !== noticed.status) noticed = { status: info.status, until: Date.now() + 10000 };
-    return Date.now() < noticed.until ? `${info.status} · click the Smart Subtitles icon in the toolbar` : '';
+    if (Date.now() < noticed.until) return `${info.status} · open Smart Subtitles from Chrome’s toolbar (🧩 if it is not pinned)`;
+    return session.error ? info.status : '';
   }
 
   // ---- Which track ----
   function adopt(track, label) {
     if (selected?.fingerprint === track.fingerprint) return;
     selected = track; source = label; session.use(track.cues);
-    line = { cue: null, plays: 1, done: true }; lastTime = NaN; pausedAt = 0; repauses = 0;
+    resetLine();
   }
   function acquire() {
     if (imported) { adopt(imported, 'Imported episode subtitles'); return; }
@@ -89,10 +107,10 @@
   }
   function newPage() {
     toCapture('stop'); toCapture('resume');
-    capture = {}; captureError = ''; contentStarted = 0; watched = 0; judged = new WeakMap(); noticed = { status: '', until: 0 }; probe = globalThis.SubtitleProbe.createProbe();
+    capture = {}; captureError = ''; contentStarted = 0; watched = 0; lastAt = NaN; judged = new WeakMap(); noticed = { status: '', until: 0 }; probe = globalThis.SubtitleProbe.createProbe();
     tracks = []; selected = null; imported = null; source = 'Waiting for the episode subtitles'; session.use([]);
     video = undefined; lastScan = 0; clockOffset = null; drawn = ''; overlay.hide();
-    line = { cue: null, plays: 1, done: true }; lastTime = NaN; pausedAt = 0; repauses = 0;
+    resetLine();
   }
   const samePage = () => { if (page !== site.episodeKey()) { page = site.episodeKey(); newPage(); } };
 
@@ -120,23 +138,28 @@
   // While the video is held after a line (Pause after each line), that line stays on screen even
   // when the pause landed just past its end: a player stops a frame or two after it is asked to
   // (measured on Netflix 2026-12-06: 0.14 s late, past a line's end).
-  const held = time => video?.paused && pausedAt && line.done && line.cue && session.lines.has(line.cue.id) && time >= line.cue.start && time - line.cue.end < 1.5 ? line.cue : null;
-  const visible = time => {
-    const on = C.onScreen(session.cues, time, { linger: site.captionLinger }).filter(c => session.lines.has(c.id)), cue = held(time);
-    return cue && !on.includes(cue) ? [...on, cue].sort((a, b) => a.start - b.start) : on;
-  };
+  const held = time => video?.paused && pausedAt && line.done && line.cue && time >= line.cue.start && time - line.cue.end < 1.5 ? line.cue : null;
+  // Every line due now is shown, translated or not: a line whose translation has not arrived yet
+  // (or will not: stopped on an error, original only) shows its English, never nothing, since the
+  // player's own captions are hidden. A line stays up to HOLD s into a silence after it, so the
+  // pair can be read to the end; the next line always replaces it. Held after a line: only that line.
+  const HOLD = 1;
+  const visible = time => { const cue = held(time); return cue ? [cue] : C.onScreen(session.cues, time, { linger: Math.max(HOLD, site.captionLinger) }); };
   // The player's clock is read every 150 ms (`tick`); drawn only then, a subtitle appeared up to
   // 150 ms after its time. Between two readings the title's time moves with the element's own, so
   // every frame checks with the last known offset whether another subtitle is due, and draws it
   // at once. It reads nothing from the player's page and never runs while the clock is unknown.
   // watched: the furthest title time seen, for how far ahead a paid translator may go.
-  let clockOffset = null, drawn = '', watched = 0, probe = globalThis.SubtitleProbe.createProbe();
+  // watched: the furthest point seen; lastAt: the viewer's place when the clock was last known
+  // (kept through ads; NaN until the title's clock is first known on this page).
+  let clockOffset = null, drawn = '', watched = 0, lastAt = NaN, probe = globalThis.SubtitleProbe.createProbe();
   function frame() {
     if (!chrome.runtime?.id) return;
     requestAnimationFrame(frame);
     samePage();
     if (clockOffset === null || !video || video.seeking || !settings?.enabled) return;
-    watched = Math.max(watched, video.currentTime - clockOffset);
+    const now = video.currentTime - clockOffset;
+    if (Number.isFinite(now)) { lastAt = Math.max(0, now); watched = Math.max(watched, lastAt); }
     followLine(video.currentTime - clockOffset);
     if (visible(video.currentTime - clockOffset).map(c => c.id).join() !== drawn) render();
     // With the player's own captions on: when they change, for the diagnostics (probe.js).
@@ -167,129 +190,178 @@
     // A player may make the element larger than what it shows and crop it: only the part on screen counts.
     const clip = site.pictureClip(video)?.getBoundingClientRect(), rect = clip ? C.cropRect(picture, clip) : picture;
     const time = site.subtitleTime(video, selected?.timeOrigin || 0), known = Number.isFinite(time);
-    overlay.describe({ clockPolicy: site.clockPolicy, mediaTime: video.currentTime, subtitleTime: known ? time : '', clockOffset: known ? video.currentTime - time : '' });
+    // Whole seconds: written about once a second, not on every tick.
+    overlay.describe({ clockPolicy: site.clockPolicy, subtitleTime: known ? Math.round(time) : '' });
     const active = known ? visible(time) : [];
     // For `frame`: the same clock between two readings of it, and what is drawn now.
     clockOffset = known ? video.currentTime - time : null; drawn = active.map(c => c.id).join();
     if (known) followLine(time);
     overlay.position = settings.subtitleOffset;
-    const size = value => Math.max(18, Math.min(100, Number(value) || 40));
-    overlay.draw({ parent: site.overlayParent(), rect, fontSize: size(settings.fontSize), originalSize: size(settings.originalFontSize ?? settings.fontSize),
-      translated: [...new Set(active.map(c => session.lines.get(c.id).text))].join(' '), original: active.map(c => c.text).join(' '),
+    overlay.draw({ parent: site.overlayParent(), rect, size: settings.fontSize, lang: settings.target, lift: site.controlsHeight(video, rect), ...lines(active),
       notice: Date.now() < flash.until ? flash.text : cues.length && site.awaitingClock(video) ? 'Move your pointer over the video or pause once to sync subtitles' : problemNotice(info) });
   }
+  // The two lines for the cues on screen, each cue on a row of its own, as Show asks: both, the
+  // translation only (with the English of a line not translated yet) or the original only. A
+  // translation that is the English itself (a name, "OK") is shown once.
+  // A translation of a cue with two or more speakers ("- Where?\n- Home.") that came back on one row
+  // ("- ¿Dónde? - A casa.", as Google returns it) is split again at the same speakers, so the
+  // translation shows the same parts as the original.
+  const SPEAKER = /^[-‐–—]\s*\S/;
+  function speakers(original, translation) {
+    const count = original.split('\n').filter(line => SPEAKER.test(line.trim())).length;
+    if (count < 2 || translation.includes('\n')) return translation;
+    const parts = translation.trim().split(/\s+(?=[-‐–—]\s*\S)/);
+    return parts.length === count && parts.every(part => SPEAKER.test(part)) ? parts.join('\n') : translation;
+  }
+  function lines(cues) {
+    const show = settings.display || 'both', translated = [], original = [];
+    for (const cue of cues) {
+      const translation = show === 'original' ? '' : speakers(cue.text, session.lines.get(cue.id)?.text || '');
+      const same = translation && translation.replace(/\W+/g, '').toLowerCase() === cue.text.replace(/\W+/g, '').toLowerCase();
+      if (translation && !same && !translated.includes(translation)) translated.push(translation);
+      if (show !== 'translation' || !translation || same) original.push(cue.text);
+    }
+    // A blank line between cues: each is a part of its own on the row (overlay.js rows()).
+    return { translated: translated.join('\n\n'), original: original.join('\n\n') };
+  }
   // ---- Playback speed ----
-  // The viewer's speed from the popup or keys, on the title only: an ad plays at normal speed. It is set
-  // again when the player puts it back to normal (a new element, the end of an ad). A speed chosen
-  // in the player's own controls stands until the viewer moves ours.
-  let speed = { video: null, set: 1, wanted: 1 };
+  // The viewer's speed (popup or keys) applies on the title while our subtitles are on: an ad plays
+  // at normal speed, and with our subtitles off the player is left alone (put back to 1× if we had
+  // changed it). A speed the viewer picks in the player's own controls (a rate change within 2 s of
+  // their click or key) stands until they move ours; a player that puts the speed back on its own
+  // (a new element, the end of an ad) gets ours again. A speed saved in another tab reaches this one
+  // only while it is visible, so a video playing in the background does not change under the viewer.
+  let speed = { video: null, set: 1, wanted: 1, theirs: false };
+  const formatRate = rate => `${Number(rate.toFixed(2))}×`;
+  const setRate = rate => { speed.set = rate; video.playbackRate = rate; };
   function applySpeed() {
     if (!video) return;
-    const wanted = site.adBreak() ? 1 : Math.max(0.5, Math.min(2, Number(settings.playbackRate) || 1));
-    const set = speed.video === video ? speed.set : 1, theirs = video.playbackRate !== set && video.playbackRate !== 1;
-    if (wanted !== speed.wanted || (!theirs && video.playbackRate !== wanted)) { video.playbackRate = wanted; speed = { video, set: wanted, wanted }; }
-    else speed = { video, set, wanted };
+    if (speed.video !== video) speed = { video, set: 1, wanted: 1, theirs: false };
+    const active = settings.enabled && !!selected && !site.adBreak();
+    const wanted = active ? Math.max(0.5, Math.min(2, Number(settings.playbackRate) || 1)) : 1;
+    if (wanted !== speed.wanted) { if (active && document.hidden) return; speed.theirs = false; }
+    speed.wanted = wanted;
+    if (!speed.theirs && video.playbackRate !== wanted && (active || speed.set !== 1)) setRate(wanted);
   }
-  // Keep quick presses in order and start from the player's actual speed, including a speed
-  // chosen in its own controls. Zero resets even when the saved preference is already 1×.
-  let speedChange = Promise.resolve();
+  document.addEventListener('ratechange', e => {
+    if (e.target === video && video.playbackRate !== speed.set && Date.now() - lastInput < 2000) { speed.theirs = true; speed.set = video.playbackRate; }
+  }, true);
+  // Applied at once from the player's actual speed (including one picked in its own controls), then
+  // saved, in order. R (step null) goes back to normal speed.
+  // While saves of ours are on their way, the speed other messages bring is older than the video's.
+  let speedSave = Promise.resolve(), speedSaving = 0;
   function changeSpeed(step) {
-    const player = video;
-    speedChange = speedChange.then(async () => {
-      if (video !== player || !settings.enabled || site.adBreak()) return;
-      const playbackRate = step === 0 ? 1 : Math.max(0.5, Math.min(2, Math.round(video.playbackRate * 20 + step) / 20));
-      settings = await send({ type: 'setPlaybackRate', playbackRate });
-      if (video !== player || site.adBreak()) return;
-      video.playbackRate = settings.playbackRate;
-      speed = { video, set: settings.playbackRate, wanted: settings.playbackRate };
-      say(`Speed: ${settings.playbackRate.toFixed(2)}×`);
-    }).catch(error => say(error.message));
+    const playbackRate = step === null ? 1 : Math.max(0.5, Math.min(2, Math.round(video.playbackRate * 20 + step) / 20));
+    speed.theirs = false; setRate(playbackRate); speed.wanted = playbackRate; settings = { ...settings, playbackRate };
+    say(`Speed ${formatRate(playbackRate)}${step > 0 && playbackRate === 2 ? ' (fastest)' : step < 0 && playbackRate === 0.5 ? ' (slowest)' : ''}`);
+    speedSaving++;
+    speedSave = speedSave.then(() => send({ type: 'setPlaybackRate', playbackRate })).then(() => {}, error => say(error.message)).finally(() => { speedSaving--; });
   }
   // ---- Shadowing: one subtitle line at a time ----
   // `line` is the line being played: when it ends it plays again until it has played
   // `repeatLine` times (0: until the viewer moves on), then the video pauses if `pauseAfterLine`.
   // It stops a little before the line's end, so the line is still on screen while the viewer
   // repeats it. A, S and D on the video go to the previous line, this one again, the next one.
+  // Lines that overlap count as one: the line being played stays current until it ends, even when
+  // a shorter one starts inside it.
   // Only the title's own lines with a known clock: never during an ad or while the clock is unknown.
   // A player may start the video again right after our pause (its own state still says playing):
   // within a second of it and without the viewer touching anything, it is paused again, at most
   // three times. `shadowStats` is for the diagnostics.
-  let line = { cue: null, plays: 1, done: true }, lastTime = NaN, pausedAt = 0, repauses = 0, lastInput = 0;
+  let line, lastTime, pausedAt, repauses, landing, lastInput = 0;
+  const resetLine = () => { line = { cue: null, plays: 1, done: true }; lastTime = NaN; pausedAt = 0; repauses = 0; landing = null; };
+  resetLine();
   const shadowStats = { ends: 0, pauses: 0, resumedByPlayer: 0, repeats: 0 };
   const STOP_EARLY = 0.1;
+  const stopOf = cue => Math.max(cue.start, cue.end - STOP_EARLY);
   const pauseLine = () => { site.pause(video); pausedAt = Date.now(); repauses = 0; shadowStats.pauses++; };
   const lineAt = time => session.cues.findLast(c => c.start <= time + 0.02);
   function followLine(time) {
     const last = lastTime; lastTime = time;
     if (!video || video.paused || video.seeking || site.adBreak()) return;
-    // A seek through the player (Netflix, Peacock) lands a while later: until then the old position
-    // plays on and must not count as reaching other lines. Anywhere else (it landed, or the viewer
-    // went elsewhere) counts at once.
-    if (landing) { if (Date.now() < landing.until && Math.abs(time - landing.at) > 0.5 && time - landing.from > -0.25 && time - landing.from < 1.5) return; landing = null; }
+    // A seek through the player (Netflix, Peacock) lands a while later: until it has (or 4 s have
+    // passed), the old position plays on and counts for nothing, so a repeat is not counted twice.
+    if (landing) { if (Math.abs(time - landing.at) > landing.within && Date.now() < landing.until) return; landing = null; }
     if (line.done && pausedAt && lastInput < pausedAt && Date.now() - pausedAt < 1000 && repauses < 3 && settings.pauseAfterLine) {
       repauses++; shadowStats.resumedByPlayer++; site.pause(video); return;
     }
-    const { cue } = line, stop = cue && Math.max(cue.start, cue.end - STOP_EARLY);
+    const { cue } = line, stop = cue && stopOf(cue);
     // Back to this line's beginning in the player's own controls: it counts again.
     if (cue && line.done && time >= cue.start - 0.05 && time < stop - 0.3) line = { cue, plays: 1, done: false };
-    // Reached by playing, not by a seek that lands past it.
-    if (cue && !line.done && last < stop && time >= stop && time - last < 1.5) {
+    // Reached by playing, not by a seek that lands past it. In a hidden tab the time arrives about
+    // four times a second (timeupdate), so the step allowed grows with the speed.
+    if (cue && !line.done && last < stop && time >= stop && time - last < 1.5 * Math.max(1, video.playbackRate)) {
       const times = Number(settings.repeatLine) || 0; shadowStats.ends++;
       if (times === 0 || line.plays < times) { shadowStats.repeats++; playLine(cue, line.plays + 1); return; }
       line.done = true;
       if (settings.pauseAfterLine) pauseLine();
       return;
     }
+    const playing = cue && !line.done && time >= cue.start - 0.05 && time < stop;
     const next = lineAt(time);
-    if (next && next !== cue) { line = { cue: next, plays: 1, done: time >= next.end - STOP_EARLY }; pausedAt = 0; }
+    if (next && next !== cue && !playing) { line = { cue: next, plays: 1, done: time >= stopOf(next) }; pausedAt = 0; }
   }
-  let landing = null;
   function playLine(cue, plays = 1) {
-    landing = { at: cue.start, from: lastTime, until: Date.now() + 4000 }; site.seek(video, cue.start, cue.start + clockOffset);
+    landing = { at: cue.start, within: Math.min(0.5, Math.max(0.05, (cue.end - cue.start - STOP_EARLY) / 2)), until: Date.now() + 4000 };
+    site.seek(video, cue.start, cue.start + clockOffset);
     line = { cue, plays, done: false }; pausedAt = 0;
     if (video.paused) site.play(video)?.catch(() => {});
   }
-  // Keys on the video: A previous line, S this line again, D next line, P pause after each line on
-  // or off. With the pause on, one line at a time: Space or Enter after a line plays the next one
-  // (otherwise the player's own Space), Backspace the previous one.
-  const KEYS = { KeyA: -1, KeyS: 0, KeyD: 1 }, LINE_KEYS = { Space: 1, Enter: 1, NumpadEnter: 1, Backspace: -1 };
+  // A hidden tab runs no animation frames and its timers about once a second; the element's own
+  // time updates still arrive, so a line's end is still noticed there.
+  document.addEventListener('timeupdate', e => {
+    if (document.hidden && e.target === video && clockOffset !== null && settings?.enabled) followLine(video.currentTime - clockOffset);
+  }, true);
+  // Keys on the video, by the letter printed on the key (A is A on any layout), or by the key's place
+  // when it types no Latin letter (another script, an input method). A previous line, S this line
+  // again, D next line, P pause after each line on or off; − slower, + faster, R normal speed.
+  // With the pause on: Backspace plays the previous line, and right after a line Space or Enter
+  // plays the next one (in the middle of a line they stay the player's). Only while our subtitles are on the
+  // title (never during an ad), and never while typing or on a focused button or link.
+  const LETTERS = { a: 'previous', s: 'again', d: 'next', p: 'pause', r: 'normalSpeed' };
+  const PLACES = { KeyA: 'previous', KeyS: 'again', KeyD: 'next', KeyP: 'pause', KeyR: 'normalSpeed', Minus: 'slower', NumpadSubtract: 'slower', Equal: 'faster', NumpadAdd: 'faster' };
+  const LINE_KEYS = { Space: 1, Enter: 1, NumpadEnter: 1, Backspace: -1 };
+  function keyAction(e) {
+    if (e.key === '-' && !e.shiftKey) return 'slower';
+    if (e.key === '+' || (e.key === '=' && !e.shiftKey)) return 'faster';
+    if (/^[a-z]$/i.test(e.key)) return e.shiftKey ? undefined : LETTERS[e.key.toLowerCase()];
+    if (e.key === 'Process' || e.key === 'Unidentified' || (e.key?.length === 1 && /\p{L}/u.test(e.key))) return e.shiftKey && e.code !== 'Equal' ? undefined : PLACES[e.code];
+  }
+  const typing = t => t?.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t?.tagName) || (t?.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit|reset|color|file|image)$/i.test(t.type));
+  const control = t => !!t?.closest?.('button, a[href], [role=button], [role=link], [role=menuitem], [role=menuitemradio], [role=option], [role=tab], [role=checkbox], [role=slider]');
   let flash = { text: '', until: 0 };
-  const say = text => { flash = { text, until: Date.now() + 2000 }; render(); };
+  const say = text => { flash = { text, until: Date.now() + Math.max(2000, text.length * 70) }; render(); };
+  const take = e => { e.preventDefault(); e.stopImmediatePropagation(); };
   function onKey(e) {
     if (e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     const target = e.composedPath()[0];
-    if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName)) return;
-    if (!settings?.enabled || !video || site.adBreak()) return;
-    // Match characters so + also works with Shift and on the numeric keypad. Other shifted
-    // keys keep their usual meaning. Speed does not need subtitles or a calibrated clock.
-    const speedStep = ({ '-': -1, '=': 1, '+': 1, '0': 0 })[e.key];
-    if (speedStep !== undefined && (!e.shiftKey || e.key === '+')) {
-      e.preventDefault(); e.stopImmediatePropagation();
-      changeSpeed(speedStep); return;
-    }
-    if (e.shiftKey) return;
-    if (e.code === 'KeyP') {
-      e.preventDefault(); e.stopImmediatePropagation();
+    if (typing(target) || !settings?.enabled || !video || !selected || site.adBreak()) return;
+    const action = keyAction(e), lineKey = settings.pauseAfterLine && !e.shiftKey && !control(target) ? LINE_KEYS[e.code] : undefined;
+    if (!action && lineKey === undefined) return;
+    if (action === 'slower' || action === 'faster' || action === 'normalSpeed') { take(e); changeSpeed(action === 'normalSpeed' ? null : action === 'slower' ? -1 : 1); return; }
+    if (action === 'pause') {
+      take(e);
       const on = !settings.pauseAfterLine;
       send({ type: 'setPauseAfterLine', on }).then(next => { settings = next; say(`Pause after each line: ${on ? 'on' : 'off'}`); }, error => say(error.message));
       return;
     }
-    if (clockOffset === null || !session.cues.length) return;
+    if (clockOffset === null || !session.cues.length) { if (action) { take(e); say('Subtitles are syncing with the video; try again in a moment'); } return; }
     const time = video.currentTime - clockOffset, cues = session.cues;
-    // The line the viewer is on: the one just played (paused after it, or in the gap after it),
-    // otherwise the last one that has started.
-    const here = line.cue && time >= line.cue.start - 0.05 && time <= line.cue.end + 0.5 ? line.cue : lineAt(time);
-    const afterLine = video.paused && line.done && here === line.cue;
-    const step = Object.hasOwn(KEYS, e.code) ? KEYS[e.code]
-      : settings.pauseAfterLine && Object.hasOwn(LINE_KEYS, e.code) && (LINE_KEYS[e.code] < 0 || afterLine) ? LINE_KEYS[e.code] : undefined;
+    // The line the viewer is on: the one a key just went to (while the player is still getting
+    // there), the one just played (paused after it, or in the gap after it), otherwise the last one
+    // that has started.
+    const here = landing && line.cue ? line.cue : line.cue && time >= line.cue.start - 0.05 && time <= line.cue.end + 0.5 ? line.cue : lineAt(time);
+    // Right after a line: paused at its end, not after seeking back into it.
+    const afterLine = video.paused && line.done && here === line.cue && !!here && time >= stopOf(here) - 0.3;
+    // Backspace goes back whenever the pause is on; Space and Enter go on only right after a line.
+    const step = action === 'previous' ? -1 : action === 'again' ? 0 : action === 'next' ? 1 : lineKey < 0 || afterLine ? lineKey : undefined;
     if (step === undefined) return;
-    const cue = !here ? (step === 1 ? cues[0] : null)
-      : step === 0 ? here
-      : step < 0 ? cues.findLast(c => c.start < here.start - 0.05) || here
-      : cues.find(c => c.start > here.start + 0.05);
-    if (!cue) return;
-    e.preventDefault(); e.stopImmediatePropagation();
+    take(e);
+    const cue = !here ? (step === 1 ? cues[0] : null) : step === 0 ? here
+      : step < 0 ? cues.findLast(c => c.start < here.start - 0.05) : cues.find(c => c.start > here.start + 0.05);
+    if (!cue) { say(step < 0 ? 'This is the first line' : 'This is the last line'); return; }
     playLine(cue);
+    say(`${step < 0 ? 'Previous line' : step === 0 ? 'Again' : 'Next line'} · ${(cues.indexOf(cue) + 1).toLocaleString()} of ${cues.length.toLocaleString()}`);
   }
   let loadingSettings = false, nextSettingsAttempt = 0;
   async function loadSettings() {
@@ -315,14 +387,17 @@
       // Player elements disappear briefly during startup and ad transitions.
       // Keep this title's captures and downloads; only a route change resets them.
       if (!video && nextVideo) toCapture('resume');
+      // Another element (Hulu replaces it): the line being played belonged to the old one.
+      if (video && nextVideo && nextVideo !== video) resetLine();
       video = nextVideo; if (video && settings.enabled) acquire();
       if (video && !contentStarted && !site.adBreak() && !video.paused && video.currentTime > 0.5) contentStarted = Date.now();
     }
     applySpeed(); render();
-    // Translation does not follow playback, so it goes on during ads.
-    if (settings.enabled && video && selected && !session.error && !clearing) {
+    // Translation starts where the viewer is and goes on during ads.
+    // Original only: nothing is translated (nor paid for) until the translation is shown again.
+    if (settings.enabled && settings.display !== 'original' && video && selected && !session.error && !clearing) {
       if (restoringEpoch !== session.epoch) void restoreSavedTrack();
-      else if (!session.restoring) void session.run({ session: location.origin + page, title: document.title, position: watched });
+      else if (!session.restoring) void session.run({ session: location.origin + page, title: document.title, position: watched, at: lastAt, linger: Math.max(HOLD, site.captionLinger) });
     }
   }
 
@@ -341,7 +416,7 @@
 
   chrome.runtime.onMessage.addListener((m, sender, respond) => {
     if (m.type === 'settingsChanged') {
-      settings = m.settings; session.configure(settings);
+      settings = speedSaving ? { ...m.settings, playbackRate: settings.playbackRate } : m.settings; session.configure(settings);
       toCapture('active', { enabled: settings.enabled });
       // Another language or translator has its own record; a finished setup can try again.
       if (m.resetTranslations) session.reset();
@@ -349,7 +424,7 @@
     } else if (m.type === 'diagnostics') {
       const info = progressInfo();
       // tone: done, working, error or waiting; the popup draws the progress from these fields.
-      const tone = session.complete ? 'done' : session.awaiting ? 'waiting' : session.error ? 'error' : session.busy || session.interrupted || selected ? 'working' : info.action ? 'error' : 'waiting';
+      const tone = info.final ? 'waiting' : session.complete ? 'done' : session.awaiting ? 'waiting' : session.error ? 'error' : session.busy || session.interrupted || selected ? 'working' : info.action ? 'error' : 'waiting';
       respond({ version, video: !!video, source, total: session.cues.length, translated: session.translated, complete: session.complete, provider: settings?.provider, busy: session.busy, ...info, tone,
         cached: !!session.episode?.cached, usage: session.episode?.usage || null, error: session.error, captureError,
         files: tracks.map(t => ({ name: t.name, language: t.language, cues: t.cues.length })) });
@@ -363,7 +438,7 @@
       if (sender.id !== chrome.runtime.id || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('popup.html')) return;
       samePage();
       if (!session.cues.length || clearing) { respond({ ok: false, error: clearing ? 'Already clearing.' : 'No subtitles on this video yet.' }); return; }
-      // Stop the queue first so no batch in flight is saved after the clear; then start from the first line.
+      // Stop the queue first so no batch in flight is saved after the clear; then start again where the viewer is.
       clearing = true; const cues = session.cues; session.reset();
       send({ type: 'clearVideo', provider: settings.provider, target: settings.target, request: { session: location.origin + page, epoch: session.epoch, title: document.title, cues } })
         .then(result => respond({ ok: true, cleared: result.cleared }), error => respond({ ok: false, error: error.message }))

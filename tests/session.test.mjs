@@ -107,7 +107,7 @@ test('later windows include accepted translations as context without translating
 
 const lines = texts => texts.map((text, i) => ({ id: `c${i}`, text, start: i * 2, end: i * 2 + 1.9 }));
 test('a reply in the wrong shape is retried at once in smaller batches, then the batch grows back', async () => {
-  const cues = Array.from({ length: 48 }, (_, i) => ({ id: `c${i}`, text: `Sentence ${i}.`, start: i * 2, end: i * 2 + 1.9 }));
+  const cues = Array.from({ length: 48 }, (_, i) => ({ id: `c${i}`, text: `Sentence ${i}.`, start: 10 + i * 2, end: 10 + i * 2 + 1.9 })); // nothing on screen at 0: full batches from the start
   let clock = 0, serial = 0; const sizes = [];
   const session = new TranslationSession({ id: () => String(++serial), now: () => clock, send: async m => {
     if (m.type !== 'translateWindow') return {};
@@ -148,19 +148,82 @@ test('a request cancelled by a reset or a settings change is not a failure', asy
   assert.equal(session.complete, true); assert.equal(session.attempts, 0); assert.equal(session.interrupted, ''); assert.equal(session.error, '');
 });
 
-test('a paid translator stays 10 minutes ahead of the viewer, in order, and goes on as they watch', async () => {
+test('a paid translator starts at the viewer, stays 10 minutes ahead, fills in what came before, and goes on as they watch', async () => {
   const { session, asked, advance } = setup(m => ({ segments: segments(m.request.cues) }));
-  for (let i = 0; i < 100; i++) { await session.run({ ...where, position: 30 }); advance(); }
-  const first = asked.filter(m => m.type === 'translateWindow').flatMap(m => m.request.cues);
+  const ids = () => asked.filter(m => m.type === 'translateWindow').flatMap(m => m.request.cues);
+  // Resumed at 5 minutes: the first request is the line on screen.
+  await session.run({ ...where, position: 300 }); advance();
+  assert.ok(ids()[0].start <= 300 && ids()[0].end > 300, `starts at the viewer (${ids()[0].start})`);
+  for (let i = 0; i < 200; i++) { await session.run({ ...where, position: 300 }); advance(); }
+  const first = ids();
   assert.equal(session.ahead, true); assert.equal(session.complete, false);
-  assert.ok(first.at(-1).start <= 30 + 600 + 30 && first.at(-1).start > 600, `stopped near 10 minutes ahead (${first.at(-1).start})`);
-  for (let i = 0; i < 100 && !session.complete; i++) { await session.run({ ...where, position: 1800 }); advance(); }
+  const forward = first.filter(c => c.start >= 299);
+  assert.ok(forward.at(-1).start < 300 + 600 + 30 && forward.at(-1).start > 850, `stopped near 10 minutes ahead (${forward.at(-1).start})`);
+  // Full batches at the limit: one starting under it takes its whole 30 s (never one line per request).
+  const batches = asked.filter(m => m.type === 'translateWindow').map(m => m.request.cues.length);
+  assert.ok(batches.filter(n => n < 10).length <= 3, `bounded small batches (${batches.join(',')})`);
+  assert.ok(first.some(c => c.start < 10), 'then the lines before the viewer');
+  assert.ok(first.findIndex(c => c.start < 299) > first.findIndex(c => c.start > 850), 'ahead first, earlier lines after');
+  for (let i = 0; i < 200 && !session.complete; i++) { await session.run({ ...where, position: 1800 }); advance(); }
   assert.equal(session.complete, true);
-  assert.deepEqual(asked.filter(m => m.type === 'translateWindow').flatMap(m => m.request.cues.map(c => c.id)), cues.map(c => c.id), 'each line once, in order');
+  const all = ids().map(c => c.id);
+  assert.equal(new Set(all).size, all.length, 'each line once'); assert.deepEqual([...all].sort(), cues.map(c => c.id).sort());
+});
+
+test('the viewer place: a lingering line, a long cue, gaps, and the paid limit counted from the furthest point', () => {
+  const none = new Map();
+  // 1 s after c10 ended (c10 ends at 32.9, c11 starts 33): with a 1.2 s linger c10 is still on screen.
+  assert.equal(nextWindow(cues, none, 12, 32.95, Infinity, 1.2)[0].id, 'c10');
+  assert.equal(nextWindow(cues, none, 12, 33.5, Infinity, 1.2)[0].id, 'c11');
+  // A long earlier cue (a sign over minutes) does not pull the start back.
+  const long = [{ id: 'sign', text: 'Sign', start: 0, end: 500 }, ...cues.slice(1)];
+  assert.equal(nextWindow(long, none, 12, 300)[0].id, 'c100');
+  // A batch never runs over a translated line: its context is the real neighbours.
+  const holes = new Map([['c103', {}]]);
+  assert.deepEqual(nextWindow(cues, holes, 12, 300).map(c => c.id), ['c100', 'c101', 'c102']);
+  // Past the last line: the first untranslated one.
+  assert.equal(nextWindow(cues, none, 12, 99999)[0].id, 'c0');
+});
+
+test('run: a seek back after watching further, a seek forward, and an unknown place', async () => {
+  const { session, asked, advance } = setup(m => ({ segments: segments(m.request.cues) }));
+  const first = () => asked.filter(m => m.type === 'translateWindow').at(-1).request.cues[0].id;
+  await session.run({ ...where, position: 1500, at: 60 }); advance();
+  assert.equal(first(), 'c20', 'a seek back starts at the viewer');
+  await session.run({ ...where, position: 1500, at: 1700 }); advance();
+  assert.equal(first(), 'c566', 'a seek forward past the old limit starts there');
+  const count = asked.length;
+  await session.run({ ...where, position: 1500, at: NaN }); advance();
+  assert.equal(asked.length, count, 'a paid translator waits while the place is unknown');
+});
+
+test('a seek moves where translation goes on; each line is still translated once', () => {
+  const held = new Map(cues.slice(0, 5).map(c => [c.id, {}]));
+  assert.equal(nextWindow(cues, held, 12, 0)[0].id, 'c5');
+  const at = cues[40].start + 0.1;
+  assert.equal(nextWindow(cues, held, 12, at)[0].id, 'c40');
+  // Everything from the viewer to the end done: the gap before is next.
+  const late = new Map([...held, ...cues.slice(40).map(c => [c.id, {}])]);
+  assert.equal(nextWindow(cues, late, 12, at)[0].id, 'c5');
 });
 
 test('the browser translator is not held back: it costs nothing', () => {
   const session = new TranslationSession({ now: () => 0, builtin: { close() {}, translate: async () => [] }, send: async () => ({ segments: [], missing: [] }) });
   session.use(cues); session.configure({ provider: 'builtin', target: 'zh-CN', enabled: true });
   void session.run({ ...where, position: 0 }); assert.equal(session.ahead, false);
+});
+
+test('a viewer waiting on an untranslated line gets a short first batch, then full ones', async () => {
+  const { session, asked, advance } = setup(m => ({ segments: segments(m.request.cues) }));
+  const sizes = () => asked.filter(m => m.type === 'translateWindow').map(m => m.request.cues.length);
+  await session.run({ ...where, position: 300 }); advance();
+  await session.run({ ...where, position: 300 }); advance();
+  assert.deepEqual(sizes(), [4, 10], 'the line on screen first, then the rest of its 30 s');
+});
+
+test('a line that has just ended (still lingering) does not keep every batch short', async () => {
+  const { session, asked, advance } = setup(m => ({ segments: segments(m.request.cues) }));
+  for (let i = 0; i < 6; i++) { await session.run({ ...where, position: 900, at: 900, linger: 1 }); advance(); }
+  const sizes = asked.filter(m => m.type === 'translateWindow').map(m => m.request.cues.length);
+  assert.deepEqual(sizes.slice(0, 3), [4, 10, 10]);
 });

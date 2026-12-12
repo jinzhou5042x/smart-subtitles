@@ -21,7 +21,7 @@ const shot = (page, file, width, height, scale = 1) => execFileSync(chrome, ['--
 // The real popup, rendered with sample settings and status.
 // height: the popup's rendered height for this state, so the image ends where the popup does.
 async function popup(target, info, height, scale = 2) {
-  const stub = `globalThis.chrome = { runtime: { sendMessage: async m => m.type === 'settings' ? { ok: true, data: { enabled: true, target: '${target}', provider: 'builtin', fontSize: 60, originalFontSize: 60, playbackRate: 1, pauseAfterLine: false, repeatLine: 1 } } : { ok: true, data: {} } },
+  const stub = `globalThis.chrome = { runtime: { sendMessage: async m => m.type === 'settings' ? { ok: true, data: { enabled: true, target: '${target}', provider: 'builtin', fontSize: 60, playbackRate: 1, pauseAfterLine: false, repeatLine: 1 } } : { ok: true, data: {} } },
     tabs: { query: async () => [{ id: 1, url: 'https://www.hulu.com/watch/sample' }], sendMessage: async () => (${JSON.stringify({ video: true, ...info })}), create() {} } };`;
   const html = (await readFile(path.join(root, 'extension/popup.html'), 'utf8'))
     .replace('href="popup.css"', `href="${ext('popup.css')}"`).replace('src="icon.svg"', `src="${ext('icon.svg')}"`)

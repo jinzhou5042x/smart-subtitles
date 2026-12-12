@@ -7,14 +7,14 @@ const cues = [{ id: 'a', text: 'Hello\nthere', start: 1, end: 2 }];
 function harness(Translator) {
   const nodes = [], events = [];
   const element = tag => { const node = { tag, style: {}, append() {}, remove() { this.removed = true; }, attachShadow() { return { append() {} }; } }; nodes.push(node); return node; };
-  const scope = { Translator, AbortController, AbortSignal, DOMException, Event, navigator: { userActivation: { isActive: false } }, document: { createElement: element, body: { append() {} }, addEventListener() {}, removeEventListener() {} }, dispatchEvent: e => events.push(e.type) };
+  const scope = { Translator, setInterval: () => 1, clearInterval() {}, AbortController, AbortSignal, DOMException, Event, navigator: { userActivation: { isActive: false } }, document: { createElement: element, body: { append() {} }, addEventListener() {}, removeEventListener() {} }, dispatchEvent: e => events.push(e.type) };
   vm.runInNewContext(source, scope);
   return { client: new scope.SubtitleBuiltin.BuiltinTranslator(), nodes, events, scope };
 }
 test('download waits for an actual button; closing invalidates a late language-pack result', async () => {
   let resolve, created = 0, destroyed = 0, signal;
   const h = harness({ availability: async () => 'downloadable', create: options => { created++; signal = options.signal; return new Promise(r => { resolve = r; }); } });
-  await assert.rejects(h.client.translate(cues, 'es'), /Click Start subtitles/);
+  await assert.rejects(h.client.translate(cues, 'es'), /Click the green button/);
   assert.equal(created, 0);
   h.nodes.find(n => n.tag === 'button').onclick(); assert.equal(created, 1);
   h.client.close(); assert.equal(signal.aborted, true);
@@ -38,6 +38,6 @@ test('a prepared translator keeps cue timing and aborts stale output', async () 
 });
 test('missing browser support and unsupported languages give an actionable error', async () => {
   for (const api of [undefined, { availability: async () => 'unavailable' }]) {
-    await assert.rejects(harness(api).client.translate(cues, 'es'), error => error.needsUser && /cloud translator/.test(error.message));
+    await assert.rejects(harness(api).client.translate(cues, 'es'), error => error.needsUser && /another translator/.test(error.message));
   }
 });

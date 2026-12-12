@@ -1,5 +1,5 @@
 // What the popup and the settings page share: messages to the background, the language list and
-// the sliders (subtitle size, playback speed).
+// the sliders (subtitle size, playback speed), each with − and + buttons.
 import './languages.js';
 export const $ = id => document.getElementById(id);
 // Settings writes from this page: one started or finished since a read began makes that read stale
@@ -14,15 +14,22 @@ export async function call(message, fallback = 'Request failed') {
   if (!r?.ok) throw Object.assign(new Error(r?.error || fallback), { code: r?.code });
   return r.data;
 }
-export function fillLanguages(select) { for (const language of globalThis.SubtitleLanguages.list) select.append(new Option(language.name, language.code)); }
+// Languages in alphabetical order, each with its own name for itself ("Spanish — español"), so a
+// viewer finds theirs whichever name they look for.
+const OWN_NAMES = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文' };
+const endonym = code => { if (OWN_NAMES[code]) return OWN_NAMES[code]; try { const own = new Intl.DisplayNames([code], { type: 'language' }).of(code); return own && own !== code ? own : ''; } catch { return ''; } };
+export function fillLanguages(select) {
+  const languages = [...globalThis.SubtitleLanguages.list].sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  for (const { code, name } of languages) { const own = endonym(code); select.append(new Option(own && own.toLowerCase() !== name.toLowerCase() ? `${name} — ${own}` : name, code)); }
+}
 // How each slider writes its value beside it.
-const FORMATS = { fontSize: String, originalFontSize: String, playbackRate: value => `${Number(value).toFixed(2)}×` };
+const FORMATS = { fontSize: String, playbackRate: value => `${Number(Number(value).toFixed(2))}×` };
 // The slider for the setting `name` (#name, with its value in #nameValue), and its − and + buttons
 // (#nameDown, #nameUp) when it has them, one step each. It saves while it moves, so the video
 // shows the change at once.
 // Sliders with a change not yet saved: a reply to an earlier save must not move them back
 // (two quick clicks on − would otherwise count once on a slow computer).
-const editing = new Set();
+const editing = new Set(), dragging = new Set();
 export function bindRange(name, onSaved, onError) {
   const input = $(name), down = $(name + 'Down'), up = $(name + 'Up');
   let timer = null;
@@ -34,6 +41,8 @@ export function bindRange(name, onSaved, onError) {
     }, e => { editing.delete(name); onError(e); });
   };
   input.oninput = () => { showValue(name); editing.add(name); clearTimeout(timer); timer = setTimeout(save, 120); };
+  input.addEventListener('pointerdown', () => dragging.add(name));
+  input.addEventListener('pointerup', () => dragging.delete(name)); input.addEventListener('pointercancel', () => dragging.delete(name));
   input.onchange = () => { clearTimeout(timer); void save(); };
   // A click is one finished step: saved at once. Only dragging waits for the slider to rest.
   const step = move => { move(); showValue(name); editing.add(name); clearTimeout(timer); void save(); };
@@ -47,25 +56,7 @@ function showValue(name) {
   if (down) down.disabled = Number(input.value) <= Number(input.min);
   if (up) up.disabled = Number(input.value) >= Number(input.max);
 }
-// Translation and original size: one slider while linked, a second one for the original when not.
-export function showSizes(preferences) {
-  const linked = preferences.linkSizes !== false, label = $('fontSizeLabel'), link = $('linkSizes');
-  $('originalSizeRow').hidden = linked;
-  label.textContent = linked ? label.dataset.linked : label.dataset.separate;
-  link.setAttribute('aria-pressed', String(linked));
-  link.title = linked ? 'Translation and original share this size. Click to size them separately.' : 'Click to give both lines the same size';
-  showRange('fontSize', preferences.fontSize); showRange('originalFontSize', preferences.originalFontSize ?? preferences.fontSize);
-}
-// The row answers at once; a failed save puts it back.
-export function bindSizeLink(onSaved, onError) {
-  $('linkSizes').onclick = () => {
-    const linked = $('linkSizes').getAttribute('aria-pressed') === 'true', shown = { linkSizes: !linked, fontSize: $('fontSize').value, originalFontSize: linked ? $('fontSize').value : $('originalFontSize').value };
-    showSizes(shown);
-    return call({ type: 'saveSettings', settings: { linkSizes: !linked } })
-      .then(value => { onSaved(value); showSizes(value); }, error => { showSizes({ ...shown, linkSizes: linked }); onError(error); });
-  };
-}
-// The saved value, unless the viewer is moving the slider.
+// The saved value, unless the viewer is changing it (dragging, or a save not answered yet).
 export function showRange(name, value) {
-  if (document.activeElement !== $(name) && !editing.has(name)) { $(name).value = value; showValue(name); }
+  if (!editing.has(name) && !dragging.has(name)) { $(name).value = value; showValue(name); }
 }

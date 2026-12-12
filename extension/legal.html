@@ -1,19 +1,20 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
 <title>Smart Subtitles · Terms of Use and Privacy Policy</title>
 <style>
 body{margin:0;background:#fff;color:#1b1d20;font:16px/1.6 system-ui,"Segoe UI",sans-serif}
 main{max-width:760px;margin:0 auto;padding:40px 24px 64px}
 h1{font-size:28px;margin:0 0 4px}h2{font-size:20px;margin:36px 0 8px}h3{font-size:16px;margin:20px 0 4px}
 p,li{color:#3a3f45}.note{color:#5f646a;font-size:14px}.box{background:#f4f5f6;border-radius:10px;padding:14px 18px;margin:20px 0}
-a{color:#13a865}
+a{color:#0b7a4a}
+@media(prefers-color-scheme:dark){body{background:#131514;color:#f1f3f1}p,li{color:#c9cec9}.note{color:#a9b0ab}.box{background:#1c1f1d}a{color:#4ccb8b}code{color:#f1f3f1}}
 </style></head><body><main>
 <h1>Smart Subtitles</h1>
 <nav aria-label="Project links"><a href="https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno">Install from Chrome Web Store</a> · <a href="https://github.com/jinzhou5042x/smart-subtitles#readme">User guide</a></nav>
-<p>Install the extension, open YouTube, Netflix, HBO Max, Apple TV, Paramount+, Peacock, Hulu or Disney+ with English subtitles, and choose your language. On Windows, macOS and Linux, everything runs in desktop Chrome; no separate app or ZIP is needed. Browser translation needs no account. If <strong>Start subtitles</strong> appears on the video, click it; Chrome prepares the language pack there. To use your ChatGPT plan, open <strong>Settings</strong> (the gear in the popup), choose <strong>ChatGPT</strong> and click <strong>Continue with ChatGPT</strong> and sign in on OpenAI's page.</p>
-<p class="note">Terms of Use and Privacy Policy · Effective October 19, 2026</p>
+<p>Install the extension, open YouTube, Netflix, HBO Max, Apple TV, Paramount+, Peacock, Hulu or Disney+ with English subtitles, and choose your language. On Windows, macOS and Linux, everything runs in desktop Chrome; no separate app or ZIP is needed. Chrome's own translator needs no account. If a green <strong>Start … subtitles</strong> button appears on the video, click it; Chrome downloads that language once. To use your ChatGPT plan, open <strong>Settings</strong> (the gear in the popup), choose <strong>ChatGPT</strong> and click <strong>Continue with ChatGPT</strong> and sign in on OpenAI's page.</p>
+<p class="note">Terms of Use and Privacy Policy · Effective December 12, 2026</p>
 
-<div class="box"><strong>Independent and unofficial.</strong> Smart Subtitles is not affiliated with, endorsed by, sponsored by or approved by any streaming service, including YouTube/Google, Hulu, LLC and The Walt Disney Company, or any of their affiliates. The names of streaming services are trademarks of their owners and are used here only to say which websites this tool works with.</div>
+<div class="box"><strong>Independent and unofficial.</strong> Smart Subtitles is not affiliated with, endorsed by, sponsored by or approved by any streaming service, including YouTube/Google, Netflix, Warner Bros. Discovery (HBO Max), Apple, Paramount, NBCUniversal (Peacock), Hulu, LLC and The Walt Disney Company, or any of their affiliates. The names of streaming services are trademarks of their owners and are used here only to say which websites this tool works with.</div>
 
 <div class="box"><strong>No server of ours.</strong> Browser translation runs locally in Chrome. Cloud translation goes directly from the extension to your chosen provider. ChatGPT sign-in connects directly to OpenAI. Settings and cached translations stay in your browser profile. Cloud requests include the subtitle content and related information described below. The project does not operate a translation server, user account system or analytics service.</div>
 
@@ -75,7 +76,7 @@ a{color:#13a865}
 <h3 id="api-keys">How your API key is protected</h3>
 <ul>
 <li><strong>Encrypted on your computer.</strong> The key is encrypted with AES-256-GCM before it is saved. The encryption key is created by Chrome as non-extractable, so it cannot be read out, and is kept apart from the encrypted key. A copied browser profile or backup contains only ciphertext.</li>
-<li><strong>Sent only to your provider.</strong> The key goes over HTTPS only to the address of the provider you chose (for example <code>api.openai.com</code>), without cookies, and requests that try to redirect elsewhere are refused.</li>
+<li><strong>Sent only to your provider.</strong> The key goes over HTTPS (or, for a server on this computer that you set up yourself, over a local connection) only to the address of the provider you chose (for example <code>api.openai.com</code>), without cookies, and requests that try to redirect elsewhere are refused.</li>
 <li><strong>Never to us or the video site.</strong> There is no server of ours. Video pages and the scripts the extension runs on them cannot read the extension's storage; other extensions cannot read it either. The key is not written to logs, error messages or copied diagnostics.</li>
 <li><strong>Shown only in part.</strong> After you save a key, the settings page receives only its last four characters.</li>
 <li><strong>Removable at any time.</strong> <strong>Remove</strong> deletes it; uninstalling the extension deletes all its storage.</li>
@@ -83,12 +84,12 @@ a{color:#13a865}
 </ul>
 
 <h3>What is stored, and how to remove it</h3>
-<p>Completed translations are cached in the browser, with a limit of 100,000 subtitle lines. <strong>Settings → Subtitles → Clear…</strong> removes this cache. <strong>Remove</strong> deletes the selected provider configuration and its saved key. Settings, keys and translations remain in local browser storage until removed. Uninstalling the extension removes its browser storage.</p>
+<p>Completed translations are cached in the browser, with a limit of 100,000 subtitle lines. <strong>Settings → Saved translations → Clear…</strong> removes this cache. <strong>Remove</strong> deletes the selected provider configuration and its saved key. Settings, keys and translations remain in local browser storage until removed. Uninstalling the extension removes its browser storage.</p>
 <p><strong>Sign out</strong> immediately discards this extension's in-memory credentials for the selected ChatGPT account and asks OpenAI to revoke its refresh token. If remote revocation cannot be confirmed, the settings page says so. You can also manage the connection in <a href="https://chatgpt.com/settings/usage">ChatGPT usage settings</a>. Other applications' logins are independent. Non-secret account metadata remains for later sign-in; uninstalling removes it. Removing local data does not delete provider records, OpenAI website cookies or Chrome's shared language packs.</p>
 
 <h3>Optional database folder and TXT export</h3>
 <p>If you choose a subtitle database folder, the extension creates a <code>smart-subtitles-db</code> subfolder and saves readable original subtitle cues and translations there. A content hash separates each source, target language, translator, model and server. API keys and account tokens are never included. The directory handle is stored in the extension’s IndexedDB and access remains subject to Chrome’s file permissions. A disconnected or unreadable database pauses new translation until you reconnect it or select browser storage.</p>
-<p>Folder files are not subject to the browser cache’s 100,000-line limit and are not automatically deleted. Disconnecting the folder or uninstalling the extension leaves them on disk. <strong>Clear saved translations</strong> removes translation files from the connected database and browser cache, retaining original subtitle files and unrelated files. The TXT export button downloads a local copy of the current original and translation; exported files also remain until you delete them. No folder files or exports are sent to the developers.</p>
+<p>Folder files are not subject to the browser cache’s 100,000-line limit and are not automatically deleted. Disconnecting the folder or uninstalling the extension leaves them on disk. <strong>Settings → Saved translations → Clear…</strong> removes translation files from the connected database and browser cache, retaining original subtitle files and unrelated files. The download button in the popup a local copy of the current original and translation; exported files also remain until you delete them. No folder files or exports are sent to the developers.</p>
 
 <h3>Sale and sharing</h3>
 <p>The developers do not sell or rent your subtitle data. The Software sends translation requests to your selected provider as described above. You can also choose to share information through support requests.</p>

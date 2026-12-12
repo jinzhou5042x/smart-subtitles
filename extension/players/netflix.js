@@ -34,6 +34,8 @@
     id: 'netflix', name: 'Netflix', clockPolicy: 'netflix-segment-v1',
     // Netflix's own subtitles, measured 2026-12-06.
     nativeCaptions: '.player-timedtext',
+    // The controls (timeline, buttons, title), measured 2026-12-12: present only while shown.
+    controlBar: '[data-uia="controls-standard"]',
     contentVideo() {
       const video = [...document.querySelectorAll('.watch-video video, [data-uia="video-canvas"] video')].find(P.shown) || P.largestVideo();
       watch(video); return video;

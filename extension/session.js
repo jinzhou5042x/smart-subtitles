@@ -1,4 +1,5 @@
-// Translate the track in order, one batch at a time. Playback never changes the queue.
+// Translate the track one batch at a time, from where the viewer is: the line on screen and on
+// to the end, then what comes before it. A seek moves the start with the viewer.
 (function (scope) {
   // Pauses before trying a failed batch again, for failures the software can recover from (a
   // dropped connection, a timeout, a server error). After the last one it waits for Retry, so a
@@ -10,15 +11,30 @@
   const BATCH = 12, QUIET = ['cancelled', 'settings_changed'];
   // Context for each request: the 8 lines before (with their translations) and the 4 after. Paid
   // translators also stay at most 10 minutes ahead of the viewer, so an episode left after a few
-  // minutes is not translated to the end. Lines are still translated in order from the start.
-  const BEFORE = 8, AFTER = 4, AHEAD = 600;
-  // The next lines to translate, in order: at most `limit` lines (at least one) starting within
-  // 30 seconds of the first. Each line is translated on its own and shows exactly its own translation.
-  function nextWindow(cues, lines, limit = BATCH) {
-    const candidates = cues.filter(c => !lines.has(c.id));
-    if (!candidates.length) return [];
-    const start = candidates[0].start;
-    return candidates.filter(c => c.start < start + 30).slice(0, Math.max(1, limit));
+  // minutes is not translated to the end; meanwhile they fill in what comes before the viewer.
+  const BEFORE = 8, AFTER = 4, AHEAD = 600, FIRST = 4;
+  // The next lines to translate: from the line on screen at `at` (title seconds; a line counts for
+  // `linger` s after it ends, as the overlay keeps it up) on, else from the first untranslated line
+  // before it. `until`: a first line starting later waits (a paid translator's limit); the batch
+  // itself is never cut short by it. A batch is a run of consecutive untranslated lines (no
+  // translated line inside, so its context is the real neighbours): at most `limit` (at least one),
+  // starting within 30 seconds of the first. Each line shows exactly its own translation.
+  function nextWindow(cues, lines, limit = BATCH, at = 0, until = Infinity, linger = 0) {
+    let here = cues.findIndex(c => c.start > at);
+    if (here < 0) here = cues.length;
+    if (here > 0 && cues[here - 1].end + linger > at) here--;
+    const open = i => !lines.has(cues[i].id);
+    let first = -1;
+    for (let i = here; i < cues.length; i++) if (open(i)) { first = i; break; }
+    let end = cues.length;
+    if (first < 0 || cues[first].start > until) {
+      first = -1; end = here;
+      for (let i = 0; i < here; i++) if (open(i)) { first = i; break; }
+    }
+    if (first < 0) return [];
+    const out = [], start = cues[first].start;
+    for (let i = first; i < end && out.length < Math.max(1, limit) && open(i) && cues[i].start < start + 30; i++) out.push(cues[i]);
+    return out;
   }
   class TranslationSession {
     constructor({ send, now = Date.now, id = () => crypto.randomUUID(), builtin } = {}) {
@@ -43,11 +59,23 @@
     retry() { this.forgetFailure(); this.retryAt = 0; }
     get translated() { return this.lines.size; }
     apply(segments) { for (const segment of segments || []) for (const id of segment.sourceIds) this.lines.set(id, segment); this.complete = this.lines.size === this.cues.length; }
-    async run({ session, title, position = 0 }) {
+    // at: the viewer's place now (NaN: not known yet); position: the furthest point watched (the
+    // paid limit counts from it); linger: how long a line stays on screen after it ends.
+    async run({ session, title, position = 0, at = position, linger = 0 }) {
       if (!this.cues.length || this.complete || this.busy || this.error || this.now() < this.retryAt) return;
-      const window = nextWindow(this.cues, this.lines, this.limit);
-      this.ahead = !!window.length && this.selection.provider !== 'builtin' && window[0].start > position + AHEAD;
-      if (!window.length || this.ahead) return;
+      const paid = this.selection.provider !== 'builtin';
+      // A paid translator waits until it knows where the viewer is, so it does not pay for the
+      // wrong part (a pre-roll ad before a resumed episode); Chrome's starts at the beginning.
+      if (!Number.isFinite(at)) { if (paid) return; at = 0; }
+      if (!Number.isFinite(position)) position = at;
+      const until = paid ? Math.max(position, at) + AHEAD : Infinity;
+      let window = nextWindow(this.cues, this.lines, this.limit, at, until, linger);
+      // The batch starts with the line on screen (just opened, or after a seek): the viewer is waiting
+      // for it, so a short batch answers sooner; the batches after it are full.
+      if (paid && window[0] && window[0].start <= at + 1 && window[0].end + linger > at) window = window.slice(0, FIRST);
+      // Ahead: what is left starts past the paid limit, and nothing before the viewer is missing.
+      this.ahead = !window.length && this.cues.some(c => !this.lines.has(c.id));
+      if (!window.length) return;
       const first = this.cues.indexOf(window[0]), last = this.cues.indexOf(window.at(-1));
       const context = [...this.cues.slice(Math.max(0, first - BEFORE), first), ...this.cues.slice(last + 1, last + 1 + AFTER)].map(c => ({ ...c, ...(this.lines.has(c.id) ? { translation: this.lines.get(c.id).text } : {}) }));
       const epoch = this.epoch, selection = { ...this.selection }, stale = () => epoch !== this.epoch;
@@ -67,7 +95,8 @@
         }
         this.forgetFailure(); this.limit = Math.min(BATCH, this.limit * 2);
         this.episode = { status: this.complete ? 'done' : 'ready', cached: result.cached, usage: result.usage };
-        this.retryAt = this.now() + 250;
+        // The next batch goes out at the next tick (150 ms): no pause between batches.
+        this.retryAt = 0;
       } catch (e) {
         if (stale() || controller.signal.aborted) return;
         // Cancelled by a reset or a newer request, or the settings changed meanwhile: not a failure.
@@ -75,7 +104,7 @@
         this.errorCode = e.code || '';
         if (e.diagnostic) this.lastFailure = { ...e.diagnostic, at: new Date(this.now()).toISOString(), attempt: this.attempts + 1 };
         this.awaiting = e.awaiting || ''; this.episode = { status: 'error' };
-        // Wrong shape: the same lines again in a smaller batch, without waiting or counting a failure.
+        // Wrong shape: a smaller batch (the same lines unless the viewer moved), without waiting or counting a failure.
         if (e.code === 'subtitle_response_invalid' && window.length > 1 && this.limit > 1) {
           this.limit = Math.max(1, Math.min(this.limit, window.length) >> 1); this.interrupted = 'Retrying translation in smaller parts…'; this.retryAt = this.now() + 250; return;
         }

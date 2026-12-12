@@ -2,8 +2,8 @@ import { cacheFolder, readCache, writeCache, deleteCache, clearCache } from './c
 import { cacheIdentity, cacheKeys, legacyCacheKeys, sourceCues, hash } from './translation.js';
 
 const problem = message => Object.assign(new Error(message), { needsUser: true, code: 'subtitle_database' });
-const folderError = () => problem('Cannot access your subtitle database. Open Settings to reconnect or choose its folder.');
-const damaged = () => problem('A subtitle database file is damaged. Repair it or choose another database folder in Settings.');
+const folderError = () => problem('Smart Subtitles cannot open your subtitle folder. Reconnect it in Settings, or choose another.');
+const damaged = () => problem('A file in your subtitle folder is damaged. Choose another folder in Settings, or save in this browser instead.');
 let writes = Promise.resolve();
 function inOrder(work) { const next = writes.then(work); writes = next.catch(() => {}); return next; }
 async function directory() {
@@ -75,7 +75,7 @@ export async function saveTrackLines(request, settings, profile, keys, segments,
   await inOrder(async () => {
     signal?.throwIfAborted(); await writeCache(keys, segments);
     const dir = await directory(); if (!dir) return;
-    if (!request.sourceHash) throw problem('Reload the video to initialize its subtitle database.');
+    if (!request.sourceHash) throw problem('Reload the video page so its subtitles can be saved.');
     const identity = cacheIdentity(request.sourceHash, settings, profile), trackKey = await hash(identity);
     const current = record(await readFile(dir, `translation-${trackKey}.json`), identity);
     keys.forEach((key, i) => { current.lines[key] = segments[i].text; });
@@ -84,7 +84,7 @@ export async function saveTrackLines(request, settings, profile, keys, segments,
 }
 
 export async function checkTrackStorage(sourceHash) {
-  if (await directory() && !/^[a-f0-9]{64}$/.test(sourceHash || '')) throw problem('Reload the video to initialize its subtitle database.');
+  if (await directory() && !/^[a-f0-9]{64}$/.test(sourceHash || '')) throw problem('Reload the video page so its subtitles can be saved.');
 }
 
 // This video's translations for the translator, model and language in use, in the browser and the

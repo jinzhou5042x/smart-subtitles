@@ -1,5 +1,6 @@
-import { $, call, settingsWrites, fillLanguages, bindRange, showSizes, bindSizeLink } from './ui.js';
+import { $, call, settingsWrites, fillLanguages, bindRange, showRange } from './ui.js';
 import { PROVIDERS, KINDS, endpoint, effortsOf, effortFor, effortLabels, EFFORT_NAMES, modelInfo } from './translators.js';
+import './sites.js';
 import { CHATGPT_PERMISSIONS } from './chatgpt-permissions.js';
 import { withDeadline } from './async.js';
 import { cacheFolder, setCacheFolder } from './cache.js';
@@ -9,6 +10,11 @@ const kindOf = id => PROVIDERS[id]?.kind;
 const providersOf = kind => Object.keys(PROVIDERS).filter(id => kindOf(id) === kind);
 const panelOf = id => kindOf(id) === 'api' ? 'cloud' : id;
 let preferences = {}, profiles = {}, opened = null, editingKey = false;
+// What the viewer typed in a provider's form and has not saved: kept when the form folds or another
+// provider opens, so nothing typed is lost; gone once saved.
+const drafts = {};
+// Chrome's own translator exists only in desktop Chrome with the Translator API.
+const builtinAvailable = typeof globalThis.Translator !== 'undefined';
 let accountState = { accounts: [] }, accountsLoaded = false, selectedAccount, loginAction = null, signInError = '', loginAttempt = 0, refreshingAccount = false;
 
 $('version').textContent = 'v' + chrome.runtime.getManifest().version;
@@ -22,7 +28,7 @@ const element = (tag, props = {}, ...children) => { const e = Object.assign(docu
 const svg = path => { const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); icon.setAttribute('viewBox', '0 0 16 16'); icon.setAttribute('aria-hidden', 'true'); icon.innerHTML = `<path d="${path}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`; return icon; };
 // One grouped list per kind, one row per provider; the open row's setup unfolds beneath it.
 const rows = [];
-for (const [kind, { name }] of Object.entries(KINDS)) {
+for (const [kind, { name, blurb }] of Object.entries(KINDS)) {
   const items = providersOf(kind).map(id => {
     const chevron = svg('M3.5 6L8 10.5 12.5 6'); chevron.classList.add('chevron');
     // The dot marks the translator in use; the row itself only opens its setup.
@@ -30,7 +36,9 @@ for (const [kind, { name }] of Object.entries(KINDS)) {
     row.dataset.provider = id; row.setAttribute('aria-controls', 'detail'); row.onclick = () => show(opened === id ? null : id, { focus: true });
     rows.push(row); return row;
   });
-  $('kinds').append(element('div', { className: 'kind' }, element('p', { className: 'kind-name' }, name), element('div', { className: 'group' }, ...items)));
+  const heading = element('h3', { className: 'kind-name', id: `kind-${kind}` }, name, element('span', { className: 'kind-blurb' }, blurb));
+  const group = element('div', { className: 'group', role: 'group' }, ...items); group.setAttribute('aria-labelledby', heading.id);
+  $('kinds').append(element('div', { className: 'kind' }, heading, group));
 }
 
 // Every action answers where it was taken: busy while it runs, then what happened.
@@ -43,7 +51,7 @@ async function run(action, { button, out = $('result'), busy = '' } = {}) {
   finally { if (button) { button.disabled = false; button.removeAttribute('aria-busy'); } }
 }
 
-const ready = id => kindOf(id) === 'browser' || (id === 'chatgpt' ? !!accountState.accounts.find(a => a.id === accountState.active)?.ready : !!profiles[id]?.configured);
+const ready = id => kindOf(id) === 'browser' ? builtinAvailable : (id === 'chatgpt' ? !!accountState.accounts.find(a => a.id === accountState.active)?.ready : !!profiles[id]?.configured);
 // Set up once, but its sign-in or key ended when Chrome closed.
 const lapsed = id => !ready(id) && (id === 'chatgpt' ? accountsLoaded && accountState.accounts.length > 0 : !!profiles[id]);
 const needs = id => kindOf(id) === 'subscription' ? 'Sign in again' : 'Key needed';
@@ -53,6 +61,7 @@ function stateOf(id) {
     if (id === 'chatgpt' && !accountsLoaded) return ['', ''];
     return ready(id) ? ['In use', 'active'] : [needs(id), 'warn'];
   }
+  if (kindOf(id) === 'browser' && !builtinAvailable) return ['Not available', ''];
   return ready(id) && kindOf(id) !== 'browser' ? ['Ready', ''] : lapsed(id) ? [needs(id), ''] : ['', ''];
 }
 const attention = id => preferences.provider === id && stateOf(id)[1] === 'warn';
@@ -65,13 +74,13 @@ function subOf(id) {
     return [account.email, model, account.effort && EFFORT_NAMES[account.effort]].filter(Boolean).join(' · ');
   }
   const p = profiles[id];
+  if (kindOf(id) === 'browser' && !builtinAvailable) return 'Needs an up-to-date Chrome on a computer.';
   if (kindOf(id) !== 'api' || !p?.configured) return PROVIDERS[id].blurb;
   if (id === 'google') return 'Cloud Translation';
   const model = p.model || PROVIDERS[id].model || '', effort = effortFor(id, model, p.effort);
   let server = ''; try { if (id === 'custom') server = new URL(p.baseUrl).host; } catch {}
   return [modelInfo(id, model)?.[1] || model, effort && EFFORT_NAMES[effort], server].filter(Boolean).join(' · ');
 }
-const NAMES = { builtin: 'browser translation', chatgpt: 'ChatGPT' };
 
 // Opening a provider only shows its setup; Use, or finishing its setup, switches to it.
 function render() {
@@ -91,26 +100,33 @@ function render() {
   $('detailBlurb').hidden = kindOf(opened) !== 'browser';
   // ChatGPT's sign-in view says this itself (the account, "Sign in again").
   $('attention').hidden = !attention(opened) || kindOf(opened) !== 'api';
-  $('attention').textContent = 'The saved key could not be read. Enter it again.';
+  $('attention').textContent = opened === 'custom' ? 'This server’s setup could not be read. Enter it again.' : 'The saved key could not be read. Paste it again.';
   for (const panel of ['chatgpt', 'cloud']) $(panel).hidden = panelOf(opened) !== panel;
   // API providers switch with Connect; the others with Use once they are ready.
   $('useRow').hidden = kindOf(opened) === 'api' || preferences.provider === opened || !ready(opened);
   $('use').textContent = `Use ${PROVIDERS[opened].short}`;
+  // ChatGPT, signed in: Use comes first, before Test and Sign out.
+  if (opened === 'chatgpt') $('chatgptActions').prepend($('useRow')); else if ($('useRow').parentNode !== $('detail')) $('result').before($('useRow'));
   // Ready but not in use: switching to it is what the viewer came for (the key is tested again).
   if (kindOf(opened) === 'api') $('connect').textContent = !ready(opened) ? 'Connect' : preferences.provider === opened ? 'Save' : `Use ${PROVIDERS[opened].short}`;
 }
 function show(id, { focus = false } = {}) {
   const changed = opened !== id;
-  if (changed) { say(''); editingKey = false; }
+  if (changed) { keepDraft(); say(''); editingKey = !!drafts[id]?.key || (attention(id) && kindOf(id) === 'api' && id !== 'custom'); }
   opened = id;
   if (changed && kindOf(id) === 'api') renderCloud();
   render(); if (id === 'chatgpt') void refreshAccount();
   // Unfold again when moving from one provider to another.
   if (changed && id) $('detail').classList.toggle('again');
   // A key to paste is the next step for a provider without one.
-  if (focus && changed && kindOf(id) === 'api' && !profiles[id]?.keyHint && id !== 'custom') $('key').focus();
+  if (focus && changed && kindOf(id) === 'api' && (!profiles[id]?.keyHint || editingKey) && id !== 'custom') $('key').focus();
 }
-// Esc folds the open provider and returns to its row.
+function keepDraft() {
+  if (kindOf(opened) !== 'api') return;
+  const draft = { key: $('key').value, model: $('model').value, baseUrl: $('baseUrl').value };
+  if (draft.key || draft.model !== (profiles[opened]?.model || PROVIDERS[opened].model || '') || draft.baseUrl !== (profiles[opened]?.baseUrl || PROVIDERS[opened].baseUrl || '')) drafts[opened] = draft; else delete drafts[opened];
+}
+// Esc folds the open provider and returns to its row (what was typed is kept for when it opens again).
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !opened || document.querySelector('dialog[open]') || e.target.tagName === 'SELECT') return;
   const row = rows.find(r => r.dataset.provider === opened); show(null); row?.focus();
@@ -118,7 +134,7 @@ document.addEventListener('keydown', e => {
 $('use').onclick = () => run(async () => {
   const id = opened;
   preferences = await call({ type: 'saveSettings', settings: { provider: id } }); render();
-  return `Now using ${NAMES[id] || PROVIDERS[id].name}.`;
+  return `Now using ${PROVIDERS[id].short}.`;
 }, { button: $('use') });
 
 // Your own API key
@@ -126,7 +142,8 @@ function renderCloud() {
   const provider = opened, preset = PROVIDERS[provider], p = profiles[provider] || {};
   // A saved key shows as its last four characters; Change opens the field to replace it.
   const saved = !!p.keyHint && !editingKey;
-  $('key').value = ''; $('key').hidden = saved; $('keyHint').hidden = saved;
+  const draft = drafts[provider] || {};
+  $('key').value = draft.key || ''; $('key').hidden = saved; $('keyHint').hidden = saved;
   $('keySaved').hidden = !saved; $('keyMask').textContent = `•••• ${p.keyHint || ''}`;
   $('key').placeholder = provider === 'custom' ? 'Optional' : 'Paste your key';
   $('guide').hidden = !preset.guide; $('guide').href = preset.guide || '#';
@@ -138,12 +155,19 @@ function renderCloud() {
     $('region').replaceChildren(...regions.map(([name, url]) => new Option(name, url)), new Option('Other…', ''));
     $('region').value = !savedUrl || regions.some(([, url]) => url === savedUrl) ? savedUrl || regions[0][1] : '';
   }
-  $('baseUrl').value = savedUrl || preset.baseUrl || '';
+  $('baseUrl').value = draft.baseUrl ?? (savedUrl || preset.baseUrl || '');
+  if (draft.model !== undefined) $('model').value = draft.model;
   showServer();
-  $('endpointHelp').textContent = regions.length ? 'Your workspace base URL from Model Studio.' : '';
+  // Other or local server: the server first (the one thing it needs), then its model, then a key if it wants one.
+  const custom = provider === 'custom', fields = $('cloudFields');
+  if (custom) fields.prepend($('endpointRow')); else fields.append($('endpointRow'));
+  $('baseUrl').placeholder = custom ? 'http://localhost:11434/v1' : regions.length ? 'https://….aliyuncs.com/compatible-mode/v1' : 'https://your-provider.example/v1';
+  $('model').placeholder = custom ? 'For example llama3.1' : 'Model name from your provider';
+  $('endpointHelp').textContent = regions.length ? 'Your workspace address from Model Studio.' : custom ? 'Any OpenAI-compatible server. For a model on this computer (for example Ollama or LM Studio), its http://localhost address.' : '';
   // Change and Remove sit with the saved key; a local server set up without a key removes from below.
   $('cancelKey').hidden = !(editingKey && p.keyHint);
-  $('secureText').textContent = `Your key is encrypted on this computer and sent only to ${provider === 'custom' ? 'your server' : preset.short}. Never to us or the video site.`;
+  $('secureText').textContent = `Your key is encrypted on this computer and sent only to ${provider === 'custom' ? 'your server' : preset.company || preset.short}, never to us or the video site.`;
+  $('secure').hidden = custom && !p.keyHint && !$('key').value;
   $('removeSetup').hidden = !profiles[provider] || !!p.keyHint;
 }
 // Model: the provider's models by name, or Other to type one; effort: the levels that model accepts.
@@ -163,13 +187,15 @@ function showModel(effort = $('cloudEffort').value) {
   $('model').hidden = listed().length > 0 && !!$('modelChoice').value;
   const levels = effortsOf(opened, chosenModel());
   $('cloudEffortRow').hidden = !levels.length;
-  fillSelect($('cloudEffort'), effortLabels(levels));
+  fillSelect($('cloudEffort'), effortLabels(levels, PROVIDERS[opened].effort));
   if (levels.length) $('cloudEffort').value = effortFor(opened, chosenModel(), effort);
 }
 // Tests the key with one short line, then saves and uses it; a failing setup never replaces a working one.
 function connect({ button = $('connect'), done } = {}) {
   const provider = opened, switching = preferences.provider !== provider;
   const chosen = PROVIDERS[provider].regions && $('region').value;
+  // Nothing to test without a key: said before Chrome asks for access to the server.
+  if (provider !== 'custom' && !$('key').value.trim() && !profiles[provider]?.keyHint) { say('Paste your API key first.', 'error'); $('key').focus(); return; }
   let baseUrl; try { baseUrl = endpoint(provider, { baseUrl: chosen || $('baseUrl').value }); } catch (error) { say(error.message, 'error'); return; }
   // Requested directly in the click, while user activation is present.
   const permission = chrome.permissions.request({ origins: [new URL(baseUrl).origin + '/*'] });
@@ -178,38 +204,48 @@ function connect({ button = $('connect'), done } = {}) {
     try {
       preferences = await call({ type: 'connectProfile', provider, profile: { baseUrl, model: chosenModel(), effort: $('cloudEffort').value, key: $('key').value } });
     } catch (error) { if (done) renderModel(); throw error; }   // back to what is saved
-    profiles = await call({ type: 'profiles' }); editingKey = false; renderCloud(); render();
-    return switching ? `Connected. Now using ${PROVIDERS[provider].name}.` : done || 'Saved.';
-  }, { button, busy: 'Testing…' });
+    profiles = await call({ type: 'profiles' }); editingKey = false; delete drafts[provider]; renderCloud(); render();
+    return switching ? `Connected. Now using ${PROVIDERS[provider].short}.` : done || 'Saved.';
+  }, { button, busy: done ? 'Testing the new choice with one line…' : 'Testing with one line…' });
 }
 $('cloud').onsubmit = e => { e.preventDefault(); connect(); };
 // With a working setup, a new model or effort is tested and saved at once; before it, Connect saves it.
 const configured = () => !!profiles[opened]?.configured;
 $('modelChoice').onchange = () => {
-  if (!$('modelChoice').value) $('model').value = '';   // Other: a name of the viewer's own
   showModel();
-  if (!$('modelChoice').value) { say(''); $('model').focus(); return; }
+  // Other: a name of the viewer's own, saved with Connect (or Save); the model in use stays until then.
+  if (!$('modelChoice').value) { say(configured() ? `Type the model’s name, then ${$('connect').textContent}. Until then ${profiles[opened]?.model || 'the saved model'} stays in use.` : 'Type the model’s name.'); $('model').select(); $('model').focus(); return; }
   if (configured()) connect({ button: $('modelChoice'), done: `Model: ${$('modelChoice').selectedOptions[0].text}.` });
 };
 $('model').oninput = () => showModel();
 $('cloudEffort').onchange = () => {
-  if (configured()) connect({ button: $('cloudEffort'), done: `Effort: ${EFFORT_NAMES[$('cloudEffort').value] || $('cloudEffort').value}.` });
+  if (configured()) connect({ button: $('cloudEffort'), done: `Thinking: ${EFFORT_NAMES[$('cloudEffort').value] || $('cloudEffort').value}.` });
 };
 const showServer = () => { const preset = PROVIDERS[opened]; $('endpointRow').hidden = !!preset?.baseUrl || (!!preset?.regions && !!$('region').value); };
 $('region').onchange = () => { showServer(); if (!$('region').value) $('baseUrl').focus(); };
 $('changeKey').onclick = () => { editingKey = true; say(''); renderCloud(); $('key').focus(); };
-$('cancelKey').onclick = () => { editingKey = false; say(''); renderCloud(); };
-const removeProfile = button => run(async () => {
+$('cancelKey').onclick = () => { editingKey = false; delete drafts[opened]; say(''); renderCloud(); };
+$('key').oninput = () => { $('secure').hidden = opened === 'custom' && !$('key').value && !profiles.custom?.keyHint; };
+// What cannot be undone asks once, in place: the button turns into the question for 5 seconds.
+function confirmFirst(button, question, action) {
+  if (button.dataset.confirm !== 'true') {
+    button.dataset.label = button.textContent; button.dataset.confirm = 'true'; button.textContent = question;
+    clearTimeout(button.confirmTimer); button.confirmTimer = setTimeout(() => { delete button.dataset.confirm; button.textContent = button.dataset.label; }, 5000);
+    return;
+  }
+  clearTimeout(button.confirmTimer); delete button.dataset.confirm; button.textContent = button.dataset.label; action();
+}
+const removeProfile = button => confirmFirst(button, preferences.provider === opened ? 'Remove and use Chrome?' : 'Remove? Click again', () => run(async () => {
   const provider = opened, wasActive = preferences.provider === provider;
-  preferences = await call({ type: 'removeProfile', provider }); profiles = await call({ type: 'profiles' });
+  preferences = await call({ type: 'removeProfile', provider }); profiles = await call({ type: 'profiles' }); delete drafts[provider];
   renderCloud(); render();
-  return wasActive ? 'Removed. Now using browser translation.' : 'Removed.';
-}, { button });
+  return wasActive ? 'Removed. Now using Chrome.' : 'Removed.';
+}, { button }));
 $('remove').onclick = () => removeProfile($('remove'));
 $('removeSetup').onclick = () => removeProfile($('removeSetup'));
 
 // ChatGPT
-const accountCall = (action, extra = {}) => withDeadline(call({ type: 'chatgptAccount', action, ...extra }), action === 'begin' ? 23000 : 12000, action === 'begin' ? 'ChatGPT did not open. Please try again.' : 'The connection did not respond. Reload this page and try again.');
+const accountCall = (action, extra = {}) => withDeadline(call({ type: 'chatgptAccount', action, ...extra }), action === 'begin' ? 23000 : 12000, action === 'begin' ? 'ChatGPT did not open. Try again.' : 'The connection did not respond. Reload this page and try again.');
 function renderChatgpt() {
   const accounts = accountState.accounts, account = accounts.find(a => a.id === selectedAccount);
   const phase = loginAction || accountState.login?.phase || 'idle', busy = phase !== 'idle';
@@ -237,11 +273,14 @@ function renderChatgpt() {
   $('returnLogin').hidden = phase !== 'waiting';
   $('cancelLogin').hidden = !busy; $('cancelLogin').disabled = phase === 'cancelling';
   const back = accounts.find(a => a.id === accountState.active && a.sharing);
-  $('otherAccount').hidden = busy || !(account || back);
+  // Another account helps when this one's plan cannot be used, not after any error (a declined permission).
+  $('otherAccount').hidden = busy || !(account || back) || (!!error && account?.plan !== 'denied');
   $('otherAccount').textContent = account ? 'Use another account' : `Back to ${back?.email || 'the connected account'}`;
   $('personalNote').hidden = busy || !!account;
   if (connected) {
-    const options = [...accounts.map(a => [a.id, `${a.email || 'ChatGPT account'} · ${a.id.slice(-6)}`]), ['', 'Add another account…']];
+    // An account by its email; the id's end only tells apart two accounts with the same email.
+    const email = a => a.email || 'ChatGPT account', twins = a => accounts.filter(b => email(b) === email(a)).length > 1;
+    const options = accounts.map(a => [a.id, twins(a) ? `${email(a)} · ${a.id.slice(-6)}` : email(a)]);
     fillSelect($('account'), options);
     $('account').value = selectedAccount;
     const models = [...(account.models.some(m => m.slug === account.model) ? [] : [['', 'Choose a model']]), ...account.models.map(m => [m.slug, m.name])];
@@ -318,6 +357,7 @@ $('account').onchange = () => run(async () => {
   if (!account?.ready) { renderChatgpt(); return ''; }
   return await useChatgpt({ accountId: account.id, model: account.model }) ? `Now using ${account.email || 'this account'}.` : 'Account selected.';
 });
+$('addAccount').onclick = () => { signInError = ''; say(''); selectedAccount = ''; renderChatgpt(); $('signin').focus(); };
 $('chatgptModel').onchange = () => run(async () => {
   if (!$('chatgptModel').value) return '';
   const name = $('chatgptModel').selectedOptions[0].text;
@@ -327,88 +367,119 @@ $('chatgptModel').onchange = () => run(async () => {
 $('chatgptEffort').onchange = () => run(async () => {
   const effort = $('chatgptEffort').value;
   await useChatgpt({ accountId: selectedAccount, model: $('chatgptModel').value, effort });
-  return `Effort: ${EFFORT_NAMES[effort] || effort}.`;
+  return `Thinking: ${EFFORT_NAMES[effort] || effort}.`;
 });
-$('signout').onclick = () => run(async () => {
+$('signout').onclick = () => confirmFirst($('signout'), preferences.provider === 'chatgpt' ? 'Sign out and use Chrome?' : 'Sign out? Click again', () => run(async () => {
   const r = await accountCall('signOut', { accountId: selectedAccount });
-  if (preferences.provider === 'chatgpt') { preferences = await call({ type: 'saveSettings', settings: { provider: 'builtin' } }); await refreshAccount(); return `${r.message} Now using browser translation.`; }
+  if (preferences.provider === 'chatgpt') { preferences = await call({ type: 'saveSettings', settings: { provider: 'builtin' } }); await refreshAccount(); return `${r.message} Now using Chrome.`; }
   await refreshAccount(); return r.message;
-}, { button: $('signout') });
-$('testChatgpt').onclick = () => run(async () => `Connected: ${(await call({ type: 'testProfile', provider: 'chatgpt' })).text}`, { button: $('testChatgpt'), busy: 'Testing…' });
+}, { button: $('signout') }));
+$('testChatgpt').onclick = () => run(async () => `It works: “Hello.” → “${(await call({ type: 'testProfile', provider: 'chatgpt' })).text}”`, { button: $('testChatgpt'), busy: 'Translating one line…' });
 
 // Subtitles
 $('target').onchange = () => run(async () => {
   preferences = await call({ type: 'saveSettings', settings: { target: $('target').value } });
   renderPreview();
-  return `Subtitles now in ${$('target').selectedOptions[0].text}.`;
+  return `Translating into ${$('target').selectedOptions[0].text.split(' — ')[0]}.`;
 }, { out: $('targetResult') });
-for (const name of ['fontSize', 'originalFontSize']) bindRange(name, next => { preferences = next; }, e => say(e.message, 'error', $('subtitlesResult')));
-bindSizeLink(next => { preferences = next; renderPreview(); say(next.linkSizes ? 'Both lines now share one size.' : 'Translation and original now have their own sizes.', 'success', $('subtitlesResult')); }, e => say(e.message, 'error', $('subtitlesResult')));
-// The preview draws the overlay's two lines as they look on a 1280-pixel-wide player: the
-// translation and the original each at its own chosen size, each shrunk to fit one line as on the video.
-const SAMPLES = { 'zh-CN': '我觉得我们今晚不该去那里。', 'zh-TW': '我覺得我們今晚不該去那裡。', yue: '我覺得我哋今晚唔應該去嗰度。', ja: '今夜はそこに行かないほうがいいと思う。',
-  ko: '오늘 밤에는 거기 가지 않는 게 좋겠어.', es: 'No creo que debamos ir allí esta noche.', fr: 'Je ne pense pas qu’on devrait y aller ce soir.', de: 'Ich finde, wir sollten heute Abend nicht dorthin gehen.',
-  it: 'Non credo che dovremmo andarci stasera.', pt: 'Acho que não devíamos ir lá hoje à noite.', ru: 'Не думаю, что нам стоит идти туда сегодня.', vi: 'Tôi nghĩ tối nay chúng ta không nên đến đó.' };
+const DISPLAY = { both: ['Your language above the English line.', 'Showing the translation above the original.'], translation: ['English shows only until a line is translated.', 'Showing the translation only.'],
+  original: ['Nothing is translated while this is chosen.', 'Showing the original only. Nothing is translated meanwhile.'] };
+$('display').onchange = () => run(async () => {
+  preferences = await call({ type: 'saveSettings', settings: { display: $('display').value } });
+  renderSubtitles(); return DISPLAY[preferences.display][1];
+}, { out: $('subtitlesResult') });
+bindRange('fontSize', next => { preferences = next; }, e => say(e.message, 'error', $('subtitlesResult')));
+for (const id of ['fontSize', 'fontSizeDown', 'fontSizeUp']) $(id).addEventListener(id === 'fontSize' ? 'input' : 'click', () => { say('', '', $('subtitlesResult')); renderPreview(); });
+$('resetPosition').onclick = () => run(async () => {
+  preferences = await call({ type: 'saveSettings', settings: { subtitleOffset: 0 } }); renderSubtitles();
+  return 'The subtitles are back at the bottom of the video.';
+}, { button: $('resetPosition'), out: $('subtitlesResult') });
+// The preview is the overlay itself (overlay.js), drawn on a small picture: the same size rule (pixels
+// on a picture 720 pixels high), fonts, fitting and separators as on the video. The picture contains
+// the overlay (CSS contain), so the overlay's fixed position is relative to it.
+let preview;
 function renderPreview() {
-  const size = Number($('fontSize').value) || preferences.fontSize, originalSize = preferences.linkSizes !== false ? size : Number($('originalFontSize').value) || preferences.originalFontSize || size;
-  const screen = $('preview'), width = screen.clientWidth, scale = width / 1280 || 0.4;
-  const language = globalThis.SubtitleLanguages.get(preferences.target);
-  $('previewTranslated').textContent = SAMPLES[preferences.target] || `${language?.name || 'Translation'}: the translation appears here.`;
-  for (const [line, px] of [[$('previewTranslated'), size], [$('previewOriginal'), originalSize]]) {
-    line.style.fontSize = `${px * scale}px`;
-    if (width && line.scrollWidth > width * 0.92) line.style.fontSize = `${px * scale * width * 0.92 / line.scrollWidth}px`;
-  }
+  const size = Number($('fontSize').value) || preferences.fontSize, screen = $('preview');
+  if (!screen.clientHeight) return;
+  const language = globalThis.SubtitleLanguages.get(preferences.target), show = preferences.display || 'both';
+  const english = 'Where are you going tonight?';
+  // Dragging the preview's lines moves the subtitles on every video, as dragging them on a video does.
+  preview ||= globalThis.SubtitleOverlay.createOverlay({ onMove: subtitleOffset => run(async () => {
+    preferences = await call({ type: 'saveSettings', settings: { subtitleOffset } }); renderSubtitles(); return '';
+  }, { out: $('subtitlesResult') }) });
+  preview.position = preferences.subtitleOffset || 0;
+  preview.draw({ parent: screen, rect: { left: 0, top: 0, width: screen.clientWidth, height: screen.clientHeight, right: screen.clientWidth, bottom: screen.clientHeight },
+    size, lang: preferences.target || '', lift: 0,
+    translated: show === 'original' ? '' : language?.sample || english, original: show === 'translation' ? '' : english });
 }
-for (const name of ['fontSize', 'originalFontSize']) $(name).addEventListener('input', () => renderPreview());
 new ResizeObserver(() => renderPreview()).observe($('preview'));
 function renderSubtitles() {
   if (document.activeElement !== $('target')) $('target').value = preferences.target;
-  showSizes(preferences);
+  if (document.activeElement !== $('display')) $('display').value = preferences.display || 'both';
+  $('displayHint').textContent = DISPLAY[preferences.display || 'both'][0];
+  showRange('fontSize', preferences.fontSize);
+  $('resetPosition').hidden = !preferences.subtitleOffset;
   renderPreview();
   for (const key of ['exportTimestamps', 'exportTranslation']) $(key).checked = !!preferences[key];
 }
 for (const key of ['exportTimestamps', 'exportTranslation']) $(key).onchange = () => run(async () => {
   preferences = await call({ type: 'saveSettings', settings: { [key]: $(key).checked } });
-  return `${key === 'exportTimestamps' ? 'Timestamps' : 'Translation'} ${preferences[key] ? 'included in' : 'excluded from'} TXT export.`;
+  return `${key === 'exportTimestamps' ? 'Times' : 'The translation'}: ${preferences[key] ? 'included' : 'left out'} in text downloads.`;
 }, { out: $('exportResult') });
 
-// Saved translations
-let folderHandle = null;
+// Saved translations: in this browser, or in a folder the viewer chose.
+let folderHandle = null, folderConnected = false;
 async function refreshFolder() {
   folderHandle = await cacheFolder();
-  const permission = folderHandle ? await folderHandle.queryPermission({ mode: 'readwrite' }).catch(() => 'denied') : '';
-  $('cacheFolderStatus').textContent = folderHandle ? `${folderHandle.name ? `Folder “${folderHandle.name}”` : 'A folder'} · ${permission === 'granted' ? 'connected' : 'reconnect to continue'}` : 'This browser';
-  $('reconnectFolder').hidden = !folderHandle || permission === 'granted';
-  $('browserStorage').hidden = !folderHandle;
+  folderConnected = !!folderHandle && await folderHandle.queryPermission({ mode: 'readwrite' }).catch(() => 'denied') === 'granted';
+  const name = folderHandle?.name ? `Folder “${folderHandle.name}”` : 'A folder';
+  $('cacheFolderStatus').textContent = !folderHandle ? 'This browser' : folderConnected ? name : `${name} (disconnected: reconnect to use it)`;
+  // Disconnected: Reconnect is the one step; the other choices come back once it is connected.
+  $('reconnectFolder').hidden = !folderHandle || folderConnected;
+  $('browserStorage').hidden = !folderHandle || !folderConnected;
+  $('chooseFolder').hidden = !!folderHandle && !folderConnected;
   $('chooseFolder').textContent = folderHandle ? 'Change…' : 'Choose folder…';
 }
 $('chooseFolder').onclick = () => run(async () => {
-  if (typeof showDirectoryPicker !== 'function') throw new Error('This Chrome version cannot select a database folder. Update Chrome, or use browser storage.');
+  if (typeof showDirectoryPicker !== 'function') throw new Error('This Chrome cannot choose a folder. Update Chrome, or keep saving in this browser.');
+  const had = !!folderHandle;
   let handle;
   try { handle = await showDirectoryPicker({ id: 'subtitle-database', mode: 'readwrite' }); }
   catch (error) { if (error.name === 'AbortError') return ''; throw error; }
   await setCacheFolder(handle); await call({ type: 'cacheFolderChanged' }); await refreshCache();
-  return 'Database folder connected. Saved subtitles will be reused automatically.';
-}, { button: $('chooseFolder'), out: $('databaseResult'), busy: 'Choosing database folder…' });
+  return had ? 'New folder connected. Translations saved earlier stay in the old folder.' : 'Folder connected. Translations are saved there from now on.';
+}, { button: $('chooseFolder'), out: $('databaseResult'), busy: 'Choosing a folder…' });
 $('reconnectFolder').onclick = () => run(async () => {
-  if (!folderHandle || await folderHandle.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('Allow access to reconnect your subtitle database.');
-  await call({ type: 'cacheFolderChanged' }); await refreshCache(); return 'Database folder reconnected.';
+  if (!folderHandle || await folderHandle.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('Choose Allow in Chrome’s prompt to reconnect the folder.');
+  await call({ type: 'cacheFolderChanged' }); await refreshCache(); return 'Folder reconnected.';
 }, { button: $('reconnectFolder'), out: $('databaseResult'), busy: 'Reconnecting…' });
 $('browserStorage').onclick = () => run(async () => {
   await setCacheFolder(null); await call({ type: 'cacheFolderChanged' }); await refreshCache();
-  return 'Now using browser storage. Your folder files have been kept.';
-}, { button: $('browserStorage'), out: $('databaseResult'), busy: 'Switching storage…' });
+  return 'Saving in this browser now. The files in your folder are kept.';
+}, { button: $('browserStorage'), out: $('databaseResult'), busy: 'Switching…' });
+const megabytes = bytes => bytes < 104858 ? 'under 0.1 MB' : `${(bytes / 1048576).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
 async function refreshCache() {
   try {
     await refreshFolder();
     const stats = await call({ type: 'cacheStats' });
-    $('cacheBytes').textContent = stats.count ? `${stats.count.toLocaleString('en-US')} lines · ${(stats.bytes / 1048576).toFixed(1)} MB` : 'None yet';
+    $('cacheBytes').textContent = stats.count ? `${stats.count.toLocaleString()} lines · ${megabytes(stats.bytes)}` : 'None yet';
     $('clear').disabled = !stats.count && !folderHandle;
-  } catch { $('cacheBytes').textContent = 'Unavailable'; }
+  } catch { $('cacheBytes').textContent = 'Could not be read'; }
 }
-$('clear').onclick = () => $('clearDialog').showModal();
+// The question says exactly what goes: from where, and that a paid translator charges again.
+$('clear').onclick = () => {
+  const where = folderHandle && folderConnected ? `from this browser and from ${folderHandle.name ? `the folder “${folderHandle.name}”` : 'your folder'}` : 'from this browser';
+  $('clearText').textContent = `Deletes every saved translation ${where}. Original subtitles, sign-ins and keys stay. Videos are translated again when you watch them, and a paid translator charges for that again.`;
+  $('clearDialog').showModal();
+};
 $('cancelClear').onclick = () => $('clearDialog').close();
 $('confirmClear').onclick = () => { $('clearDialog').close(); void run(async () => { await call({ type: 'clearCache' }); await refreshCache(); return 'Saved translations cleared.'; }, { button: $('clear'), out: $('databaseResult'), busy: 'Clearing…' }); };
+
+// Welcome, on the first install (settings.html#welcome) until the viewer closes it.
+// The most watched first; the rest in the order sites.js lists them.
+const FIRST = ['YouTube', 'Netflix'], sites = [...FIRST.filter(n => globalThis.SubtitleSites.names.includes(n)), ...globalThis.SubtitleSites.names.filter(n => !FIRST.includes(n))];
+$('siteList').textContent = new Intl.ListFormat('en', { type: 'disjunction' }).format(sites);
+$('welcomeDone').onclick = () => { $('welcome').hidden = true; history.replaceState(null, '', location.pathname); $('target').focus(); };
 
 // Keep the page in step with the popup and with sign-in finishing in another tab.
 setInterval(async () => {
@@ -424,6 +495,9 @@ try {
   if (preferences.provider === 'chatgpt') await refreshAccount(); else void refreshAccount();
   // Open what was asked for; without a request, the translator in use when it needs the viewer.
   const requested = location.hash.slice(1);
+  $('welcome').hidden = requested !== 'welcome';
   show(PROVIDERS[requested] ? requested : attention(preferences.provider) ? preferences.provider : null);
+  // Sent here from the popup to set up a translator that is not ready yet.
+  if (PROVIDERS[requested] && !ready(requested)) say(`Set up ${PROVIDERS[requested].short} here, then it translates your videos.`);
   if (requested === 'database') $('databaseHeading').scrollIntoView({ block: 'start' });
-} catch (e) { say(e.message, 'error', $('subtitlesResult')); }
+} catch (e) { $('pageError').textContent = e.message; $('pageError').hidden = false; }

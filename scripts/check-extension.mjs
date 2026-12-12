@@ -57,7 +57,7 @@ try {
   await settings.locator('#baseUrl').fill(base + '/v1'); await settings.locator('#model').fill('fixture-model');
   await settings.locator('#key').fill('synthetic-api-key');
   await settings.getByRole('button', { name: 'Connect', exact: true }).click();
-  await settings.getByText('Connected. Now using Other / local model.').waitFor();
+  await settings.getByText('Connected. Now using Other or local server.').waitFor();
   // The key is saved encrypted: nothing in extension storage holds it in plain text.
   const stored = async () => JSON.stringify(await worker.evaluate(async () => ({ local: await chrome.storage.local.get(null), session: await chrome.storage.session.get(null) })));
   assert.doesNotMatch(await stored(), /synthetic-api-key/);
@@ -68,7 +68,7 @@ try {
   // A key that fails its test line is reported and never replaces the working one.
   await settings.locator('#changeKey').click();
   await settings.locator('#key').fill('wrong-key'); await settings.getByRole('button', { name: 'Save', exact: true }).click();
-  await settings.locator('#result[data-tone=error]', { hasText: 'HTTP 401' }).waitFor();
+  await settings.locator('#result[data-tone=error]', { hasText: 'the key was not accepted' }).waitFor();
   assert.equal((await savedKey()).keyHint, '-key'); assert.doesNotMatch(await stored(), /wrong-key/);
   assert.equal(await settings.locator('[data-provider=custom] .state').innerText(), 'In use');
   await context.addCookies([{ name: 'browserSession', value: 'must-not-be-forwarded', url: base }]);
@@ -79,7 +79,9 @@ try {
     return chrome.tabs.sendMessage(tabs[0].id, { type: 'snapshot' });
   });
   await waitForCall(1);
-  assert.equal(calls[0].cues[0].text, 'Dialogue 0', 'start at the beginning even when the video opens halfway through');
+  // Translation starts at the viewer's place: a video opened halfway through starts there.
+  // The test clock opens the demo at 900 s (browser-test-clock.js), on line 300.
+  assert.equal(calls[0].cues[0].text, 'Dialogue 300', 'starts at the line on screen');
   await setPlayback(1500); await page.waitForTimeout(500);
   await setPlayback(5, true, true); await page.waitForTimeout(500);
   assert.equal(calls.length, 1, 'forward and backward seeks must keep the in-flight batch');
@@ -104,7 +106,7 @@ try {
   assert.equal(await settings.locator('#exportTimestamps').isChecked(), false);
   assert.equal(await settings.locator('#exportTranslation').isChecked(), false);
   await settings.locator('#exportTranslation').check();
-  await settings.waitForFunction(() => document.querySelector('#exportResult').textContent.includes('Translation included'));
+  await settings.waitForFunction(() => document.querySelector('#exportResult').textContent.includes('The translation: included'));
   await settings.reload();
   assert.equal(await settings.locator('#exportTranslation').isChecked(), true);
   assert.equal(await settings.locator('#exportTimestamps').isChecked(), false);
@@ -114,11 +116,15 @@ try {
   // The viewer has been at 1500 s, within 10 minutes of the end: the whole track is translated
   // (the ahead limit itself is in tests/session.test.mjs).
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
-  assert.deepEqual(calls.flatMap(p => p.cues.map(c => c.text)), Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`), 'translate every cue exactly once in order, even while paused');
+  const once = list => { assert.equal(new Set(list).size, list.length, 'each line once'); assert.deepEqual([...list].sort(), Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`).sort()); };
+  once(calls.flatMap(p => p.cues.map(c => c.text)));
   assert.ok(calls.every(p => p.cues.length <= 12), 'requests stay bounded');
-  const previous = calls[0].cues.at(-1).text;
-  assert.equal(calls[1].contextOnly.find(c => c.text === previous).translation, `Translated ${previous}`, 'carry accepted earlier translations into the next batch');
-  assert.ok(calls[1].contextOnly.every(c => c.start === undefined), 'context lines are sent without times');
+  // Two batches one after the other: the second carries the first's translations as context.
+  const number = text => Number(text.split(' ')[1]);
+  const next = calls.findIndex((p, i) => i > 0 && number(p.cues[0].text) === number(calls[i - 1].cues.at(-1).text) + 1);
+  const previous = calls[next - 1].cues.at(-1).text;
+  assert.equal(calls[next].contextOnly.find(c => c.text === previous).translation, `Translated ${previous}`, 'carry accepted earlier translations into the next batch');
+  assert.ok(calls[next].contextOnly.every(c => c.start === undefined), 'context lines are sent without times');
   let before = calls.length; await page.reload(); await setPlayback(900);
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   assert.equal(calls.length, before, 'reloading reuses IndexedDB translations');
@@ -143,7 +149,9 @@ try {
   const full = await fullDownload;
   await full.saveAs('dist/checks/export-bilingual.txt');
   const fullText = (await readFile(await full.path())).toString('utf8');
-  assert.equal(full.suggestedFilename(), 'Test episode - en-zh-CN.txt');
+  // The language to translate into starts as the browser's own (Spanish when that is English).
+  const target = await settings.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'settings' })).data.target);
+  assert.equal(full.suggestedFilename(), `Test episode - en-${target}.txt`);
   assert.doesNotMatch(fullText, /-->|lines translated/);
   assert.match(fullText, /Dialogue 0\r\nTranslated Dialogue 0/);
   assert.match(fullText, /Dialogue 599\r\nTranslated Dialogue 599/);
@@ -154,7 +162,7 @@ try {
     await settings.locator('#exportTimestamps').setChecked(timestamps);
     await settings.waitForFunction(v => chrome.runtime.sendMessage({ type: 'settings' }).then(r => r.data.exportTimestamps === v), timestamps);
     await settings.locator('#exportTranslation').setChecked(translation);
-    await popup.waitForFunction(v => document.querySelector('#export').title === (v ? 'Export original + translation (.txt)' : 'Export original subtitles (.txt)'), translation);
+    await popup.waitForFunction(v => document.querySelector('#export').getAttribute('aria-label') === (v ? 'Download original and translation (.txt)' : 'Download original subtitles (.txt)'), translation);
     await page.bringToFront();
     const downloaded = popup.waitForEvent('download');
     await popup.evaluate(() => document.querySelector('#export').click());
@@ -164,43 +172,39 @@ try {
     assert.equal(calls.length, before, 'export settings must reuse translations');
     await popup.waitForFunction(() => !document.querySelector('#export').disabled);
   }
-  await popup.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('TXT download started'));
+  await popup.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('Downloading'));
   await popup.locator('body').screenshot({ path: 'dist/checks/popup.png' });
   await settings.screenshot({ path: 'dist/checks/settings.png', fullPage: true });
-  // Translate this video again: the first click only asks; the second clears its saved lines and the
-  // whole track is translated once more, from the first line.
+  // Translate this video again: the button only asks, in the card (Cancel keeps everything); the
+  // confirmation clears its saved lines and the whole track is translated once more, from the first line.
   await popup.waitForFunction(() => !document.querySelector('#retranslate').disabled);
   await popup.locator('#retranslate').click();
-  await popup.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('Click again'));
-  assert.equal(calls.length, before, 'the first click changes nothing');
-  await popup.locator('#retranslate').click();
-  await popup.waitForFunction(() => document.querySelector('#toast').textContent === 'Cleared 600 saved lines. Translating from the start.', null, { timeout: 20000 });
+  await popup.locator('#confirm').waitFor();
+  assert.match(await popup.locator('#confirmText').innerText(), /Delete this video’s 600 saved translated lines/);
+  await popup.locator('#confirmNo').click(); assert.equal(await popup.locator('#confirm').isVisible(), false);
+  assert.equal(calls.length, before, 'asking changes nothing');
+  await popup.locator('#retranslate').click(); await popup.locator('#confirmYes').click();
+  await popup.waitForFunction(() => document.querySelector('#toast').textContent === 'Deleted 600 translated lines. Translating again from where you are.', null, { timeout: 20000 });
   // At 900 s the translator stays within 10 minutes (to 1500 s); near the end it finishes.
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) >= 450, null, { timeout: 60000 });
   await setPlayback(1790); await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   await setPlayback(900);
   const again = calls.slice(before);
-  assert.equal(again[0].cues[0].text, 'Dialogue 0', 'translation starts again from the first line');
-  assert.deepEqual(again.flatMap(p => p.cues.map(c => c.text)), Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`), 'every line is translated again, once');
+  once(again.flatMap(p => p.cues.map(c => c.text)));
   before = calls.length;
-  // Sizes: one linked slider sizes both lines; unlinked, the original has its own slider.
-  const sizes = () => page.evaluate(() => { const s = document.querySelector('#smart-subtitles').style; return [s.getPropertyValue('--subtitle-size'), s.getPropertyValue('--original-size')]; });
-  const sizesAre = (a, b) => page.waitForFunction(([a, b]) => { const s = document.querySelector('#smart-subtitles').style; return s.getPropertyValue('--subtitle-size') === a && s.getPropertyValue('--original-size') === b; }, [a, b], { timeout: 5000 })
-    .catch(async e => { throw new Error(`sizes not applied (${a}, ${b}): ${JSON.stringify(await sizes())}`, { cause: e }); });
-  assert.equal(await popup.locator('#linkSizes').getAttribute('aria-pressed'), 'true', 'the sizes start linked');
-  assert.equal(await popup.locator('#originalSizeRow').isVisible(), false, 'one slider while linked');
-  assert.equal(await popup.locator('#fontSizeLabel').innerText(), 'Size');
-  await popup.locator('#fontSize').fill('72'); await sizesAre('72px', '72px');
-  await popup.locator('#linkSizes').click();
-  await popup.waitForFunction(() => document.querySelector('#linkSizes').getAttribute('aria-pressed') === 'false');
-  assert.equal(await popup.locator('#originalSizeRow').isVisible(), true, 'a second slider once unlinked');
-  assert.equal(await popup.locator('#fontSizeLabel').innerText(), 'Translation');
-  await popup.locator('#originalFontSize').fill('40'); await sizesAre('72px', '40px');
-  // Linking again gives the original the translation's size.
-  // The popup answers when the save returns; the overlay may follow the storage change first.
-  await popup.locator('#linkSizes').click(); await sizesAre('72px', '72px');
-  await popup.waitForFunction(() => document.querySelector('#originalSizeRow').hidden);
-  await popup.locator('#fontSize').fill('60'); await sizesAre('60px', '60px');
+  // Size: one slider, with − and +, sizes both lines, in proportion to the picture (pixels on a 720-pixel-high picture).
+  const size = () => page.evaluate(() => parseFloat(document.querySelector('#smart-subtitles').style.getPropertyValue('--subtitle-size')));
+  const height = await page.evaluate(() => document.querySelector('#smart-subtitles').getBoundingClientRect().height);
+  const sizeIs = async (setting, label) => {
+    const want = Math.max(12, setting * height / 720);
+    try { await page.waitForFunction(v => Math.abs(parseFloat(document.querySelector('#smart-subtitles').style.getPropertyValue('--subtitle-size')) - v) < 0.6, want, { timeout: 5000 }); }
+    catch (e) { throw new Error(`${label}: size ${await size()}, expected ${want}`, { cause: e }); }
+  };
+  await popup.locator('#fontSize').fill('72'); await sizeIs(72, 'slider');
+  await popup.locator('#fontSizeDown').click(); await sizeIs(70, 'the − button');
+  await popup.locator('#fontSizeUp').click(); await popup.locator('#fontSizeUp').click(); await sizeIs(74, 'the + button');
+  assert.equal(await popup.locator('#fontSizeValue').innerText(), '74');
+  await popup.locator('#fontSize').fill('60'); await sizeIs(60, 'slider again');
   // Playback speed: the popup's slider sets the video, survives the player resetting it, and
   // leaves a speed picked in the player's own controls alone until the slider moves again.
   const rate = () => page.evaluate(() => document.querySelector('video').playbackRate);
@@ -213,15 +217,16 @@ try {
       throw new Error(`speed ${value} not reached: video ${await rate()}, slider ${await popup.locator('#playbackRate').inputValue()}, label ${await popup.locator('#playbackRateValue').innerText()}, saved ${stored}, page ${JSON.stringify(shown)}`, { cause: e });
     }
   };
-  assert.equal(await popup.locator('#playbackRateValue').innerText(), '1.00×'); assert.equal(await rate(), 1);
+  assert.equal(await popup.locator('#playbackRateValue').innerText(), '1×'); assert.equal(await rate(), 1);
   await popup.locator('#playbackRate').fill('1.25'); await rateIs(1.25);
   assert.equal(await popup.locator('#playbackRateValue').innerText(), '1.25×');
   await page.evaluate(() => { document.querySelector('video').playbackRate = 1; }); await rateIs(1.25);
-  await page.evaluate(() => { document.querySelector('video').playbackRate = 1.5; }); await delay(1500); assert.equal(await rate(), 1.5, 'the player\'s own speed choice is kept');
+  // A change right after the viewer's own click (the player's menu) is theirs and stays; one without (a player resetting) is not.
+  await page.mouse.click(2, 2); await page.evaluate(() => { document.querySelector('video').playbackRate = 1.5; }); await delay(1500); assert.equal(await rate(), 1.5, 'the player\'s own speed choice is kept');
   await popup.locator('#playbackRate').fill('0.75'); await rateIs(0.75);
   await popup.locator('#playbackRateUp').click(); await rateIs(0.8);
   await popup.locator('#playbackRateDown').click(); await popup.locator('#playbackRateDown').click(); await rateIs(0.7);
-  assert.equal(await popup.locator('#playbackRateValue').innerText(), '0.70×');
+  assert.equal(await popup.locator('#playbackRateValue').innerText(), '0.7×');
   await popup.locator('#playbackRate').fill('2'); await rateIs(2); assert.equal(await popup.locator('#playbackRateUp').isDisabled(), true, '+ stops at 2×');
   const saved = async value => (await settings.evaluate(async v => (await chrome.runtime.sendMessage({ type: 'saveSettings', settings: { playbackRate: v } })).data.playbackRate, value));
   assert.equal(await saved(3.7), 2); assert.equal(await saved(0.53), 0.55); assert.equal(await saved(0.1), 0.5);
@@ -232,22 +237,22 @@ try {
   const speedKey = async (key, value) => {
     await page.keyboard.press(key);
     try { await rateIs(value); } catch (error) { assert.equal(await rate(), value, `Speed after ${key}: ${error.message}`); }
-    await popup.waitForFunction(v => document.querySelector('#playbackRateValue').value === `${v.toFixed(2)}×`, value);
+    await popup.waitForFunction(v => document.querySelector('#playbackRateValue').value === `${Number(v.toFixed(2))}×`, value);
     assert.equal((await snapshot()).settings.playbackRate, value);
   };
   await speedKey('=', 1.05); await speedKey('-', 1);
   await speedKey('Shift+Equal', 1.05);
   await speedKey('NumpadAdd', 1.1); await speedKey('NumpadSubtract', 1.05);
-  await speedKey('0', 1);
-  await page.evaluate(() => { document.querySelector('video').playbackRate = 1.5; });
+  await speedKey('r', 1);
+  await page.mouse.click(2, 2); await page.evaluate(() => { document.querySelector('video').playbackRate = 1.5; });
   await speedKey('-', 1.45);
-  await speedKey('0', 1);
-  await page.evaluate(() => { document.querySelector('video').playbackRate = 1.5; });
-  await speedKey('0', 1); // saved 1× must still override a different player rate
+  await speedKey('r', 1);
+  await page.mouse.click(2, 2); await page.evaluate(() => { document.querySelector('video').playbackRate = 1.5; });
+  await speedKey('r', 1); // saved 1× must still override a different player rate
   await page.keyboard.press('='); await page.keyboard.press('='); await page.keyboard.press('='); await rateIs(1.15);
   assert.equal(await saved(2), 2); await rateIs(2); await speedKey('=', 2); await speedKey('-', 1.95);
   assert.equal(await saved(0.5), 0.5); await rateIs(0.5); await speedKey('-', 0.5); await speedKey('=', 0.55);
-  await speedKey('0', 1);
+  await speedKey('r', 1);
   // Typing (including inputs inside shadow DOM), IME and browser shortcuts are left alone.
   await page.evaluate(() => {
     for (const tag of ['input', 'textarea', 'select', 'div']) {
@@ -284,7 +289,7 @@ try {
   await playerMode('unknown'); await delay(200); await speedKey('=', 1.05);
   await playerMode('ad'); await rateIs(1); await page.keyboard.press('='); await delay(300);
   assert.equal(await rate(), 1); assert.equal((await snapshot()).settings.playbackRate, 1.05);
-  await playerMode('normal'); await rateIs(1.05); await speedKey('0', 1);
+  await playerMode('normal'); await rateIs(1.05); await speedKey('r', 1);
   await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { enabled: false } }));
   await page.keyboard.press('='); await delay(300); assert.equal(await rate(), 1);
   await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { enabled: true } }));
@@ -322,7 +327,7 @@ try {
   assert.equal(fileSystemSupport, 'function', 'folder selection is available in the full Settings tab');
   await settings.evaluate(() => { window.showDirectoryPicker = async () => navigator.storage.getDirectory(); });
   await settings.locator('#chooseFolder').click();
-  await settings.getByText('Database folder connected. Saved subtitles will be reused automatically.', { exact: true }).waitFor();
+  await settings.getByText('Folder connected. Translations are saved there from now on.', { exact: true }).waitFor();
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600);
   const diskData = () => settings.evaluate(async () => {
     const { cacheFolder } = await import('./cache.js');
@@ -334,7 +339,7 @@ try {
   const disk = await diskData();
   assert.equal(disk.source.cues.length, 600); assert.equal(disk.source.cues[0].text, 'Dialogue 0');
   assert.equal(Object.keys(disk.translations.lines).length, 600);
-  assert.equal(disk.translations.identity.target, 'zh-CN');
+  assert.equal(disk.translations.identity.target, target);
   assert.doesNotMatch(JSON.stringify(disk), /synthetic-api-key|sealed|Bearer/);
   await settings.evaluate(async () => {
     const { clearCache, cacheFolder } = await import('./cache.js'); await clearCache();
@@ -356,7 +361,7 @@ try {
     }
     await chrome.runtime.sendMessage({ type: 'cacheFolderChanged' });
   });
-  await page.waitForFunction(() => /database file is damaged/.test(document.querySelector('#smart-subtitles')?.dataset.error || ''));
+  await page.waitForFunction(() => /folder is damaged/.test(document.querySelector('#smart-subtitles')?.dataset.error || ''));
   assert.equal((await snapshot()).popup.action, 'database', 'database failures lead to folder settings, not account sign-in');
   assert.equal(calls.length, before, 'a damaged database pauses instead of silently buying another translation');
   await settings.evaluate(async disk => {
@@ -393,7 +398,7 @@ try {
   await settings.locator('#clear').click(); await settings.locator('#cancelClear').click();
   assert.equal((await settings.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'cacheStats' })).data)).count, 31100);
   await settings.locator('#clear').click(); await settings.locator('#confirmClear').click(); await settings.getByText('Saved translations cleared.', { exact: true }).waitFor();
-  await waitForCall(before + 1); assert.equal(calls[before].cues[0].text, 'Dialogue 0', 'clearing the cache starts fresh at the beginning');
+  await waitForCall(before + 1);
   await settings.evaluate(async () => {
     const { cacheFolder } = await import('./cache.js');
     const dir = await (await cacheFolder()).getDirectoryHandle('smart-subtitles-db');
@@ -401,11 +406,12 @@ try {
     if (kept !== 'Keep this file') throw new Error('Clearing translations changed an unrelated file');
   });
   await settings.locator('[data-provider=builtin]').click(); await settings.locator('#use').click();
-  await settings.getByText('Now using browser translation.').waitFor();
+  await settings.getByText('Now using Chrome.').waitFor();
   await popup.reload(); await popup.locator('#provider').waitFor();
   assert.equal(await popup.locator('#provider').inputValue(), 'builtin');
   await popup.locator('body').screenshot({ path: 'dist/checks/popup.png' });
   await settings.screenshot({ path: 'dist/checks/settings.png', fullPage: true });
   assert.deepEqual(errors, []);
-  console.log(`Extension passed: direct API, sequential 30-minute track, seeks during an active request, paused playback, cache after reload and worker restart, playback speed, shadowing, popup and settings (${calls.length} bounded model requests).`);
+  if (process.env.CHECK_TRACE) (await import("node:fs")).writeFileSync(process.env.CHECK_TRACE, calls.map(p => `${p.cues[0].text.split(" ")[1]}:${p.cues.length}`).join(" "));
+  console.log(`Extension passed: direct API, sequential 30-minute track, seeks during an active request, paused playback, cache after reload and worker restart, playback speed, shadowing, popup and settings (${calls.length} bounded model requests; lines per request: ${Object.entries(calls.reduce((h, p) => (h[p.cues.length] = (h[p.cues.length] || 0) + 1, h), {})).map(([n, c]) => `${n}×${c}`).join(" ")}).`);
 } finally { releaseFirst?.(); await context.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

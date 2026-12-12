@@ -1,136 +1,190 @@
-import { $, call as request, fillLanguages, bindRange, showRange, showSizes, bindSizeLink } from './ui.js';
-import { PROVIDERS, KINDS } from './translators.js';
+import { $, call as request, fillLanguages, bindRange, showRange } from './ui.js';
+import { PROVIDERS, KINDS, billing } from './translators.js';
 import { playerMessage, playerState } from './popup-player.js';
 import { bilingualText } from './subtitle-export.js';
 const call = message => request(message, 'Extension unavailable');
 const player = message => playerMessage(chrome.tabs, message, undefined, chrome.scripting);
 const openSettings = provider => chrome.tabs.create({ url: chrome.runtime.getURL('settings.html') + (provider ? '#' + provider : '') });
+const count = n => Number(n || 0).toLocaleString();
 fillLanguages($('target'));
 for (const { name } of Object.values(KINDS)) $('provider').append(Object.assign(document.createElement('optgroup'), { label: name }));
-for (const [id, p] of Object.entries(PROVIDERS)) $('provider').children[Object.keys(KINDS).indexOf(p.kind)].append(new Option(p.name, id));
-let current, providerReady = true, exporting = false, clearing = false, confirmUntil = 0;
+// The keys list opens below the fold of a full popup: bring it into view.
+$('keys').addEventListener('toggle', () => { if ($('keys').open) $('keys').scrollIntoView({ block: 'nearest' }); });
+for (const [id, p] of Object.entries(PROVIDERS)) $('provider').children[Object.keys(KINDS).indexOf(p.kind)].append(new Option(p.short, id));
+let current, providerReady = true, ready = {}, exporting = false, clearing = false, info = null;
 chrome.storage?.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || !current || !changes.preferences?.newValue) return;
-  current.playbackRate = changes.preferences.newValue.playbackRate;
-  current.exportTimestamps = !!changes.preferences.newValue.exportTimestamps;
-  current.exportTranslation = !!changes.preferences.newValue.exportTranslation;
-  showExport();
-  showRange('playbackRate', current.playbackRate);
+  if (area !== 'local') return;
+  if (changes.profiles || changes.apiKeys || changes.chatgptMetadata) void checkProviders();
+  if (!current || !changes.preferences?.newValue) return;
+  const next = changes.preferences.newValue;
+  Object.assign(current, { playbackRate: next.playbackRate, exportTimestamps: !!next.exportTimestamps, exportTranslation: !!next.exportTranslation, pauseAfterLine: !!next.pauseAfterLine });
+  showExport(); showRange('playbackRate', current.playbackRate); $('pauseAfterLine').checked = current.pauseAfterLine;
 });
 
-// A change answers below the controls for a few seconds, in words.
+// The answer to a change, in one line under the card: it stays until the next change (or for a few
+// seconds when it only confirms), and a new action replaces it at once.
 let toastTimer;
-function toast(text, tone = '', ms = 3500) { $('toast').textContent = text; $('toast').dataset.tone = tone; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').textContent = ''; }, ms); }
+function toast(text, tone = '', ms = tone === 'error' ? 8000 : 4000) {
+  $('toast').textContent = text; $('toast').dataset.tone = tone;
+  clearTimeout(toastTimer); if (text) toastTimer = setTimeout(() => { $('toast').textContent = ''; }, ms);
+}
 
 // The card: one status, its detail, a progress bar while translating, and the one action that helps.
+// The status is announced to a screen reader only when it changes; the detail is read on demand.
 function draw(state) {
   $('card').dataset.tone = state.tone || 'waiting';
-  $('status').textContent = state.status;
-  $('detail').textContent = state.detail || '';
-  const progress = state.total && !state.complete && state.tone === 'working' ? state.translated / state.total : null;
-  $('track').hidden = progress === null; if (progress !== null) $('fill').style.width = `${Math.round(progress * 100)}%`;
+  if ($('status').textContent !== state.status) $('status').textContent = state.status;
+  if ($('detail').textContent !== (state.detail || '')) $('detail').textContent = state.detail || '';
+  const progress = state.total && !state.complete && !state.ahead && state.tone === 'working' ? state.translated / state.total : null;
+  $('track').hidden = progress === null;
+  if (progress !== null) { $('fill').style.width = `${Math.round(progress * 100)}%`; $('track').setAttribute('aria-valuemax', state.total); $('track').setAttribute('aria-valuenow', state.translated); }
   const signIn = current.provider === 'chatgpt' && (state.signIn || !providerReady);
-  const label = { retry: 'Retry', database: 'Open saved-subtitle settings', settings: signIn ? 'Sign in to ChatGPT' : 'Open settings' }[state.action];
+  const label = { retry: 'Retry', database: 'Open folder settings', settings: signIn ? 'Open settings to sign in' : 'Open settings', turnOn: 'Turn on' }[state.action];
   $('action').hidden = !label; if (label && !$('action').disabled) $('action').textContent = label;
   $('action').dataset.action = state.action || '';
   $('usage').hidden = state.action !== 'usage';
 }
-// A translator whose sign-in or key ended when Chrome closed comes first: nothing works without it.
+// A translator that cannot work yet comes first: nothing translates without it. Setting it up is
+// a step to take, not an error.
 function setupState() {
   const p = PROVIDERS[current.provider];
-  return current.provider === 'chatgpt'
-    ? { tone: 'error', status: 'Sign in to ChatGPT again', detail: 'Sign-in ends when Chrome closes.', action: 'settings', signIn: true }
-    : { tone: 'error', status: `${p.short} key needed`, detail: 'Add it in settings.', action: 'settings' };
+  if (current.provider === 'chatgpt') return { tone: 'waiting', status: 'Sign in to ChatGPT again', detail: 'Sign-in ends when Chrome closes.', action: 'settings', signIn: true };
+  if (current.provider === 'custom') return { tone: 'waiting', status: 'Set up your server', detail: 'Add its address and model in Settings.', action: 'settings' };
+  return { tone: 'waiting', status: `Add your ${p.short} key`, detail: 'The saved key could not be read. Enter it again in Settings.', action: 'settings' };
+}
+// Which translators can be used now, for the list: one that is not set up says so.
+async function checkProviders() {
+  const ids = Object.keys(PROVIDERS);
+  const answers = await Promise.all(ids.map(provider => call({ type: 'providerReady', provider }).catch(() => true)));
+  ready = Object.fromEntries(ids.map((id, i) => [id, answers[i]]));
+  for (const option of $('provider').querySelectorAll('option')) option.textContent = PROVIDERS[option.value].short + (ready[option.value] ? '' : ' (not set up)');
+  if (current) providerReady = ready[current.provider] !== false;
 }
 async function refresh() {
   try {
-    providerReady = await call({ type: 'providerReady', provider: current.provider }).catch(() => true);
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const info = await player({ type: 'diagnostics' });
-    $('export').disabled = exporting || !info?.total;
-    $('retranslate').disabled = clearing || !info?.total;
-    for (const id of ['export', 'retranslate']) $(id).title = $(id).disabled && !exporting && !clearing ? 'Available once this video’s subtitles are found' : $(id).getAttribute('aria-label');
-    if (current.enabled && !providerReady && !info?.complete) return draw(setupState());
+    info = await player({ type: 'diagnostics' });
+    // Each button says why it cannot be used, if it cannot.
+    const found = info?.total ? '' : 'Available once this video’s subtitles are found.';
+    const reasons = {
+      export: found,
+      retranslate: found || (!current.enabled ? 'Turn subtitles on first.' : current.display === 'original' ? 'Nothing is translated while Settings → Subtitles → Show is the original only.' : ''),
+    };
+    $('export').disabled = exporting || !!reasons.export;
+    $('retranslate').disabled = clearing || !!reasons.retranslate;
+    for (const id of ['export', 'retranslate']) {
+      const why = $(id).disabled ? reasons[id] : '';
+      $(`${id}Why`).textContent = why; $(id).title = $(id).getAttribute('aria-label') + (why ? ` · ${why}` : '');
+    }
+    if (current.enabled && !providerReady && !info?.complete && current.display !== 'original') return draw(setupState());
     draw(playerState(tab, info, current.enabled));
   } catch { $('export').disabled = true; $('retranslate').disabled = true; draw(playerState(null, null, true)); }
 }
 async function save(changes, done) {
-  try { current = await call({ type: 'saveSettings', settings: changes }); if (done) toast(done(current), 'success'); }
+  try { current = await call({ type: 'saveSettings', settings: changes }); toast(done ? done(current) : '', 'success'); }
   catch (e) { toast(e.message, 'error'); }
+  providerReady = ready[current.provider] !== false;
   show(); await refresh();
 }
 function show() {
   $('enabled').checked = current.enabled; $('target').value = current.target; $('provider').value = current.provider;
-  showSizes(current); showRange('playbackRate', current.playbackRate);
+  showRange('fontSize', current.fontSize); showRange('playbackRate', current.playbackRate);
   $('pauseAfterLine').checked = current.pauseAfterLine; $('repeatLine').value = String(current.repeatLine);
-  $('keys').hidden = !current.pauseAfterLine && current.repeatLine === 1;
   showExport();
 }
 function showExport() {
-  const label = current.exportTranslation ? 'Export original + translation (.txt)' : 'Export original subtitles (.txt)';
-  $('export').title = label; $('export').setAttribute('aria-label', label);
+  const label = current.exportTranslation ? 'Download original and translation (.txt)' : 'Download original subtitles (.txt)';
+  $('export').setAttribute('aria-label', label);
+}
+// Translating again deletes this video's saved translations, which a paid translator charges for
+// again: asked in the card, with what it costs, before anything is deleted.
+function askRetranslate(open) {
+  $('confirm').hidden = !open; $('retranslate').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  const cost = billing(current.provider);
+  $('confirmText').textContent = `Delete this video’s ${count(info?.translated)} saved translated lines and translate it again from where you are?${cost ? ` ${cost}` : ''}`;
+  $('confirmYes').focus();
 }
 try {
   current = await call({ type: 'settings' }); show();
-  $('enabled').onchange = () => save({ enabled: $('enabled').checked }, s => s.enabled ? 'Bilingual subtitles on.' : 'Bilingual subtitles off.');
-  $('target').onchange = () => save({ target: $('target').value }, () => `Subtitles now in ${$('target').selectedOptions[0].text}.`);
+  await checkProviders();
+  $('enabled').onchange = () => save({ enabled: $('enabled').checked });
+  $('target').onchange = () => save({ target: $('target').value }, () => `Translating into ${$('target').selectedOptions[0].text.split(' — ')[0]}.`);
   $('provider').onchange = async () => {
     const provider = $('provider').value;
     try {
-      // A translator that is not set up yet opens its setup; the choice stays as it was until then.
-      if (await call({ type: 'providerReady', provider })) await save({ provider }, () => `Now translating with ${PROVIDERS[provider].name}.`);
-      else { $('provider').value = current.provider; toast(`Finish setting up ${PROVIDERS[provider].name} in the settings tab.`); await openSettings(provider); }
+      // A translator that is not set up yet opens its setup (the popup closes); the choice stays as
+      // it was until it is ready.
+      if (await call({ type: 'providerReady', provider })) await save({ provider }, () => `Now translating with ${PROVIDERS[provider].short}.`);
+      else { $('provider').value = current.provider; await openSettings(provider); }
     } catch (error) { $('provider').value = current.provider; toast(error.message, 'error'); }
   };
-  $('pauseAfterLine').onchange = () => save({ pauseAfterLine: $('pauseAfterLine').checked }, s => s.pauseAfterLine ? 'The video pauses after each line.' : 'The video plays on after each line.');
-  $('repeatLine').onchange = () => save({ repeatLine: Number($('repeatLine').value) }, s => ({ 0: 'Each line plays until you press D.', 1: 'Each line plays once.' })[s.repeatLine] || `Each line plays ${s.repeatLine} times.`);
-  for (const name of ['fontSize', 'originalFontSize', 'playbackRate']) bindRange(name, next => { current = next; }, e => toast(e.message, 'error'));
-  bindSizeLink(next => { current = next; toast(next.linkSizes ? 'Both lines now share one size.' : 'Translation and original now have their own sizes.', 'success'); }, e => toast(e.message, 'error'));
+  $('pauseAfterLine').onchange = () => save({ pauseAfterLine: $('pauseAfterLine').checked }, s => s.pauseAfterLine ? 'The video pauses after each line. Space or Enter plays the next one.' : 'The video plays on after each line.');
+  $('repeatLine').onchange = () => save({ repeatLine: Number($('repeatLine').value) }, s => ({ 0: 'Each line plays again until you press D (next line) or A (previous line).', 1: 'Each line plays once.' })[s.repeatLine] || `Each line plays ${s.repeatLine} times.`);
+  for (const name of ['fontSize', 'playbackRate']) {
+    bindRange(name, next => { current = next; }, e => toast(e.message, 'error'));
+    // Moving a slider answers on the video itself; an earlier answer here no longer applies.
+    for (const id of [name, name + 'Down', name + 'Up']) $(id).addEventListener(id === name ? 'input' : 'click', () => toast(''));
+  }
   $('action').onclick = async () => {
-    if ($('action').dataset.action === 'database') { await openSettings('database'); return; }
-    if ($('action').dataset.action === 'settings') { await openSettings(current.provider); return; }
+    const action = $('action').dataset.action;
+    if (action === 'database') { await openSettings('database'); return; }
+    if (action === 'settings') { await openSettings(current.provider); return; }
+    if (action === 'turnOn') { await save({ enabled: true }); return; }
     $('action').disabled = true; $('action').textContent = 'Retrying…';
-    try { await player({ type: 'retry' }); } finally { $('action').disabled = false; await refresh(); }
+    const started = Date.now();
+    try { await player({ type: 'retry' }); toast('Trying again.'); }
+    catch (error) { toast(error.message, 'error'); }
+    finally {
+      // Busy long enough to be seen, then the card shows what happened.
+      await new Promise(r => setTimeout(r, Math.max(0, 1000 - (Date.now() - started))));
+      $('action').disabled = false; await refresh();
+    }
   };
   $('settings').onclick = () => openSettings('');
   $('export').onclick = async () => {
-    exporting = true; $('export').disabled = true; toast('Preparing TXT…');
+    exporting = true; $('export').disabled = true; toast('Preparing the file…');
     try {
       const data = await player({ type: 'exportSubtitles' });
-      if (!data || data.connectionIssue) throw new Error('Reload the video page, then try exporting again.');
+      if (!data || data.connectionIssue) throw new Error('Reload the video page, then try again.');
       const result = bilingualText(data, { includeTimestamps: current.exportTimestamps, includeTranslation: current.exportTranslation });
       // UTF-8 BOM keeps non-Latin translations readable in Windows text editors.
-      const url = URL.createObjectURL(new Blob(['\uFEFF', result.text], { type: 'text/plain;charset=utf-8' }));
+      const url = URL.createObjectURL(new Blob(['﻿', result.text], { type: 'text/plain;charset=utf-8' }));
       const link = Object.assign(document.createElement('a'), { href: url, download: result.filename });
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      toast(result.includeTranslation ? `TXT download started · ${result.translated} / ${result.total} lines translated.` : `TXT download started · ${result.total} original lines.`, 'success');
+      // Short enough for the toast's two rows.
+      toast(result.includeTranslation
+        ? `Downloading ${count(result.total)} lines (${count(result.translated)} translated). Options: Settings → Text download.`
+        : `Downloading ${count(result.total)} original lines. Options: Settings → Text download.`, 'success', 7000);
     } catch (error) { toast(error.message, 'error'); }
     finally { exporting = false; await refresh(); }
   };
-  // Asks once, since translating again may use paid quota; a second click within 5 s clears.
-  $('retranslate').onclick = async () => {
-    if (Date.now() > confirmUntil) {
-      confirmUntil = Date.now() + 5000; $('retranslate').dataset.confirm = 'true';
-      setTimeout(() => { if (Date.now() >= confirmUntil) delete $('retranslate').dataset.confirm; }, 5100);
-      toast(`Click again to translate this video from the start.${current.provider === 'builtin' ? '' : ` Uses your ${PROVIDERS[current.provider].short} quota.`}`, '', 5000); return;
-    }
-    confirmUntil = 0; delete $('retranslate').dataset.confirm;
-    clearing = true; $('retranslate').disabled = true; toast('Clearing this video…');
+  $('retranslate').onclick = () => askRetranslate($('confirm').hidden);
+  $('confirmNo').onclick = () => { askRetranslate(false); $('retranslate').focus(); };
+  $('confirmYes').onclick = async () => {
+    askRetranslate(false);
+    clearing = true; $('retranslate').disabled = true; toast('Deleting this video’s translations…');
     try {
       const result = await player({ type: 'clearVideo' });
       if (!result || result.connectionIssue) throw new Error('Reload the video page, then try again.');
       if (!result.ok) throw new Error(result.error);
-      toast(result.cleared ? `Cleared ${result.cleared} saved line${result.cleared > 1 ? 's' : ''}. Translating from the start.` : 'Nothing was saved for this video. Translating from the start.', 'success');
+      toast(result.cleared ? `Deleted ${count(result.cleared)} translated lines. Translating again from where you are.` : 'Nothing was saved for this video. Translating from where you are.', 'success');
     } catch (error) { toast(error.message, 'error'); }
     finally { clearing = false; await refresh(); }
   };
-  $('copy').onclick = async e => {
-    e.preventDefault();
+  $('copy').onclick = async () => {
+    // Off a video page the report still has the version and the settings in use.
     const snapshot = await player({ type: 'snapshot' }).catch(() => null);
-    if (!snapshot || snapshot.connectionIssue) { toast('Open the video first, then copy diagnostics.', 'error'); return; }
-    try { await navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2)); toast('Diagnostics copied. Paste them into your issue report.', 'success'); }
+    const report = snapshot && !snapshot.connectionIssue ? snapshot : { version: chrome.runtime.getManifest().version, at: new Date().toISOString(), page: 'not a supported video page',
+      settings: { enabled: current.enabled, target: current.target, provider: current.provider, display: current.display, playbackRate: current.playbackRate } };
+    try { await navigator.clipboard.writeText(JSON.stringify(report, null, 2)); toast(snapshot ? 'Diagnostics copied. Paste them into your issue report.' : 'Copied the version and settings. For a video’s problem, copy from its tab.', 'success'); }
     catch { toast('Could not copy. Try again.', 'error'); }
   };
-  await refresh(); setInterval(refresh, 1500);
+  // The issue form opens with the version and what to include.
+  $('report').href += '?' + new URLSearchParams({ body: `Version: ${chrome.runtime.getManifest().version}\nSite:\n\nWhat happened:\n\nWhat you expected:\n\nDiagnostics (Copy diagnostics in the popup; they contain no subtitles, keys or addresses):\n` });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('confirm').hidden) { e.preventDefault(); askRetranslate(false); $('retranslate').focus(); } });
+  await refresh(); setInterval(refresh, 1000);
+  // Which translators are ready changes rarely; checked again now and then, not on every refresh.
+  setInterval(checkProviders, 10000);
 } catch (e) { draw({ tone: 'error', status: e.message }); }

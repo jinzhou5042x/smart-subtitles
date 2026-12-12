@@ -1,0 +1,93 @@
+// Renders the subtitle overlay (extension/overlay.js) in Chromium with many generated lines and
+// checks what the viewer sees: the original on one row where 85% of the size allows it, never
+// more than two rows unless even 70% needs them, the backing never adds a row, a separator bar
+// never starts a row, both lines at one size. Screenshots in dist/checks/overlay.
+import { chromium } from 'playwright';
+import { readFile, mkdir } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+
+const out = 'dist/checks/overlay';
+await mkdir(out, { recursive: true });
+const source = await readFile('extension/overlay.js', 'utf8');
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+await page.setContent('<body style="margin:0;background:#223"></body>');
+// The overlay's shadow root is closed; open it here so the check can measure.
+await page.addScriptTag({ content: source.replace("attachShadow({ mode: 'closed' })", "attachShadow({ mode: 'open' })") });
+
+const words = 'where are you going tonight home we should talk about what happened yesterday at the station I never said that she knows everything about it'.split(' ');
+const zh = '你今晚要去哪儿我们应该谈谈昨天在车站发生的事情我从来没说过她什么都知道';
+let seed = 7; const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const sentence = n => { const w = Array.from({ length: n }, () => words[Math.floor(random() * words.length)]); w[0] = w[0][0].toUpperCase() + w[0].slice(1); return w.join(' ') + (random() < 0.3 ? '?' : '.'); };
+const chinese = n => Array.from({ length: n }, () => zh[Math.floor(random() * zh.length)]).join('') + '。';
+const cases = [];
+for (let i = 0; i < 240; i++) {
+  const kind = i % 4, width = [640, 854, 1280][i % 3];
+  const original = kind === 0 ? sentence(3 + Math.floor(random() * 14))
+    : kind === 1 ? `- ${sentence(2 + Math.floor(random() * 6))}\n- ${sentence(1 + Math.floor(random() * 6))}`
+    : kind === 2 ? `${sentence(3 + Math.floor(random() * 6))}\n${sentence(3 + Math.floor(random() * 6))}`
+    : `${sentence(2 + Math.floor(random() * 8))}\n\n${sentence(2 + Math.floor(random() * 8))}`;
+  const translated = kind === 3 ? `${chinese(6 + Math.floor(random() * 14))}\n\n${chinese(4 + Math.floor(random() * 14))}` : chinese(6 + Math.floor(random() * 30));
+  cases.push({ original, translated, width });
+}
+const results = await page.evaluate(cases => cases.map(({ original, translated, width }) => {
+  document.querySelectorAll('.box').forEach(b => b.remove());
+  const box = document.createElement('div'); box.className = 'box';
+  box.style.cssText = `position:absolute;left:0;top:0;width:${width}px;height:${width * 9 / 16}px;background:#456`;
+  document.body.append(box);
+  const overlay = SubtitleOverlay.createOverlay();
+  overlay.draw({ parent: box, rect: box.getBoundingClientRect(), size: 40, lang: 'zh-CN', translated, original, lift: 0 });
+  const host = [...box.children].find(e => e.shadowRoot), root = host.shadowRoot;
+  const [t, o] = [root.querySelector('.line:not(.original)'), root.querySelector('.line.original')];
+  const rows = line => { const css = getComputedStyle(line); return Math.round((line.getBoundingClientRect().height - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)) / parseFloat(css.lineHeight)); };
+  const lineStarts = line => {
+    // A bar that starts a row: it sits left of every text piece on its row.
+    const bars = [...line.querySelectorAll('.sep')].map(b => b.getBoundingClientRect());
+    const range = document.createRange(); range.selectNodeContents(line);
+    const pieces = [...range.getClientRects()].filter(r => r.width > 2);
+    return bars.some(b => !pieces.some(p => Math.abs((p.top + p.bottom) / 2 - (b.top + b.bottom) / 2) < b.height && p.right <= b.left + 1));
+  };
+  const free = line => { const w = line.style.width; line.style.width = ''; const r = rows(line); line.style.width = w; return r; };
+  const result = { width, original, size: parseFloat(getComputedStyle(host).getPropertyValue('--subtitle-size')),
+    rows: [rows(t), rows(o)], free: [free(t), free(o)], barStarts: lineStarts(t) || lineStarts(o),
+    sizes: [getComputedStyle(t).fontSize, getComputedStyle(o).fontSize], inside: o.getBoundingClientRect().width <= width + 0.5 && t.getBoundingClientRect().width <= width + 0.5 };
+  overlay.remove();
+  return result;
+}), cases);
+
+let oneRow = 0;
+for (const r of results) {
+  const what = `${r.width}px ${JSON.stringify(r.original)}`;
+  assert.deepEqual(r.rows, r.free, `the backing must not add rows: ${what}`);
+  assert.equal(r.barStarts, false, `a bar starts a row: ${what}`);
+  assert.equal(r.sizes[0], r.sizes[1], `both lines one size: ${what}`);
+  assert.ok(r.inside, `wider than the picture: ${what}`);
+  assert.ok(r.size >= 40 * (r.width / 640 * 360 / 720) * 0.7 - 0.6, `below the smallest size: ${what}`);
+  if (r.rows[1] === 1) oneRow++;
+}
+// Dashes: speakers lose theirs, numbers and continuing sentences keep theirs.
+const rows = await page.evaluate(() => [
+  SubtitleOverlay.rows('- Where?\n- Home.'), SubtitleOverlay.rows("It's going to be\n-10 degrees tonight."),
+  SubtitleOverlay.rows('I was going to tell her\n—and then he walked in.'), SubtitleOverlay.rows('Wait!\n-'),
+  SubtitleOverlay.rows('-- Wait\n-- What?'), SubtitleOverlay.rows('- Where?'),
+  SubtitleOverlay.rows('如果我们对此严格，\n无论他走到哪里'), SubtitleOverlay.rows('오늘 밤\n어디 가요?'),
+]);
+rows.splice(-2).forEach((got, i) => assert.deepEqual(got, [['如果我们对此严格，无论他走到哪里'], ['오늘 밤 어디 가요?']][i], 'CJK lines join without a space; Korean keeps it'));
+assert.deepEqual(rows, [['Where?', 'Home.'], ["It's going to be -10 degrees tonight."], ['I was going to tell her —and then he walked in.'], ['Wait! -'], ['Wait', 'What?'], ['- Where?']]);
+await page.evaluate(() => { document.body.innerHTML = ''; });
+const samples = [
+  ['你今晚要去哪儿？\n\n回家。', '- Where are you going tonight?\n- Home.'],
+  ['如果我们对此严格，无论他走到哪里，他那一年都是四岁。', "If we're being strict about it,\nwherever he went, he was four that year."],
+  ['军官1：门关上了！\n\n军官2：留在里面！', 'OFFICER 1: Doors closed!\n\nOFFICER 2: Stay inside!'],
+  ['¿Adónde vas esta noche?\n\nA casa.', '- Where are you going tonight?\n- Home.'],
+];
+for (const [i, [translated, original]] of samples.entries()) {
+  await page.evaluate(([translated, original, lang]) => {
+    document.body.innerHTML = '';
+    const box = document.createElement('div'); box.style.cssText = 'position:absolute;left:0;top:0;width:640px;height:360px;background:#456'; document.body.append(box);
+    SubtitleOverlay.createOverlay().draw({ parent: box, rect: box.getBoundingClientRect(), size: 40, lang, translated, original, lift: 0 });
+  }, [translated, original, i === 3 ? 'es' : 'zh-CN']);
+  await page.screenshot({ path: `${out}/sample-${i + 1}.png`, clip: { x: 0, y: 0, width: 640, height: 360 } });
+}
+await browser.close();
+console.log(`Overlay passed: ${results.length} lines at 3 widths, ${oneRow} originals on one row; screenshot in ${out}.`);

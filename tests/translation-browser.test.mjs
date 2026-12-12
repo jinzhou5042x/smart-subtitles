@@ -92,7 +92,7 @@ test('each API provider lists its models with the effort levels they accept; the
   assert.equal(effortFor('openai', 'gpt-6-luna', 'high'), 'high');
   assert.equal(effortFor('claude', 'claude-next-model', 'high'), '', 'a model entered by name gets no effort');
   assert.deepEqual(effortsOf('google', ''), []); assert.deepEqual(effortsOf('custom', 'llama'), []);
-  assert.deepEqual(effortLabels(['low', 'medium', 'max']).map(([, label]) => label), ['Low · fastest', 'Medium', 'Max · slowest']);
+  assert.deepEqual(effortLabels(['low', 'medium', 'max']).map(([, label]) => label), ['Low · recommended', 'Medium', 'Max · slowest']);
 
   assert.equal((await sent('claude', { model: 'claude-opus-5-5', effort: 'xhigh' })).output_config.effort, 'xhigh');
   assert.equal((await sent('claude', { model: 'claude-next-model' })).output_config, undefined, 'an unknown family gets neither effort nor schema');

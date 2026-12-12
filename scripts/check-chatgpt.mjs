@@ -186,7 +186,7 @@ try {
   opening = signInTab(settings);
   await settings.locator('#signin').click(); tabId = await opening;
   await worker.evaluate(tabId => chrome.tabs.remove(tabId), tabId);
-  await settings.getByText('The sign-in page was closed. Please try again.', { exact: true }).waitFor();
+  await settings.getByText('The sign-in page was closed. Try again.', { exact: true }).waitFor();
   assert.equal(await settings.locator('#signin').isEnabled(), true);
   opening = signInTab(settings);
   await settings.locator('#signin').click(); tabId = await opening;
@@ -200,7 +200,7 @@ try {
   assert.equal(await connected.locator('[data-provider=chatgpt]').getAttribute('data-active'), 'true');
   assert.equal(await connected.locator('#chatgptModel').inputValue(), 'gpt-6-luna');
   assert.equal(await settings.locator('#signin').isVisible(), false, 'the original settings tab also reflects completed sign-in');
-  await connected.locator('#testChatgpt').click(); await connected.getByText('Connected: 你好。', { exact: true }).waitFor();
+  await connected.locator('#testChatgpt').click(); await connected.getByText('It works: “Hello.” → “你好。”', { exact: true }).waitFor();
   assert.equal(refreshCount, 1); assert.equal(inferenceCount, 1);
   const local = await worker.evaluate(() => chrome.storage.local.get(null));
   assert.doesNotMatch(JSON.stringify(local), /synthetic-access|synthetic-refresh|eyJ/);
@@ -210,12 +210,12 @@ try {
   const cdp = await context.newCDPSession(connected); await cdp.send('ServiceWorker.enable'); await cdp.send('ServiceWorker.stopAllWorkers');
   await connected.reload(); await connected.locator('#chatgptReady').waitFor();
   worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
-  limit = true; await connected.locator('#testChatgpt').click(); await connected.getByText('ChatGPT usage limit reached. Open Manage usage in Translator settings.', { exact: true }).waitFor();
+  limit = true; await connected.locator('#testChatgpt').click(); await connected.getByText('ChatGPT usage limit reached. Manage your usage on chatgpt.com, or choose another translator.', { exact: true }).waitFor();
   assert.equal(await connected.locator('#usageLimit a').getAttribute('href'), 'https://chatgpt.com/settings/usage');
   assert.equal(await connected.locator('#usageLimit').isVisible(), true);
   assert.equal(inferenceCount, 2);
   await mkdir('dist/checks', { recursive: true }); await connected.screenshot({ path: 'dist/checks/chatgpt-settings.png', fullPage: true });
-  await connected.locator('#signout').click(); await connected.getByText('Signed out of Smart Subtitles. Now using browser translation.', { exact: true }).waitFor();
+  await connected.locator('#signout').click(); await connected.locator('#signout').click(); await connected.getByText('Signed out of Smart Subtitles. Now using Chrome.', { exact: true }).waitFor();
   await connected.locator('#signin', { hasText: /^Sign in again$/ }).waitFor();
   assert.equal(await connected.locator('[data-provider=builtin]').getAttribute('data-active'), 'true');
   // An unexpectedly closed offscreen document must recover without trapping the UI.

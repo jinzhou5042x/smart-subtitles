@@ -36,17 +36,17 @@ const effortFor = (model, wanted) => !model?.efforts.length ? '' : model.efforts
 function apiError(status, data, fallback) {
   const code = safeCode(data?.error?.code || data?.error);
   const messages = {
-    subscription_sharing_user_not_eligible: 'OpenAI does not allow ChatGPT plan usage for the account or workspace this connection belongs to. Work workspaces (ChatGPT Business, Enterprise, Edu) may not let apps use their plan, and their admins have no setting for it. In Translator settings, sign in with your personal ChatGPT account instead, or choose another translator.',
-    subscription_sharing_usage_limit_exceeded: 'ChatGPT usage limit reached. Open Manage usage in Translator settings.',
+    subscription_sharing_user_not_eligible: 'OpenAI does not allow ChatGPT plan usage for the account or workspace this connection belongs to. Work workspaces (ChatGPT Business, Enterprise, Edu) may not let apps use their plan, and their admins have no setting for it. In Settings, sign in with your personal ChatGPT account instead, or choose another translator.',
+    subscription_sharing_usage_limit_exceeded: 'ChatGPT usage limit reached. Manage your usage on chatgpt.com, or choose another translator.',
     subscription_sharing_usage_unavailable: 'ChatGPT usage could not be checked. Try again later.',
     subscription_sharing_route_not_supported: 'OpenAI has not enabled this request route for this connection.',
     subscription_sharing_unsupported_capability: 'This model or request is not supported by your ChatGPT plan connection.',
-    chatpass_v2_scope_not_authorized: 'OpenAI has not authorized this connection to use your ChatGPT plan. In Translator settings, Continue with ChatGPT and allow plan usage again.',
+    chatpass_v2_scope_not_authorized: 'OpenAI has not authorized this connection to use your ChatGPT plan. In Settings, choose Continue with ChatGPT and allow plan usage again.',
     chatpass_v2_invalid_authorization_context: 'OpenAI did not accept this ChatGPT authorization. Sign in again.',
   };
   // Only what the viewer can change waits for them: their account, plan, quota or request.
   const needsUser = (!!messages[code] && code !== 'subscription_sharing_usage_unavailable') || [400, 401, 403, 404, 429].includes(status);
-  return (needsUser ? fail : transient)(messages[code] || `${fallback} (HTTP ${status}${code ? `, ${code}` : ''}).`, code, status);
+  return (needsUser ? fail : transient)(messages[code] || fallback, code, status);
 }
 
 export class ChatGPTClient {
@@ -127,8 +127,10 @@ export class ChatGPTClient {
     if (error) {
       this.cancel();
       const detail = safeText(errorDescription), code = safeCode(error);
+      // A work workspace that does not let apps use its plan: the reason in words, not OpenAI's text.
+      if (/delegated_access_policy/.test(code + detail)) throw fail('Your work workspace does not let apps use its ChatGPT plan. Sign in with a personal ChatGPT account, or choose another translator.', code);
       if (detail) throw fail(`OpenAI did not complete sign-in: ${detail}`, code);
-      throw fail(error === 'access_denied' ? 'ChatGPT sign-in was cancelled. You can continue with another translator.' : `OpenAI could not complete sign-in${code ? ` (${code})` : ''}. Try again.`, code);
+      throw fail(error === 'access_denied' ? 'ChatGPT sign-in was cancelled. You can continue with another translator.' : 'OpenAI could not complete sign-in. Try again.', code);
     }
     const id = clientId || attempt.accountId;
     if (!id || id === 'dynamic_agent_client' || !/^[a-zA-Z0-9_-]{1,200}$/.test(id) || (attempt.accountId && id !== attempt.accountId)) throw fail('OpenAI returned an unexpected account registration.');
@@ -156,7 +158,7 @@ export class ChatGPTClient {
   }
   async access(id) {
     const token = this.#tokens.get(id);
-    if (!token) throw fail('Sign in with ChatGPT in Translator settings. Sign-in lasts until Chrome closes.');
+    if (!token) throw fail('Sign in to ChatGPT in Settings. Sign-in lasts until Chrome closes.');
     if (token.expires > this.now() + 60000) return token;
     if (!token.refresh) { this.#tokens.delete(id); throw fail('Your ChatGPT session expired. Sign in again.'); }
     if (!this.#refreshes.has(id)) {
@@ -178,7 +180,7 @@ export class ChatGPTClient {
   }
   async models(id = this.active) {
     const token = await this.access(id);
-    if (!hasPlan(token)) throw fail('Allow ChatGPT plan usage in Translator settings first.');
+    if (!hasPlan(token)) throw fail('Allow ChatGPT plan usage in Settings first.');
     const data = await this.json(`${RESOURCE}/models`, { headers: { Authorization: `Bearer ${token.access}` } }).catch(e => { throw this.denied(id, e); });
     if (this.#tokens.get(id) !== token) throw fail('The ChatGPT connection changed.');
     if (!Array.isArray(data.models)) throw fail('OpenAI did not return the ChatGPT model list.');
@@ -215,14 +217,14 @@ export class ChatGPTClient {
         }
       } catch {}
     }
-    return { revoked, message: revoked ? 'Signed out of Smart Subtitles.' : 'Signed out locally. Remote revocation could not be confirmed; disconnect Smart Subtitles in ChatGPT usage settings.' };
+    return { revoked, message: revoked ? 'Signed out of Smart Subtitles.' : 'Signed out here. OpenAI did not confirm it; you can also disconnect Smart Subtitles on chatgpt.com in your usage settings.' };
   }
   async translate({ request, target }, signal) {
     const id = this.active, account = this.accounts.get(id), token = await this.access(id);
     signal?.throwIfAborted();
-    if (!hasPlan(token)) throw fail('Allow ChatGPT plan usage in Translator settings first.');
+    if (!hasPlan(token)) throw fail('Allow ChatGPT plan usage in Settings first.');
     const listed = token.models.find(m => m.slug === account.model);
-    if (!listed) throw fail('The default model is not available to this account. Choose a model in Translator settings.');
+    if (!listed) throw fail('The default model is not available to this account. Choose a model in Settings.');
     const effort = effortFor(listed, account.effort);
     let response;
     try {
@@ -242,7 +244,7 @@ export async function readResponsesStream(response, cues, signal, target = '') {
     if (!payload || payload === '[DONE]') return;
     let data; try { data = JSON.parse(payload); } catch { throw transient('OpenAI returned an unreadable response stream.'); }
     if (['response.failed', 'error'].includes(data.type)) throw apiError(200, data.response || data, 'ChatGPT translation failed');
-    if (data.type === 'response.incomplete') throw transient('ChatGPT did not finish this subtitle batch. Retry or choose another model.');
+    if (data.type === 'response.incomplete') throw transient('ChatGPT did not finish this part.');
     if (data.type === 'response.output_text.delta') text += data.delta || '';
     if (data.type === 'response.completed') {
       const full = data.response?.output?.flatMap(o => o.content || []).filter(c => c.type === 'output_text').map(c => c.text).join('');
@@ -255,13 +257,13 @@ export async function readResponsesStream(response, cues, signal, target = '') {
       signal?.throwIfAborted();
       const { value, done } = await reader.read();
       if (done) break;
-      total += value.byteLength; if (total > 2_000_000) throw transient('OpenAI returned too much data for this subtitle batch.');
+      total += value.byteLength; if (total > 2_000_000) throw transient('ChatGPT returned more text than expected.');
       buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
       let boundary;
       while ((boundary = buffer.indexOf('\n\n')) !== -1) { const block = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2); event(block); }
     }
     buffer += decoder.decode(); if (buffer.trim()) event(buffer);
-    if (!completed) throw transient('The ChatGPT response was interrupted. Retry this subtitle batch.');
+    if (!completed) throw transient('ChatGPT’s reply was interrupted.');
     return { segments: parseModelSegments(text, cues, target), usage };
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }

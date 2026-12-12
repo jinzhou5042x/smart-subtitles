@@ -38,7 +38,7 @@
       let previous;
       for (let i = 0; i < boundaries.length - 1; i++) {
         const start = boundaries[i], end = boundaries[i + 1];
-        const text = C.clean(leaves.filter(l => l.start <= start && l.end > start).map(l => l.text).join(''));
+        const text = C.clean(leaves.filter(l => l.start <= start && l.end > start).map(l => l.text).join(''), { decoded: true });
         if (!text || end <= start || end - start > 120) continue;
         if (previous && previous.text === text && Math.abs(previous.end - start) < 0.001) {
           previous.end = end; previous.id = C.cue(previous.start, end, text).id;
