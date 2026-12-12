@@ -11,7 +11,8 @@
 // - Apple's own subtitles are that <video>'s text track, drawn by the browser: ::cue hides them;
 // - setting currentTime is safe: the player follows.
 {
-  const dialog = () => document.querySelector('dialog.playback-view[open]');
+  // An empty 0×0 playback dialog stays open on every page (is-initial-load): not playback.
+  const dialog = () => { const d = document.querySelector('dialog.playback-view[open]'); return d && d.getBoundingClientRect().width > 0 ? d : null; };
   globalThis.SubtitlePlayers.stitchedPlayer({
     id: 'appletv', name: 'Apple TV', clockPolicy: 'appletv-parts-v1',
     nativeCaptions: 'video#apple-music-video-player::cue',

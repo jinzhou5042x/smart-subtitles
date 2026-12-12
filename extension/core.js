@@ -24,7 +24,7 @@
     if (text.length > 5_000_000) throw new Error('The subtitle file is larger than 5 MB');
     if (/X-TIMESTAMP-MAP/i.test(text)) throw new Error('Segmented subtitles carry their own clock; use the player subtitle track or a complete SRT/VTT file');
     const result = [];
-    for (const block of text.replace(/\r/g, '').replace(/^\uFEFF/, '').split(/\n\s*\n/)) {
+    for (const block of text.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '').split(/\n\s*\n/)) {
       if (/^(NOTE|STYLE|REGION)(\s|$)/.test(block)) continue;
       const lines = block.split('\n');
       const i = lines.findIndex(l => l.includes('-->')); if (i < 0) continue;

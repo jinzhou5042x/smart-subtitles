@@ -62,3 +62,8 @@ test('only subtitles clearly in another language are rejected; undecided text fa
   assert.equal(C.sourceLanguage(cues(['我不知道你在说什么。', '他很累，但是我们在这里。'])), 'other');
   assert.equal(C.sourceLanguage(cues(['♪ Oh, oh, oh ♪', '[upbeat music]', 'Markie!', 'Pumpkin!'])), 'unknown');
 });
+test('a bare carriage return inside a cue is a line break (Apple TV)', () => {
+  const cues = C.parseSubtitles('WEBVTT\r\n\r\n2\r\n00:00:06.882 --> 00:00:09.968 align:middle\r\n<c.styledotitalic>You will know the difference\rWhen I touch you</c>\r\n');
+  assert.equal(cues.length, 1);
+  assert.equal(cues[0].text.replace(/\s+/g, ' '), 'You will know the difference When I touch you');
+});

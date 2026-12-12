@@ -24,7 +24,12 @@
   const masters = []; // recent master playlists: { id, url, text, at }
   let api = null, openedAt = 0, adopted = '', replayed = false;
   const started = performance.now();
-  const dialog = () => document.querySelector('dialog.playback-view[open]');
+  // The page keeps an empty playback dialog open from the start (0×0, class is-initial-load): only a
+  // dialog with a size is playback (measured 2026-12-12).
+  const dialog = () => { const d = document.querySelector('dialog.playback-view[open]'); return d && d.getBoundingClientRect().width > 0 ? d : null; };
+  // The player's own playlist carries signed playback parameters; the page also prefetches the
+  // playlists of previews (home and show pages, other titles) without them, during playback too.
+  const PLAYBACK = /[?&](?:vsgn|xapsub|webbrowser)=/;
   const mark = id => { if (id) document.documentElement.dataset.smartSubtitlesTitle = id; else delete document.documentElement.dataset.smartSubtitlesTitle; };
   const attributes = line => Object.fromEntries([...line.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]));
 
@@ -79,7 +84,8 @@
     const open = !!dialog();
     if (open && !openedAt) openedAt = performance.now();
     if (!open) { openedAt = 0; replayed = false; if (adopted) { adopted = ''; mark(''); } return; }
-    const since = openedAt - 5000, latest = masters.findLast(m => m.at >= since);
+    const since = openedAt - 5000, recent = masters.filter(m => m.at >= since);
+    const latest = recent.findLast(m => PLAYBACK.test(m.url)) || recent.at(-1);
     if (latest && latest.id !== adopted) void adopt(latest).catch(() => {});
     else if (!latest && !replayed) replay(openedAt - started < 1000 ? 0 : since);
   }
@@ -87,7 +93,8 @@
   // was loaded): the player's master playlist is read again from the browser's resource list.
   function replay(since) {
     replayed = true;
-    const entry = (performance.getEntriesByType?.('resource') || []).findLast(e => e.startTime >= since && MASTER.test(e.name));
+    const entries = (performance.getEntriesByType?.('resource') || []).filter(e => e.startTime >= since && MASTER.test(e.name));
+    const entry = entries.findLast(e => PLAYBACK.test(e.name)) || entries.at(-1);
     if (entry) void text(entry.name).then(body => { if (dialog()) adapter.playlist(body, entry.name); }).catch(() => {});
   }
 
@@ -97,7 +104,7 @@
       if (!MASTER.test(url)) return true;
       let id = ''; try { id = new URL(url).searchParams.get('id') || new URL(url).searchParams.get('a') || ''; } catch { /* not a URL */ }
       if (!/^\d{1,20}$/.test(id)) return true;
-      masters.push({ id, url, text, at: performance.now() }); if (masters.length > 6) masters.shift();
+      masters.push({ id, url, text, at: performance.now() }); if (masters.length > 12) masters.shift();
       check();
       return true;
     },

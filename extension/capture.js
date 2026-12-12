@@ -140,7 +140,8 @@
     const seen = new Set(), cues = [], first = mapped ? timestampMap(texts[0]) : 0;
     for (const text of texts) {
       const shift = mapped ? timestampMap(text) - first : 0;
-      for (const block of text.replace(/\r/g, '').split(/\n{2,}/)) {
+      // A bare CR is a line break too (Apple TV writes "difference\rWhen").
+      for (const block of text.replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
         const lines = block.split('\n'), at = lines.findIndex(l => l.includes('-->'));
         if (at < 0) continue; // WEBVTT header, X-TIMESTAMP-MAP, STYLE, REGION and NOTE blocks
         let cue = lines.slice(at).join('\n').trim();

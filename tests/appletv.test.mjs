@@ -13,6 +13,8 @@ const read = file => readFile(new URL('../extension/' + file, import.meta.url), 
 const origin = 'https://tv.apple.com';
 const edge = 'https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/subscription';
 const masterURL = id => `${edge}/playlist.m3u8?cc=US&a=${id}&id=${id}&l=en-US&vsgn=x`;
+// A preview's playlist, prefetched by the page: no signed playback parameters (measured 2026-12-12).
+const previewURL = id => `${edge}/playlist.m3u8?cc=US&a=${id}&id=${id}&l=en-US`;
 const media = (name, language, pathway, uri, extra = '') => `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="sub-${pathway}",NAME="${name}",LANGUAGE="${language}",AUTOSELECT=YES,${extra}PATHWAY-ID="${pathway}",URI="${uri}"`;
 const master = `#EXTM3U
 ${media('English', 'en', 'ap1', 'stream/sub-en.m3u8')}
@@ -35,7 +37,7 @@ const files = {
 
 function pageFixture() {
   const listeners = new Map(), messages = [], requests = [];
-  let open = false, now = 1000;
+  let open = false, width = 1600, now = 1000;
   const dataset = {};
   const location = new URL(`${origin}/`);
   const window = {
@@ -48,8 +50,8 @@ function pageFixture() {
       Object.defineProperty(result, 'url', { value: url }); return result;
     },
   };
-  const document = { documentElement: { dataset }, querySelector: s => open && s.startsWith('dialog.playback-view') ? {} : null, querySelectorAll: () => [] };
-  return { window, location, document, dataset, messages, requests, listeners, now: () => now, tick: s => { now += s * 1000; }, setOpen: v => { open = v; } };
+  const document = { documentElement: { dataset }, querySelector: s => open && s.startsWith('dialog.playback-view') ? { getBoundingClientRect: () => ({ width, height: width * 0.56 }) } : null, querySelectorAll: () => [] };
+  return { window, location, document, dataset, messages, requests, listeners, now: () => now, tick: s => { now += s * 1000; }, setOpen: (v, w = 1600) => { open = v; width = w; } };
 }
 
 async function captureFixture({ open = false, entries = [] } = {}) {
@@ -143,7 +145,7 @@ test('Apple TV player: episode time inside its part, the logo, promo and end car
   const f = pageFixture(), posted = [], listeners = [];
   const video = { currentTime: 50, seeking: false, paused: false, getBoundingClientRect: () => ({ width: 1600, height: 900 }) };
   const window = { addEventListener: (name, fn) => listeners.push(fn), postMessage: data => posted.push(data) };
-  const dialog = { querySelectorAll: () => [video] };
+  const dialog = { querySelectorAll: () => [video], getBoundingClientRect: () => ({ width: 1600, height: 900 }) };
   const document = { body: {}, fullscreenElement: null, documentElement: f.document.documentElement, querySelector: s => s.startsWith('dialog.playback-view') ? dialog : null, querySelectorAll: () => [] };
   const context = vm.createContext({ window, location: f.location, URL, document, getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }) });
   context.globalThis = context;
@@ -164,4 +166,23 @@ test('Apple TV player: episode time inside its part, the logo, promo and end car
   f.dataset.smartSubtitlesTitle = '1111111111'; video.currentTime = 50;
   assert.ok(Number.isNaN(site.subtitleTime(video)));
   delete f.dataset.smartSubtitlesTitle; assert.equal(site.isWatchPage(), false); assert.equal(site.contentVideo(), undefined);
+});
+
+test('Apple TV capture: the empty dialog the page keeps open is not playback, and previews prefetched during playback never replace the title', async () => {
+  const f = await captureFixture();
+  // Every page holds an open 0×0 playback dialog (is-initial-load); the hero prefetches a preview.
+  f.setOpen(true, 0); f.check();
+  await f.window.fetch(previewURL('1553576794')); await f.settle(); f.check();
+  assert.equal(f.dataset.smartSubtitlesTitle, undefined, 'a preview on the home page is not a title');
+  // Play: the dialog gets a size and the player loads the title's signed playlist.
+  f.tick(20); f.setOpen(true); f.check();
+  await f.window.fetch(masterURL('1745459201')); await f.settle(); f.check();
+  assert.equal(f.dataset.smartSubtitlesTitle, '1745459201');
+  // 28 s later the page prefetches another title's preview: the title stays.
+  f.tick(28); await f.window.fetch(previewURL('1493014321')); await f.settle(); f.check(); await f.settle();
+  assert.equal(f.dataset.smartSubtitlesTitle, '1745459201');
+  assert.equal(f.captured().filter(m => m.page === '1493014321').length, 0);
+  // The next episode plays on: its signed playlist is the title.
+  f.tick(60); await f.window.fetch(masterURL('1745459202')); await f.settle(); f.check();
+  assert.equal(f.dataset.smartSubtitlesTitle, '1745459202');
 });
