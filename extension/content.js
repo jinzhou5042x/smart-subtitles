@@ -18,6 +18,8 @@
   // To capture.js in the page's world: stop, resume, replay (what it captured), resource-result.
   const toCapture = (type, data = {}) => window.postMessage({ type: `smart-subtitles-${type}`, ...data }, location.origin);
   let settings, video, page = site.episodeKey(), lastScan = 0;
+  // trackAt: when the last subtitle file arrived (a mismatch is only reported after a moment).
+  let trackAt = 0;
   let tracks = [], selected = null, imported = null, source = 'Waiting for the episode subtitles';
   // contentStarted: when the title itself (not an ad) first played on this page. Players load the
   // title's subtitles only then, so waiting is counted from it, never during pre-roll ads.
@@ -57,6 +59,7 @@
       const judged = T.assess(tracks, titleSeconds);
       if (!judged.some(a => a.seconds)) return waiting ? { status: 'English subtitles not found yet', detail: 'Retry, or reload the video.', action: 'retry' } : { status: 'Looking for English subtitles…', detail: '' };
       if (!judged.some(a => a.track.detected !== 'other')) return { status: 'This video has no English subtitles', detail: 'Its subtitles are in other languages only.', final: true };
+      if (Date.now() - trackAt < 3000) return { status: 'Preparing subtitles…', detail: '' };
       return { status: 'The subtitles do not match this video', detail: 'Retry. If that does not help, reload the video.', action: 'retry' };
     }
     if (captureError) return { status: 'Could not read the subtitles', detail: captureError, action: 'retry' };
@@ -485,10 +488,13 @@
       samePage();
       const fingerprint = C.hash(data.text); if (tracks.some(t => t.fingerprint === fingerprint)) return;
       try {
-        tracks.push(T.parse(data.text, data, parseXml));
+        tracks.push(T.parse(data.text, data, parseXml)); trackAt = Date.now();
         // Keep the list short without losing what the player declared: observed files go first.
         if (tracks.length > 12) tracks.splice(Math.max(0, tracks.findIndex(t => !t.declared)), 1);
         captureError = '';
+        // Chosen at once, not at the next scan (up to 750 ms): until then the status would judge the
+        // new track as not matching the video, and translation would wait.
+        if (video && settings?.enabled) acquire();
       } catch (error) { captureError = error.message; }
     }
   });

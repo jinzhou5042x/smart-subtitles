@@ -63,7 +63,7 @@ async function profile(provider) {
 }
 // One request to the translator in use: ChatGPT through its worker, every other one by its API.
 const translateWith = (s, p, request, signal) => s.provider === 'chatgpt' ? chatgpt('translate', { request, target: s.target }, signal) : translateRemote(s, p, request, signal);
-function cancelAll() { for (const controller of active.values()) controller.abort(); active.clear(); }
+function cancelAll() { for (const set of active.values()) for (const controller of set) controller.abort(); active.clear(); }
 // Pages hear of changes one after another, each time with the settings as they are then: two
 // quick changes (0.75× then 0.70×) could otherwise arrive in the wrong order and leave the first.
 let broadcasts = Promise.resolve();
@@ -99,6 +99,8 @@ async function saveSettings({ settings: changes = {} }) {
     if (Number.isFinite(changes.fontSize)) next.fontSize = Math.max(18, Math.min(100, Math.round(changes.fontSize)));
     // What is shown: both lines, the translation only, or the original only (nothing is translated).
     if (['both', 'translation', 'original'].includes(changes.display)) next.display = changes.display;
+    // Requests a paid translator may have out at once (1–8).
+    if (Number.isFinite(changes.concurrency)) next.concurrency = Math.max(1, Math.min(8, Math.round(changes.concurrency)));
     // Height above the bottom, a fraction of the picture (0 = the bottom): dragging the preview in
     // Settings or Move back to the bottom; dragging on a video saves through savePosition.
     if (Number.isFinite(changes.subtitleOffset)) next.subtitleOffset = Math.max(0, Math.min(.85, changes.subtitleOffset));
@@ -172,23 +174,26 @@ function chatgptAccount(message) {
   return ACCOUNT_ACTIONS[message.action](message);
 }
 function cancelWindow({ epoch }, sender) {
-  const client = clientOf(sender), controller = active.get(client);
-  if (controller?.epoch === epoch) { controller.abort(); active.delete(client); }
+  for (const controller of active.get(clientOf(sender)) || []) if (controller.epoch === epoch) controller.abort();
   return {};
 }
-// One request per page at a time: a new one (or a reset) aborts the page's earlier one. `work`
-// gets the settings, which must still be those the page asked with, and the request's signal.
+// A page's requests: those of its current translation run (one epoch) go side by side, up to
+// MAX_AT_ONCE (the page asks for at most its concurrency setting); one of a new run (a reset, a
+// new video, other settings) aborts the earlier run's. `work` gets the settings, which must still
+// be those the page asked with, and the request's signal.
+const MAX_AT_ONCE = 8;
 const settingsChanged = () => Object.assign(new Error('Translation settings changed'), { code: 'settings_changed' });
 async function forClient(message, sender, request, work, { enabled = true } = {}) {
-  const client = clientOf(sender);
-  active.get(client)?.abort();
-  const controller = new AbortController(); controller.epoch = request.epoch; active.set(client, controller);
+  const client = clientOf(sender), running = active.get(client) || new Set();
+  for (const old of running) if (old.epoch !== request.epoch) { old.abort(); running.delete(old); }
+  if (running.size >= MAX_AT_ONCE) [...running][0].abort();
+  const controller = new AbortController(); controller.epoch = request.epoch; running.add(controller); active.set(client, running);
   try {
     const s = await settings();
     controller.signal.throwIfAborted();
     if ((enabled && !s.enabled) || s.provider !== message.provider || s.target !== message.target) throw settingsChanged();
     return await work(s, await profile(s.provider), controller.signal);
-  } finally { if (active.get(client) === controller) active.delete(client); }
+  } finally { running.delete(controller); if (!running.size && active.get(client) === running) active.delete(client); }
 }
 function restoreSubtitleTrack(message, sender) {
   const request = validateWindow(message.request, 20000);
@@ -286,4 +291,4 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 });
 // A first install opens the welcome: choose a language, pin the button, play a video.
 chrome.runtime.onInstalled.addListener(({ reason }) => { if (reason === 'install') void chrome.tabs.create({ url: chrome.runtime.getURL('settings.html#welcome') }); });
-chrome.tabs.onRemoved.addListener(tabId => { for (const [client, controller] of active) if (client.startsWith(`tab-${tabId}-`)) { controller.abort(); active.delete(client); } });
+chrome.tabs.onRemoved.addListener(tabId => { for (const [client, running] of active) if (client.startsWith(`tab-${tabId}-`)) { for (const controller of running) controller.abort(); active.delete(client); } });

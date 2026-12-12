@@ -57,7 +57,7 @@ export const EFFORT_NAMES = { none: 'Off', minimal: 'Minimal', low: 'Low', mediu
 export const effortLabels = (levels, recommended = 'low') => levels.map((level, i) => [level, (EFFORT_NAMES[level] || level)
   + (level === recommended ? ' · recommended' : i === 0 && levels.length > 1 ? ' · fastest' : i === levels.length - 1 && levels.length > 1 ? ' · slowest' : '')]);
 // `target` has no fixed default: the background takes the browser's language (defaultTarget).
-export const DEFAULTS = { enabled: true, provider: 'builtin', display: 'both', fontSize: 40, subtitleOffset: 0, playbackRate: 1, pauseAfterLine: false, repeatLine: 1, exportTimestamps: false, exportTranslation: false };
+export const DEFAULTS = { enabled: true, provider: 'builtin', concurrency: 4, display: 'both', fontSize: 40, subtitleOffset: 0, playbackRate: 1, pauseAfterLine: false, repeatLine: 1, exportTimestamps: false, exportTranslation: false };
 export function endpoint(provider, profile = {}) {
   const preset = PROVIDERS[provider]; if (!preset) throw new Error('Unknown translator');
   const url = new URL(profile.baseUrl || preset.baseUrl);

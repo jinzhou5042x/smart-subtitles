@@ -6,7 +6,7 @@ const cues = Array.from({ length: 600 }, (_, i) => ({ id: `c${i}`, text: `Line $
 const segments = cues => cues.map(c => ({ sourceIds: [c.id], text: `Translated ${c.text}`, start: c.start, end: c.end }));
 // position: how far the viewer has watched; far enough here for the ahead limit not to apply.
 const where = { session: 'video-one', title: 'Test', position: 1e6 };
-function setup(handler) { const asked = []; let serial = 0, clock = 0; const session = new TranslationSession({ id: () => String(++serial), now: () => clock, send: async m => { asked.push(m); if (['cancel', 'ping'].includes(m.type)) return {}; return handler(m); } }); session.use(cues); session.configure({ provider: 'google', target: 'zh-CN', enabled: true }); return { session, asked, advance: (ms = 1000) => { clock += ms; } }; }
+function setup(handler) { const asked = []; let serial = 0, clock = 0; const session = new TranslationSession({ id: () => String(++serial), now: () => clock, send: async m => { asked.push(m); if (['cancel', 'ping'].includes(m.type)) return {}; return handler(m); } }); session.use(cues); session.configure({ provider: 'google', target: 'zh-CN', enabled: true, concurrency: 1 }); return { session, asked, advance: (ms = 1000) => { clock += ms; } }; }
 test('opening a video at 15 minutes still starts translation at the first cue', async () => {
  const { session, asked } = setup(m => ({ segments: segments(m.request.cues) }));
  await session.run({ ...where, time: 900 });
@@ -116,7 +116,7 @@ test('a reply in the wrong shape is retried at once in smaller batches, then the
     if (m.request.cues.length > 3 && sizes.length < 4) throw Object.assign(new Error('The translator returned an incomplete subtitle window (expected 12 lines, received 11).'), { code: 'subtitle_response_invalid', diagnostic: { reason: 'count_mismatch' } });
     return { segments: m.request.cues.map(c => ({ sourceIds: [c.id], text: 'ok', start: c.start, end: c.end })) };
   } });
-  session.use(cues); session.configure({ provider: 'claude', target: 'zh-CN', enabled: true });
+  session.use(cues); session.configure({ provider: 'claude', target: 'zh-CN', enabled: true, concurrency: 1 });
   for (let i = 0; i < 20 && !session.complete; i++) { await session.run({ session: 'v', title: '' }); clock += 300; }
   assert.equal(session.complete, true);
   assert.deepEqual(sizes.slice(0, 4), [12, 6, 3, 6], 'halved without waiting, then doubled after a success');
@@ -226,4 +226,27 @@ test('a line that has just ended (still lingering) does not keep every batch sho
   for (let i = 0; i < 6; i++) { await session.run({ ...where, position: 900, at: 900, linger: 1 }); advance(); }
   const sizes = asked.filter(m => m.type === 'translateWindow').map(m => m.request.cues.length);
   assert.deepEqual(sizes.slice(0, 3), [4, 10, 10]);
+});
+
+test('a paid translator sends up to its concurrency of batches at once, each line once, the viewer\'s first', async () => {
+  const pending = [];
+  const { session, asked } = setup(m => new Promise(resolve => pending.push(() => resolve({ segments: segments(m.request.cues) }))));
+  session.configure({ provider: 'google', target: 'zh-CN', enabled: true, concurrency: 4 });
+  const run = session.run({ ...where, position: 300 }); await Promise.resolve();
+  const sent = () => asked.filter(m => m.type === 'translateWindow').map(m => m.request.cues);
+  assert.equal(sent().length, 4, 'four batches out at once');
+  assert.equal(sent()[0][0].id, 'c100'); assert.equal(sent()[0].length, 4, 'the line on screen first, in a short batch');
+  const ids = sent().flat().map(c => c.id); assert.equal(new Set(ids).size, ids.length, 'no line in two batches');
+  await session.run({ ...where, position: 300 }); assert.equal(sent().length, 4, 'no fifth while four are out');
+  pending.splice(0).forEach(done => done()); await run;
+  const next = session.run({ ...where, position: 300 }); await Promise.resolve(); assert.equal(sent().length, 8);
+  pending.splice(0).forEach(done => done()); await next;
+});
+
+test('batches failing together count as one failed attempt', async () => {
+  const { session, advance } = setup(() => Promise.reject(Object.assign(new Error('Network down'), { code: 'network' })));
+  session.configure({ provider: 'google', target: 'zh-CN', enabled: true, concurrency: 4 });
+  await session.run({ ...where, position: 300 });
+  assert.equal(session.attempts, 1); assert.equal(session.error, ''); assert.match(session.interrupted, /Network/);
+  advance(3000); await session.run({ ...where, position: 300 }); assert.equal(session.attempts, 2);
 });

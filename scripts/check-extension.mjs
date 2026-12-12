@@ -9,7 +9,7 @@ import { buildExtension } from './extension-build.mjs';
 const extension = path.resolve('dist/checks/player-extension');
 await buildExtension(extension);
 const calls = [], errors = [];
-let releaseFirst, firstAborted = false;
+let releaseFirst, firstAborted = false, inflight = 0, mostAtOnce = 0;
 async function waitForCall(count) {
   const deadline = Date.now() + 15000;
   while (calls.length < count && Date.now() < deadline) await delay(50);
@@ -29,6 +29,9 @@ const server = http.createServer(async (req, res) => {
     // Connect in settings sends one test line; only subtitle requests are counted and held.
     const connectionTest = prompt.cues.length === 1 && prompt.cues[0].id === 'test';
     if (!connectionTest) calls.push(prompt);
+    inflight++; mostAtOnce = Math.max(mostAtOnce, inflight); res.on('close', () => { inflight--; });
+    // A little latency, as a real translator has, so requests out at once overlap.
+    if (!connectionTest) await new Promise(resolve => setTimeout(resolve, 40));
     if (!connectionTest && calls.length === 1) {
       res.on('close', () => { if (!res.writableEnded) firstAborted = true; });
       await new Promise(resolve => { releaseFirst = resolve; });
@@ -72,6 +75,9 @@ try {
   assert.equal((await savedKey()).keyHint, '-key'); assert.doesNotMatch(await stored(), /wrong-key/);
   assert.equal(await settings.locator('[data-provider=custom] .state').innerText(), 'In use');
   await context.addCookies([{ name: 'browserSession', value: 'must-not-be-forwarded', url: base }]);
+  // One request at a time first, so the held request and the seeks around it are deterministic;
+  // concurrency is checked after it (Settings → Requests at once).
+  await settings.selectOption('#concurrency', '1'); await settings.locator('#targetResult', { hasText: 'One request at a time.' }).waitFor();
   const page = await context.newPage(); await page.goto(base + '/demo');
   const setPlayback = (time, paused = false, seeking = false) => worker.evaluate(async playback => { const [tab] = await chrome.tabs.query({ url: 'http://127.0.0.1/*' }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [playback], func: playback => { globalThis.__testPlayback = playback; } }); }, { time, paused, seeking });
   const snapshot = () => settings.evaluate(async () => {
@@ -112,19 +118,21 @@ try {
   assert.equal(await settings.locator('#exportTimestamps').isChecked(), false);
   assert.equal(calls.length, 1);
   assert.equal(firstAborted, false);
+  await settings.selectOption('#concurrency', '4'); await settings.locator('#targetResult', { hasText: 'Up to 4 requests at once.' }).waitFor();
   releaseFirst(); await setPlayback(5, true);
   // The viewer has been at 1500 s, within 10 minutes of the end: the whole track is translated
   // (the ahead limit itself is in tests/session.test.mjs).
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   const once = list => { assert.equal(new Set(list).size, list.length, 'each line once'); assert.deepEqual([...list].sort(), Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`).sort()); };
   once(calls.flatMap(p => p.cues.map(c => c.text)));
+  assert.ok(mostAtOnce >= 2 && mostAtOnce <= 4, `up to 4 requests at once (most: ${mostAtOnce})`);
   assert.ok(calls.every(p => p.cues.length <= 12), 'requests stay bounded');
-  // Two batches one after the other: the second carries the first's translations as context.
-  const number = text => Number(text.split(' ')[1]);
-  const next = calls.findIndex((p, i) => i > 0 && number(p.cues[0].text) === number(calls[i - 1].cues.at(-1).text) + 1);
-  const previous = calls[next - 1].cues.at(-1).text;
-  assert.equal(calls[next].contextOnly.find(c => c.text === previous).translation, `Translated ${previous}`, 'carry accepted earlier translations into the next batch');
-  assert.ok(calls[next].contextOnly.every(c => c.start === undefined), 'context lines are sent without times');
+  // Context carries the translations accepted by the time a batch goes out (with 4 at once, a
+  // neighbour still out has its English only), always the right ones, and no times.
+  const carried = calls.flatMap(p => p.contextOnly.filter(c => c.translation !== undefined));
+  assert.ok(carried.length > 0, 'carry accepted earlier translations into later batches');
+  assert.ok(carried.every(c => c.translation === `Translated ${c.text}`), 'context translations belong to their lines');
+  assert.ok(calls.every(p => p.contextOnly.every(c => c.start === undefined)), 'context lines are sent without times');
   let before = calls.length; await page.reload(); await setPlayback(900);
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   assert.equal(calls.length, before, 'reloading reuses IndexedDB translations');
@@ -413,5 +421,5 @@ try {
   await settings.screenshot({ path: 'dist/checks/settings.png', fullPage: true });
   assert.deepEqual(errors, []);
   if (process.env.CHECK_TRACE) (await import("node:fs")).writeFileSync(process.env.CHECK_TRACE, calls.map(p => `${p.cues[0].text.split(" ")[1]}:${p.cues.length}`).join(" "));
-  console.log(`Extension passed: direct API, sequential 30-minute track, seeks during an active request, paused playback, cache after reload and worker restart, playback speed, shadowing, popup and settings (${calls.length} bounded model requests; lines per request: ${Object.entries(calls.reduce((h, p) => (h[p.cues.length] = (h[p.cues.length] || 0) + 1, h), {})).map(([n, c]) => `${n}×${c}`).join(" ")}).`);
+  console.log(`Extension passed: direct API, sequential 30-minute track, seeks during an active request, paused playback, cache after reload and worker restart, playback speed, shadowing, popup and settings (${calls.length} bounded model requests, at most ${mostAtOnce} at once; lines per request: ${Object.entries(calls.reduce((h, p) => (h[p.cues.length] = (h[p.cues.length] || 0) + 1, h), {})).map(([n, c]) => `${n}×${c}`).join(" ")}).`);
 } finally { releaseFirst?.(); await context.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

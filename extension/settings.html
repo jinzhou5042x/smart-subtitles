@@ -21,6 +21,7 @@
     <h2 id="translatorHeading">Translation</h2>
     <div class="group">
       <div class="item"><label for="target">Translate into</label><select id="target" class="inline"></select></div>
+      <div class="item"><label for="concurrency"><span>Requests at once</span><span class="sub">For ChatGPT and API keys. More is faster; too many can reach the provider’s rate limit.</span></label><select id="concurrency" class="inline"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4 (default)</option><option value="6">6</option><option value="8">8</option></select></div>
     </div>
     <p id="targetResult" class="feedback" role="status" aria-live="polite"></p>
     <div id="kinds"></div>

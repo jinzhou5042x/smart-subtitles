@@ -1,5 +1,6 @@
-// Translate the track one batch at a time, from where the viewer is: the line on screen and on
-// to the end, then what comes before it. A seek moves the start with the viewer.
+// Translate the track in batches, from where the viewer is: the line on screen and on to the end,
+// then what comes before it. A seek moves the start with the viewer. A paid translator has up to
+// `concurrency` batches out at once (Settings, default 4); Chrome's own translator one.
 (function (scope) {
   // Pauses before trying a failed batch again, for failures the software can recover from (a
   // dropped connection, a timeout, a server error). After the last one it waits for Retry, so a
@@ -12,13 +13,14 @@
   // Context for each request: the 8 lines before (with their translations) and the 4 after. Paid
   // translators also stay at most 10 minutes ahead of the viewer, so an episode left after a few
   // minutes is not translated to the end; meanwhile they fill in what comes before the viewer.
-  const BEFORE = 8, AFTER = 4, AHEAD = 600, FIRST = 4;
+  const BEFORE = 8, AFTER = 4, AHEAD = 600, FIRST = 4, CONCURRENCY = 4;
   // The next lines to translate: from the line on screen at `at` (title seconds; a line counts for
   // `linger` s after it ends, as the overlay keeps it up) on, else from the first untranslated line
   // before it. `until`: a first line starting later waits (a paid translator's limit); the batch
   // itself is never cut short by it. A batch is a run of consecutive untranslated lines (no
   // translated line inside, so its context is the real neighbours): at most `limit` (at least one),
   // starting within 30 seconds of the first. Each line shows exactly its own translation.
+  // `lines`: what is translated or being translated (any object with has(id)).
   function nextWindow(cues, lines, limit = BATCH, at = 0, until = Infinity, linger = 0) {
     let here = cues.findIndex(c => c.start > at);
     if (here < 0) here = cues.length;
@@ -40,18 +42,25 @@
     constructor({ send, now = Date.now, id = () => crypto.randomUUID(), builtin } = {}) {
       Object.assign(this, { send, now, id });
       this.builtin = builtin || (scope.SubtitleBuiltin ? new scope.SubtitleBuiltin.BuiltinTranslator() : null);
-      this.cues = []; this.lines = new Map(); this.epoch = id(); this.selection = { provider: 'builtin', target: 'zh-CN' }; this.clear();
+      this.cues = []; this.lines = new Map(); this.epoch = id(); this.selection = { provider: 'builtin', target: 'zh-CN', concurrency: CONCURRENCY }; this.clear();
     }
-    clear() { this.ahead = false; this.limit = BATCH; this.lines.clear(); this.sourceHash = ''; this.cacheInfo = null; this.lastFailure = null; this.restoring = false; this.episode = null; this.busy = false; this.complete = false; this.retryAt = 0; this.forgetFailure(); }
+    clear() { this.ahead = false; this.limit = BATCH; this.lines.clear(); this.reserved = new Set(); this.controllers = new Set(); this.running = 0; this.sourceHash = ''; this.cacheInfo = null; this.lastFailure = null; this.restoring = false; this.episode = null; this.busy = false; this.complete = false; this.retryAt = 0; this.forgetFailure(); }
+    // Working: a request out, or the saved track being restored (content.js sets busy for that).
+    get busy() { return this.running > 0 || this.held; }
+    set busy(value) { this.held = !!value; }
     // What a failure left behind: gone after a success, or when the viewer asks to retry.
-    forgetFailure() { this.error = ''; this.errorCode = ''; this.needsUser = false; this.awaiting = ''; this.interrupted = ''; this.attempts = 0; }
+    forgetFailure() { this.error = ''; this.errorCode = ''; this.needsUser = false; this.awaiting = ''; this.interrupted = ''; this.attempts = 0; this.failedAt = 0; }
     configure(settings) {
       const changed = settings.provider !== this.selection.provider || settings.target !== this.selection.target;
       if (changed || !settings.enabled) this.reset();
-      this.selection = { provider: settings.provider, target: settings.target };
+      this.selection = { provider: settings.provider, target: settings.target, concurrency: Math.max(1, Math.min(8, Math.round(Number(settings.concurrency) || CONCURRENCY))) };
     }
     // The background is told only when a request is out (a message wakes its service worker).
-    cancel() { const old = this.epoch, busy = this.busy; this.epoch = this.id(); this.busy = false; this.controller?.abort(); if (busy) Promise.resolve(this.send({ type: 'cancel', epoch: old })).catch(() => {}); }
+    cancel() {
+      const old = this.epoch, busy = this.busy; this.epoch = this.id(); this.busy = false; this.running = 0; this.reserved = new Set();
+      for (const controller of this.controllers || []) controller.abort(); this.controllers = new Set();
+      if (busy) Promise.resolve(this.send({ type: 'cancel', epoch: old })).catch(() => {});
+    }
     // The browser's translator (and a language pack it is downloading) outlives a reset: it closes
     // itself when the language changes.
     reset() { this.cancel(); this.clear(); }
@@ -60,27 +69,37 @@
     get translated() { return this.lines.size; }
     apply(segments) { for (const segment of segments || []) for (const id of segment.sourceIds) this.lines.set(id, segment); this.complete = this.lines.size === this.cues.length; }
     // at: the viewer's place now (NaN: not known yet); position: the furthest point watched (the
-    // paid limit counts from it); linger: how long a line stays on screen after it ends.
+    // paid limit counts from it); linger: how long a line stays on screen after it ends. Sends as
+    // many batches as there are free slots; resolves when those are done.
     async run({ session, title, position = 0, at = position, linger = 0 }) {
-      if (!this.cues.length || this.complete || this.busy || this.error || this.now() < this.retryAt) return;
-      const paid = this.selection.provider !== 'builtin';
+      if (!this.cues.length || this.complete || this.held || this.error || this.now() < this.retryAt) return;
+      const paid = this.selection.provider !== 'builtin', slots = paid ? this.selection.concurrency || CONCURRENCY : 1;
       // A paid translator waits until it knows where the viewer is, so it does not pay for the
       // wrong part (a pre-roll ad before a resumed episode); Chrome's starts at the beginning.
       if (!Number.isFinite(at)) { if (paid) return; at = 0; }
       if (!Number.isFinite(position)) position = at;
       const until = paid ? Math.max(position, at) + AHEAD : Infinity;
-      let window = nextWindow(this.cues, this.lines, this.limit, at, until, linger);
-      // The batch starts with the line on screen (just opened, or after a seek): the viewer is waiting
-      // for it, so a short batch answers sooner; the batches after it are full.
-      if (paid && window[0] && window[0].start <= at + 1 && window[0].end + linger > at) window = window.slice(0, FIRST);
-      // Ahead: what is left starts past the paid limit, and nothing before the viewer is missing.
-      this.ahead = !window.length && this.cues.some(c => !this.lines.has(c.id));
-      if (!window.length) return;
+      const taken = { has: id => this.lines.has(id) || this.reserved.has(id) }, launched = [];
+      while (this.running < slots && !this.error && this.now() >= this.retryAt) {
+        let window = nextWindow(this.cues, taken, this.limit, at, until, linger);
+        // The batch starts with the line on screen (just opened, or after a seek): the viewer is
+        // waiting for it, so a short batch answers sooner; the batches after it are full.
+        if (paid && window[0] && window[0].start <= at + 1 && window[0].end + linger > at) window = window.slice(0, FIRST);
+        if (!window.length) break;
+        launched.push(this.#send(window, { session, title }));
+      }
+      // Ahead: nothing to send and nothing out, while lines are left (past the paid limit).
+      this.ahead = !this.running && !launched.length && this.cues.some(c => !this.lines.has(c.id));
+      await Promise.all(launched);
+    }
+    async #send(window, { session, title }) {
       const first = this.cues.indexOf(window[0]), last = this.cues.indexOf(window.at(-1));
       const context = [...this.cues.slice(Math.max(0, first - BEFORE), first), ...this.cues.slice(last + 1, last + 1 + AFTER)].map(c => ({ ...c, ...(this.lines.has(c.id) ? { translation: this.lines.get(c.id).text } : {}) }));
-      const epoch = this.epoch, selection = { ...this.selection }, stale = () => epoch !== this.epoch;
+      const epoch = this.epoch, selection = { provider: this.selection.provider, target: this.selection.target }, stale = () => epoch !== this.epoch;
       const request = { session, title, epoch, cues: window, context, ...(this.sourceHash ? { sourceHash: this.sourceHash } : {}) };
-      const controller = new AbortController(); this.controller = controller; this.busy = true; this.episode = { status: 'running' };
+      const controller = new AbortController(), started = this.now();
+      this.controller = controller; this.controllers.add(controller); this.running++; this.episode = { status: 'running' };
+      for (const cue of window) this.reserved.add(cue.id);
       // Bounded to this active request, never a permanent background keep-alive.
       const heartbeat = setInterval(() => { this.send({ type: 'ping' }).catch(() => {}); }, 10000);
       try {
@@ -93,26 +112,31 @@
           await this.send({ type: 'saveBuiltin', request: { ...request, cues: result.missing }, segments, ...selection });
           if (stale()) return; this.apply(segments);
         }
-        this.forgetFailure(); this.limit = Math.min(BATCH, this.limit * 2);
+        // A success clears only a failure from before this batch went out (one of the batches out
+        // with it may have failed since).
+        if (!this.failedAt || this.failedAt < started) this.forgetFailure();
+        this.limit = Math.min(BATCH, this.limit * 2);
         this.episode = { status: this.complete ? 'done' : 'ready', cached: result.cached, usage: result.usage };
-        // The next batch goes out at the next tick (150 ms): no pause between batches.
-        this.retryAt = 0;
       } catch (e) {
         if (stale() || controller.signal.aborted) return;
         // Cancelled by a reset or a newer request, or the settings changed meanwhile: not a failure.
         if (QUIET.includes(e.code)) { this.retryAt = this.now() + 1000; return; }
-        this.errorCode = e.code || '';
+        this.errorCode = e.code || ''; this.failedAt = this.now();
         if (e.diagnostic) this.lastFailure = { ...e.diagnostic, at: new Date(this.now()).toISOString(), attempt: this.attempts + 1 };
         this.awaiting = e.awaiting || ''; this.episode = { status: 'error' };
         // Wrong shape: a smaller batch (the same lines unless the viewer moved), without waiting or counting a failure.
         if (e.code === 'subtitle_response_invalid' && window.length > 1 && this.limit > 1) {
           this.limit = Math.max(1, Math.min(this.limit, window.length) >> 1); this.interrupted = 'Retrying translation in smaller parts…'; this.retryAt = this.now() + 250; return;
         }
-        this.attempts++;
+        // Several batches out fail together (the connection dropped): counted once.
+        if (!this.interrupted || this.now() >= this.retryAt) this.attempts++;
         // What only the viewer can fix (a key, a sign-in, a quota, a language pack) waits for them.
-        if (!e.needsUser && this.attempts <= RETRY_PAUSES.length) { this.interrupted = e.message; this.retryAt = this.now() + RETRY_PAUSES[this.attempts - 1]; }
+        if (!e.needsUser && this.attempts <= RETRY_PAUSES.length) { this.interrupted = e.message; this.retryAt = Math.max(this.retryAt, this.now() + RETRY_PAUSES[this.attempts - 1]); }
         else { this.interrupted = ''; this.error = e.message; this.needsUser = !!e.needsUser; }
-      } finally { clearInterval(heartbeat); if (!stale()) this.busy = false; }
+      } finally {
+        clearInterval(heartbeat);
+        if (!stale()) { this.running--; this.controllers.delete(controller); for (const cue of window) this.reserved.delete(cue.id); }
+      }
     }
   }
   scope.SubtitleSession = { TranslationSession, nextWindow, QUIET };

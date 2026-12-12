@@ -382,6 +382,10 @@ $('target').onchange = () => run(async () => {
   renderPreview();
   return `Translating into ${$('target').selectedOptions[0].text.split(' — ')[0]}.`;
 }, { out: $('targetResult') });
+$('concurrency').onchange = () => run(async () => {
+  preferences = await call({ type: 'saveSettings', settings: { concurrency: Number($('concurrency').value) } });
+  return preferences.concurrency === 1 ? 'One request at a time.' : `Up to ${preferences.concurrency} requests at once.`;
+}, { out: $('targetResult') });
 const DISPLAY = { both: ['Your language above the English line.', 'Showing the translation above the original.'], translation: ['English shows only until a line is translated.', 'Showing the translation only.'],
   original: ['Nothing is translated while this is chosen.', 'Showing the original only. Nothing is translated meanwhile.'] };
 $('display').onchange = () => run(async () => {
@@ -416,6 +420,7 @@ new ResizeObserver(() => renderPreview()).observe($('preview'));
 function renderSubtitles() {
   if (document.activeElement !== $('target')) $('target').value = preferences.target;
   if (document.activeElement !== $('display')) $('display').value = preferences.display || 'both';
+  if (document.activeElement !== $('concurrency')) $('concurrency').value = String(preferences.concurrency || 4);
   $('displayHint').textContent = DISPLAY[preferences.display || 'both'][0];
   showRange('fontSize', preferences.fontSize);
   $('resetPosition').hidden = !preferences.subtitleOffset;
