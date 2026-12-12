@@ -186,3 +186,18 @@ test('Apple TV capture: the empty dialog the page keeps open is not playback, an
   f.tick(60); await f.window.fetch(masterURL('1745459202')); await f.settle(); f.check();
   assert.equal(f.dataset.smartSubtitlesTitle, '1745459202');
 });
+
+test('Apple TV capture: a preview loaded just before Play is not taken while the player\'s own playlist is on its way', async () => {
+  const f = await captureFixture();
+  f.setOpen(true, 0); await f.window.fetch(previewURL('1553576794')); await f.settle();
+  f.tick(2); f.setOpen(true); f.check(); await f.settle();
+  assert.equal(f.dataset.smartSubtitlesTitle, undefined, 'waits for the signed playlist');
+  f.tick(0.5); await f.window.fetch(masterURL('1745459201')); await f.settle(); f.check();
+  assert.equal(f.dataset.smartSubtitlesTitle, '1745459201');
+  // Without any signed playlist (Apple changes its parameters), the unsigned one after 3 s.
+  const g = await captureFixture();
+  g.setOpen(true); g.check(); await g.window.fetch(previewURL('1745459201')); await g.settle(); g.check();
+  assert.equal(g.dataset.smartSubtitlesTitle, undefined);
+  g.tick(3); g.check(); await g.settle();
+  assert.equal(g.dataset.smartSubtitlesTitle, '1745459201');
+});

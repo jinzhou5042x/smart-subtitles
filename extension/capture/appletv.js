@@ -30,6 +30,7 @@
   // The player's own playlist carries signed playback parameters; the page also prefetches the
   // playlists of previews (home and show pages, other titles) without them, during playback too.
   const PLAYBACK = /[?&](?:vsgn|xapsub|webbrowser)=/;
+  const SIGNED_WAIT = 3000;
   const mark = id => { if (id) document.documentElement.dataset.smartSubtitlesTitle = id; else delete document.documentElement.dataset.smartSubtitlesTitle; };
   const attributes = line => Object.fromEntries([...line.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]));
 
@@ -85,7 +86,11 @@
     if (open && !openedAt) openedAt = performance.now();
     if (!open) { openedAt = 0; replayed = false; if (adopted) { adopted = ''; mark(''); } return; }
     const since = openedAt - 5000, recent = masters.filter(m => m.at >= since);
-    const latest = recent.findLast(m => PLAYBACK.test(m.url)) || recent.at(-1);
+    // An unsigned one only if no signed one came within 3 s of opening (a preview loaded just before
+    // Play was taken for 0.5 s otherwise, measured 2026-12-12).
+    const signed = recent.findLast(m => PLAYBACK.test(m.url));
+    const latest = signed || (performance.now() - openedAt >= SIGNED_WAIT ? recent.at(-1) : null);
+    if (!signed && !latest && recent.length) return;
     if (latest && latest.id !== adopted) void adopt(latest).catch(() => {});
     else if (!latest && !replayed) replay(openedAt - started < 1000 ? 0 : since);
   }
