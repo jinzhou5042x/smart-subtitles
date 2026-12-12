@@ -3,7 +3,8 @@
 // The player's ad-showing/ad-interrupting flags are handled independently of media time.
 (function (scope) {
   const P = scope.SubtitlePlayers;
-  const root = () => document.querySelector('ytd-reel-video-renderer[is-active] .html5-video-player') || document.querySelector('#movie_player, .html5-video-player');
+  // The Shorts player stays in the page after leaving Shorts; a hover preview is a player too.
+  const root = () => (location.pathname.startsWith('/shorts/') && document.querySelector('ytd-reel-video-renderer[is-active] .html5-video-player')) || document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
   const control = video => video.closest?.('.html5-video-player')?.querySelector('.ytp-play-button');
   P.register({
     id: 'youtube', name: 'YouTube', clockPolicy: 'youtube-media-v1',

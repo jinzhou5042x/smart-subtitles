@@ -124,15 +124,30 @@ test('a reply in the wrong shape is retried at once in smaller batches, then the
   assert.ok(sizes.slice(4).every(n => n <= 12) && sizes.includes(12), 'back to full batches');
 });
 
-test('one sentence still in the wrong shape follows the bounded retries and then waits for the viewer', async () => {
+test('one line the model keeps answering in the wrong shape stays in English; the episode goes on', async () => {
+  let clock = 0, serial = 0, calls = 0;
+  const session = new TranslationSession({ id: () => String(++serial), now: () => clock, send: async m => {
+    if (m.type !== 'translateWindow') return {};
+    calls++;
+    if (m.request.cues.some(c => c.text === 'Bad line.')) throw Object.assign(new Error('The model returned invalid JSON.'), { code: 'subtitle_response_invalid', diagnostic: { reason: 'invalid_json' } });
+    return { segments: m.request.cues.map(c => ({ sourceIds: [c.id], text: 'ok', start: c.start, end: c.end })) };
+  } });
+  session.use(lines(['Bad line.', 'Two.', 'Three.'])); session.configure({ provider: 'claude', target: 'zh-CN', enabled: true, concurrency: 1 });
+  for (let i = 0; i < 12 && !session.complete; i++) { await session.run({ session: 'v', title: '' }); clock += 300; }
+  assert.equal(session.complete, true); assert.equal(session.error, ''); assert.equal(session.lines.size, 2);
+  assert.ok(calls <= 6, `bounded: ${calls} calls`);
+});
+
+test('a translator broken for every line follows the bounded retries and then waits for the viewer', async () => {
   let clock = 0, serial = 0, calls = 0;
   const session = new TranslationSession({ id: () => String(++serial), now: () => clock, send: async m => {
     if (m.type !== 'translateWindow') return {};
     calls++; throw Object.assign(new Error('The model returned invalid JSON.'), { code: 'subtitle_response_invalid', diagnostic: { reason: 'invalid_json' } });
   } });
-  session.use(lines(['Only one sentence here.'])); session.configure({ provider: 'claude', target: 'zh-CN', enabled: true });
-  for (let i = 0; i < 10; i++) { await session.run({ session: 'v', title: '' }); clock += 70000; }
-  assert.equal(calls, 4, 'first try plus three timed retries, never unbounded'); assert.match(session.error, /invalid JSON/);
+  session.use(lines(['One sentence.', 'Another one.', 'A third.', 'A fourth.', 'A fifth.'])); session.configure({ provider: 'claude', target: 'zh-CN', enabled: true, concurrency: 1 });
+  for (let i = 0; i < 40; i++) { await session.run({ session: 'v', title: '' }); clock += 70000; }
+  assert.match(session.error, /invalid JSON/); assert.equal(session.skipped.size, 3, 'three lines left in English, then it stops');
+  assert.ok(calls <= 14, `never unbounded: ${calls} calls`);
 });
 
 test('a request cancelled by a reset or a settings change is not a failure', async () => {
@@ -249,4 +264,36 @@ test('batches failing together count as one failed attempt', async () => {
   await session.run({ ...where, position: 300 });
   assert.equal(session.attempts, 1); assert.equal(session.error, ''); assert.match(session.interrupted, /Network/);
   advance(3000); await session.run({ ...where, position: 300 }); assert.equal(session.attempts, 2);
+});
+
+test('run: while a paid translator waits for the place (an ad first), the first lines are sent once', async () => {
+  const { session, asked, advance } = setup(m => ({ segments: segments(m.request.cues) }));
+  const sent = () => asked.filter(m => m.type === 'translateWindow');
+  await session.run({ ...where, position: 0, at: NaN }); advance();
+  assert.equal(sent().length, 1);
+  assert.deepEqual(sent()[0].request.cues.map(c => c.id), ['c0', 'c1', 'c2', 'c3']);
+  await session.run({ ...where, position: 0, at: NaN }); advance();
+  assert.equal(sent().length, 1, 'only once while the place is unknown');
+  await session.run({ ...where, position: 0, at: 0 }); advance();
+  assert.equal(sent()[1].request.cues[0].id, 'c4', 'then on from there');
+});
+
+test('a rate limit is waited out with fewer requests at once, without counting a failure', async () => {
+  let clock = 0, serial = 0, calls = 0, limited = 0, open = 0, most = 0;
+  const pending = [];
+  const session = new TranslationSession({ id: () => String(++serial), now: () => clock, send: async m => {
+    if (m.type !== 'translateWindow') return {};
+    calls++; open++; most = Math.max(most, open);
+    await new Promise(r => setTimeout(r, 1)); open--;
+    if (limited < 4) { limited++; throw Object.assign(new Error('rate limit'), { code: 'rate_limited', diagnostic: { status: 429, retryAfter: 2 } }); }
+    return { segments: m.request.cues.map(c => ({ sourceIds: [c.id], text: 'ok', start: c.start, end: c.end })) };
+  } });
+  session.use(lines(Array.from({ length: 60 }, (_, i) => `Line number ${i}.`))); session.configure({ provider: 'claude', target: 'zh-CN', enabled: true, concurrency: 4 });
+  await session.run({ session: 'v', title: '', at: 0 });
+  assert.equal(session.attempts, 0, 'not a failure'); assert.equal(session.error, '');
+  assert.ok(session.cap < 4, `fewer at once: ${session.cap}`); assert.ok(session.retryAt >= 2000, 'waits what the provider asked');
+  assert.match(session.interrupted, /busy/);
+  await session.run({ session: 'v', title: '', at: 0 }); assert.equal(calls, 4, 'nothing sent while it waits');
+  for (let i = 0; i < 30 && !session.complete; i++) { clock += 2100; await session.run({ session: 'v', title: '', at: 0 }); }
+  assert.equal(session.complete, true); assert.equal(session.interrupted, '');
 });

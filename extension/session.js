@@ -10,6 +10,11 @@
   // batch half the size, down to one line, which cannot come back in the wrong shape. Each
   // success doubles it again, up to 12 lines.
   const BATCH = 12, QUIET = ['cancelled', 'settings_changed'];
+  // A rate limit or an overload is waited out (the provider's Retry-After, else 5 s) with fewer
+  // requests at once (half, back up by one per success); not a failure until it lasts for 8 in a
+  // row. A single line the model keeps answering in the wrong shape is left in English (twice),
+  // so one line never stops the episode.
+  const RATE_WAIT = 5000, RATE_TRIES = 8, LINE_TRIES = 2, SKIPS_IN_ROW = 3;
   // Context for each request: the 8 lines before (with their translations) and the 4 after. Paid
   // translators also stay at most 10 minutes ahead of the viewer, so an episode left after a few
   // minutes is not translated to the end; meanwhile they fill in what comes before the viewer.
@@ -44,7 +49,7 @@
       this.builtin = builtin || (scope.SubtitleBuiltin ? new scope.SubtitleBuiltin.BuiltinTranslator() : null);
       this.cues = []; this.lines = new Map(); this.epoch = id(); this.selection = { provider: 'builtin', target: 'zh-CN', concurrency: CONCURRENCY }; this.clear();
     }
-    clear() { this.ahead = false; this.limit = BATCH; this.lines.clear(); this.reserved = new Set(); this.controllers = new Set(); this.running = 0; this.sourceHash = ''; this.cacheInfo = null; this.lastFailure = null; this.restoring = false; this.episode = null; this.busy = false; this.complete = false; this.retryAt = 0; this.forgetFailure(); }
+    clear() { this.ahead = false; this.opening = false; this.cap = Infinity; this.throttled = 0; this.skipsInRow = 0; this.skipped = new Set(); this.badLines = new Map(); this.limit = BATCH; this.lines.clear(); this.reserved = new Set(); this.controllers = new Set(); this.running = 0; this.sourceHash = ''; this.cacheInfo = null; this.lastFailure = null; this.restoring = false; this.episode = null; this.busy = false; this.complete = false; this.retryAt = 0; this.forgetFailure(); }
     // Working: a request out, or the saved track being restored (content.js sets busy for that).
     get busy() { return this.running > 0 || this.held; }
     set busy(value) { this.held = !!value; }
@@ -67,19 +72,32 @@
     use(cues) { this.reset(); this.cues = cues; }
     retry() { this.forgetFailure(); this.retryAt = 0; }
     get translated() { return this.lines.size; }
-    apply(segments) { for (const segment of segments || []) for (const id of segment.sourceIds) this.lines.set(id, segment); this.complete = this.lines.size === this.cues.length; }
+    apply(segments) { for (const segment of segments || []) for (const id of segment.sourceIds) this.lines.set(id, segment); this.settle(); }
+    // Complete: every line translated or left in English (skipped).
+    settle() { this.complete = this.cues.every(c => this.lines.has(c.id) || this.skipped.has(c.id)); }
     // at: the viewer's place now (NaN: not known yet); position: the furthest point watched (the
     // paid limit counts from it); linger: how long a line stays on screen after it ends. Sends as
     // many batches as there are free slots; resolves when those are done.
     async run({ session, title, position = 0, at = position, linger = 0 }) {
       if (!this.cues.length || this.complete || this.held || this.error || this.now() < this.retryAt) return;
-      const paid = this.selection.provider !== 'builtin', slots = paid ? this.selection.concurrency || CONCURRENCY : 1;
+      const paid = this.selection.provider !== 'builtin', slots = paid ? Math.min(this.selection.concurrency || CONCURRENCY, this.cap) : 1;
       // A paid translator waits until it knows where the viewer is, so it does not pay for the
       // wrong part (a pre-roll ad before a resumed episode); Chrome's starts at the beginning.
-      if (!Number.isFinite(at)) { if (paid) return; at = 0; }
+      // While it waits (an ad before the title) it sends the title's first few lines once: a new
+      // episode starts there, so its first line is ready; a resumed one wastes one short batch.
+      if (!Number.isFinite(at)) {
+        if (!paid) at = 0;
+        else {
+          if (this.opening || this.lines.size || this.running) return;
+          this.opening = true;
+          const window = nextWindow(this.cues, { has: id => this.lines.has(id) || this.skipped.has(id) }, FIRST, 0, AHEAD);
+          if (window.length) await this.#send(window, { session, title });
+          return;
+        }
+      }
       if (!Number.isFinite(position)) position = at;
       const until = paid ? Math.max(position, at) + AHEAD : Infinity;
-      const taken = { has: id => this.lines.has(id) || this.reserved.has(id) }, launched = [];
+      const taken = { has: id => this.lines.has(id) || this.reserved.has(id) || this.skipped.has(id) }, launched = [];
       while (this.running < slots && !this.error && this.now() >= this.retryAt) {
         let window = nextWindow(this.cues, taken, this.limit, at, until, linger);
         // The batch starts with the line on screen (just opened, or after a seek): the viewer is
@@ -89,7 +107,7 @@
         launched.push(this.#send(window, { session, title }));
       }
       // Ahead: nothing to send and nothing out, while lines are left (past the paid limit).
-      this.ahead = !this.running && !launched.length && this.cues.some(c => !this.lines.has(c.id));
+      this.ahead = !this.running && !launched.length && this.cues.some(c => !this.lines.has(c.id) && !this.skipped.has(c.id));
       await Promise.all(launched);
     }
     async #send(window, { session, title }) {
@@ -115,7 +133,7 @@
         // A success clears only a failure from before this batch went out (one of the batches out
         // with it may have failed since).
         if (!this.failedAt || this.failedAt < started) this.forgetFailure();
-        this.limit = Math.min(BATCH, this.limit * 2);
+        this.limit = Math.min(BATCH, this.limit * 2); this.cap = this.cap + 1; this.throttled = 0; this.skipsInRow = 0;
         this.episode = { status: this.complete ? 'done' : 'ready', cached: result.cached, usage: result.usage };
       } catch (e) {
         if (stale() || controller.signal.aborted) return;
@@ -124,6 +142,20 @@
         this.errorCode = e.code || ''; this.failedAt = this.now();
         if (e.diagnostic) this.lastFailure = { ...e.diagnostic, at: new Date(this.now()).toISOString(), attempt: this.attempts + 1 };
         this.awaiting = e.awaiting || ''; this.episode = { status: 'error' };
+        // A rate limit or an overload: wait as asked, with fewer requests at once.
+        if (e.code === 'rate_limited' && ++this.throttled <= RATE_TRIES) {
+          this.cap = Math.max(1, Math.floor(Math.min(this.cap, this.running) / 2));
+          this.interrupted = 'The translator is busy; going on in a moment…';
+          this.retryAt = Math.max(this.retryAt, this.now() + (e.diagnostic?.retryAfter * 1000 || RATE_WAIT)); return;
+        }
+        // One line alone in the wrong shape twice: it stays in English, the rest goes on.
+        // Only while the translator works otherwise: 3 lines in a row without a success between
+        // them is a broken translator, which goes the bounded way below.
+        if (e.code === 'subtitle_response_invalid' && window.length === 1 && this.skipsInRow < SKIPS_IN_ROW) {
+          const id = window[0].id, tries = (this.badLines.get(id) || 0) + 1; this.badLines.set(id, tries);
+          if (tries >= LINE_TRIES) { this.skipped.add(id); this.skipsInRow++; this.settle(); }
+          this.retryAt = Math.max(this.retryAt, this.now() + 250); return;
+        }
         // Wrong shape: a smaller batch (the same lines unless the viewer moved), without waiting or counting a failure.
         if (e.code === 'subtitle_response_invalid' && window.length > 1 && this.limit > 1) {
           this.limit = Math.max(1, Math.min(this.limit, window.length) >> 1); this.interrupted = 'Retrying translation in smaller parts…'; this.retryAt = this.now() + 250; return;

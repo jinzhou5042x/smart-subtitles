@@ -232,7 +232,7 @@
     if (!api.here()) return;
     state();
     try {
-      const player = document.querySelector('ytd-reel-video-renderer[is-active] .html5-video-player') || document.querySelector('#movie_player, .html5-video-player');
+      const player = (location.pathname.startsWith('/shorts/') && document.querySelector('ytd-reel-video-renderer[is-active] .html5-video-player')) || document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
       const before = state(), cc = player?.querySelector?.('.ytp-subtitles-button')?.getAttribute('aria-pressed');
       const nativeCC = cc === 'true' ? true : cc === 'false' ? false : null;
       if (before.ccSince === undefined || nativeCC !== before.nativeCC) before.ccSince = Date.now();

@@ -196,10 +196,13 @@
     const clip = site.pictureClip(video)?.getBoundingClientRect(), rect = clip ? C.cropRect(picture, clip) : picture;
     const time = site.subtitleTime(video, selected?.timeOrigin || 0), known = Number.isFinite(time);
     // Whole seconds: written about once a second, not on every tick.
-    overlay.describe({ clockPolicy: site.clockPolicy, subtitleTime: known ? Math.round(time) : '' });
+    overlay.describe({ clockPolicy: site.clockPolicy, subtitleTime: known ? Math.round(time) : '', watched: Math.round(watched) });
     const active = known ? visible(time) : [];
     // For `frame`: the same clock between two readings of it, and what is drawn now.
     clockOffset = known ? video.currentTime - time : null; drawn = active.map(c => c.id).join();
+    // The viewer's place, here too: Chrome stops animation frames (`frame`) for a window it does not
+    // draw (covered, minimised), and translation would stop at its limit ahead of a frozen place.
+    if (known) { lastAt = Math.max(0, time); watched = Math.max(watched, lastAt); }
     if (known) followLine(time);
     overlay.position = settings.subtitleOffset;
     overlay.draw({ parent: site.overlayParent(), rect, size: settings.fontSize, lang: settings.target, lift: site.controlsHeight(video, rect), ...lines(active),
@@ -505,6 +508,12 @@
   window.addEventListener('keydown', onKey, true);
   for (const type of ['keydown', 'pointerdown']) window.addEventListener(type, e => { if (e.isTrusted) lastInput = Date.now(); }, true);
   window.addEventListener('pagehide', () => session.cancel());
+  // Stopped after its retries by something that passes (no connection, a server error): it goes on
+  // by itself when the connection is back or the viewer seeks, without Retry. What only the
+  // viewer can fix (a key, a sign-in, a quota) still waits for them.
+  const resume = () => { if (session.error && !session.needsUser) { session.retry(); tick(); } };
+  window.addEventListener('online', resume);
+  document.addEventListener('seeked', e => { if (e.target === video) resume(); }, true);
   void loadSettings();
   const timer = setInterval(tick, 150);
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(frame);

@@ -128,7 +128,10 @@ async function failure(provider, response) {
   const error = data.error || {}, code = safeCode(error.code) || safeCode(data.code) || safeCode(error.type);
   const reason = safeCode(error.errors?.[0]?.reason) || safeCode(error.details?.find(d => d.reason)?.reason);
   // Each message says what happened and what to do; whether it is retried is said by the popup.
-  const name = PROVIDERS[provider].short, says = (text, needsUser) => fail(`${name}: ${text}.`, needsUser, { stage: 'http', status, code: code || reason || '' });
+  // How long the provider asks to wait (seconds or a date), for a rate limit or an overload.
+  const after = response.headers.get('retry-after'), seconds = after == null ? NaN : /^\d+(?:\.\d+)?$/.test(after.trim()) ? Number(after) : (Date.parse(after) - Date.now()) / 1000;
+  const retryAfter = Number.isFinite(seconds) ? Math.min(120, Math.max(1, Math.ceil(seconds))) : 0;
+  const name = PROVIDERS[provider].short, says = (text, needsUser) => fail(`${name}: ${text}.`, needsUser, { stage: 'http', status, code: code || reason || '', ...(retryAfter ? { retryAfter } : {}) });
   if (provider === 'openai' && status === 429 && (error.type === 'insufficient_quota' || /credit_balance|spend_limit|usage_limit|quota/.test(code))) return says('your credit or spending limit is used up. Check billing on platform.openai.com', true);
   if (provider === 'claude' && status === 429 && !response.headers.get('retry-after')) return says('your spending limit for this month is reached. Check your Claude Console', true);
   if (provider === 'qwen') {
@@ -139,7 +142,7 @@ async function failure(provider, response) {
     if (code === 'ModelNotFound') return says('this model is not available in this region. Check the model name', true);
   }
   if (provider === 'google' && status === 403) {
-    if (/^(?:rateLimitExceeded|userRateLimitExceeded|RATE_LIMIT_EXCEEDED)$/.test(reason)) return says('rate limit reached; it passes in a moment', false);
+    if (/^(?:rateLimitExceeded|userRateLimitExceeded|RATE_LIMIT_EXCEEDED)$/.test(reason)) return Object.assign(says('rate limit reached; it passes in a moment', false), { code: 'rate_limited' });
     if (/dailyLimitExceeded|RESOURCE_QUOTA_EXCEEDED/.test(reason)) return says('the daily quota is used up. Raise it in Google Cloud or try tomorrow', true);
     if (/SERVICE_DISABLED|accessNotConfigured|API_KEY_SERVICE_BLOCKED/.test(reason)) return says('the Cloud Translation API is not enabled for this key. Enable it in Google Cloud', true);
     if (/BILLING_DISABLED|billing/i.test(reason)) return says('billing is not enabled for this Google Cloud project', true);
@@ -148,7 +151,9 @@ async function failure(provider, response) {
   if (status === 401 || status === 403 || /API_KEY_INVALID/.test(reason)) return says('the key was not accepted. Check it in Settings', true);
   if (status === 404) return says('the model or address was not found. Check them in Settings', true);
   if (status === 400 || status === 422) return says('the request was refused. Check the model name in Settings', true);
-  if (status === 429) return says('rate limit reached; it passes in a moment', false);
+  if (status === 429) return Object.assign(says('rate limit reached; it passes in a moment', false), { code: 'rate_limited' });
+  // Overloaded (Claude's 529, 503): like a rate limit, it passes.
+  if (status === 529 || status === 503) return Object.assign(says('the service is busy', false), { code: 'rate_limited' });
   return says('the service is busy or unavailable', false);
 }
 

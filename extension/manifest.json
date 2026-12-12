@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Smart Subtitles",
-  "version": "1.13.2",
+  "version": "1.13.4",
   "description": "Bilingual subtitles for streaming video: your language above the English line, translated by Chrome, your AI plan or your API key.",
   "icons": {
     "16": "icons/icon-16.png",
