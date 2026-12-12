@@ -90,7 +90,9 @@ try {
   assert.equal(calls[0].cues[0].text, 'Dialogue 300', 'starts at the line on screen');
   await setPlayback(1500); await page.waitForTimeout(500);
   await setPlayback(5, true, true); await page.waitForTimeout(500);
-  assert.equal(calls.length, 1, 'forward and backward seeks must keep the in-flight batch');
+  // The only slot is held: the line on screen after the seek goes as one request more.
+  assert.equal(calls[1]?.cues[0].text, 'Dialogue 500', 'the line on screen after a seek is sent at once');
+  const seekCalls = calls.length; assert.ok(seekCalls <= 3, `one request more per seek at most (${seekCalls})`);
   assert.equal(firstAborted, false, 'a seek must not abort the current API request');
   assert.equal((await snapshot()).translation.working, true);
   // Export is a snapshot: unfinished translations keep every original, without spending quota.
@@ -106,7 +108,7 @@ try {
   const partialText = partialBytes.toString('utf8');
   assert.equal(partialText, '\uFEFF' + Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`).join(' ') + '\r\n');
   assert.ok(partialText.indexOf('Dialogue 0 ') < partialText.indexOf('Dialogue 599\r\n'));
-  assert.equal(calls.length, 1, 'exporting does not request translations');
+  assert.equal(calls.length, seekCalls, 'exporting does not request translations');
   await partialPopup.close();
   // Settings persist independently and never restart an in-flight translation.
   assert.equal(await settings.locator('#exportTimestamps').isChecked(), false);
@@ -116,12 +118,25 @@ try {
   await settings.reload();
   assert.equal(await settings.locator('#exportTranslation').isChecked(), true);
   assert.equal(await settings.locator('#exportTimestamps').isChecked(), false);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, seekCalls);
   assert.equal(firstAborted, false);
   await settings.selectOption('#concurrency', '4'); await settings.locator('#targetResult', { hasText: 'Up to 4 requests at once.' }).waitFor();
-  releaseFirst(); await setPlayback(5, true);
-  // The viewer has been at 1500 s, within 10 minutes of the end: the whole track is translated
-  // (the ahead limit itself is in tests/session.test.mjs).
+  releaseFirst();
+  // A paid translator goes 10 minutes ahead of where the viewer is: at 0:05 to 10:05, at 10:00
+  // to 20:00 (3 minutes back), at 20:00 to the end. The whole track is then translated.
+  // Settled: nothing out and the count unchanged for a second (the status may still be the last place's).
+  const settled = async () => {
+    const count = () => page.evaluate(() => { const d = document.querySelector('#smart-subtitles')?.dataset; return d?.running === '0' ? Number(d.translated) : -1; });
+    for (let last = -2, since = Date.now(), end = Date.now() + 60000; Date.now() < end; await delay(200)) {
+      const now = await count(); if (now !== last) { last = now; since = Date.now(); } else if (now >= 0 && Date.now() - since >= 1000) return;
+    }
+    throw new Error('translation did not settle');
+  };
+  const through = async (paused, ...times) => { for (const time of times) { await setPlayback(time, paused); await page.waitForFunction(t => document.querySelector('#smart-subtitles')?.dataset.at === String(t), time); await settled(); } };
+  await setPlayback(5, true); await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.at === '5'); await settled();
+  const early = await page.evaluate(() => Number(document.querySelector('#smart-subtitles').dataset.translated));
+  assert.ok(early < 600, `at 0:05 a paid translator stops 10 minutes ahead (${early} lines)`);
+  await through(true, 600, 1200);
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   const once = list => { assert.equal(new Set(list).size, list.length, 'each line once'); assert.deepEqual([...list].sort(), Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`).sort()); };
   once(calls.flatMap(p => p.cues.map(c => c.text)));
@@ -200,9 +215,10 @@ try {
   // (+ at most one batch that started under the 10-minute limit and takes its whole 30 s.)
   await page.waitForTimeout(1500); assert.ok(await translatedNow() <= 272, `nothing older than 3 minutes before the viewer (${await translatedNow()})`);
   // Jumping to 29:50: the end and the 3 minutes before it (25:00 to 26:50, jumped over, waits);
-  // going back to the start translates everything that is left.
+  // going back to the start, then on, translates everything that is left.
   await setPlayback(1790); await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) >= 320, null, { timeout: 60000 });
-  await setPlayback(5); await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
+  await through(false, 5, 600, 1500);
+  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   await setPlayback(900);
   const again = calls.slice(before);
   once(again.flatMap(p => p.cues.map(c => c.text)));

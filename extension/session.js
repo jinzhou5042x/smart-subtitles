@@ -78,8 +78,8 @@
     apply(segments) { for (const segment of segments || []) for (const id of segment.sourceIds) this.lines.set(id, segment); this.settle(); }
     // Complete: every line translated or left in English (skipped).
     settle() { this.complete = this.cues.every(c => this.lines.has(c.id) || this.skipped.has(c.id)); }
-    // at: the viewer's place now (NaN: not known yet); position: the furthest point watched (the
-    // paid limit counts from it); linger: how long a line stays on screen after it ends. Sends as
+    // at: the viewer's place now (NaN: not known yet); position: where the paid limit counts from
+    // (the page passes the viewer's place); linger: how long a line stays on screen after it ends. Sends as
     // many batches as there are free slots; resolves when those are done.
     async run({ session, title, position = 0, at = position, linger = 0 }) {
       if (!this.cues.length || this.complete || this.held || this.error || this.now() < this.retryAt) return;
@@ -101,12 +101,18 @@
       if (!Number.isFinite(position)) position = at;
       const until = paid ? Math.max(position, at) + AHEAD : Infinity;
       const taken = { has: id => this.lines.has(id) || this.reserved.has(id) || this.skipped.has(id) }, launched = [];
-      while (this.running < slots && !this.error && this.now() >= this.retryAt) {
+      // After a seek every slot may be out for the old place: the line on screen then goes at once,
+      // as one request more (not while a rate limit holds the requests down).
+      let extra = paid && this.cap >= (this.selection.concurrency || CONCURRENCY) ? 1 : 0;
+      while (!this.error && this.now() >= this.retryAt) {
+        if (this.running >= slots && !extra) break;
         let window = nextWindow(this.cues, taken, this.limit, at, until, linger, paid ? BACK : Infinity);
         // The batch starts with the line on screen (just opened, or after a seek): the viewer is
         // waiting for it, so a short batch answers sooner; the batches after it are full.
-        if (paid && window[0] && window[0].start <= at + 1 && window[0].end + linger > at) window = window.slice(0, FIRST);
+        const onScreen = paid && window[0] && window[0].start <= at + 1 && window[0].end + linger > at;
+        if (onScreen) window = window.slice(0, FIRST);
         if (!window.length) break;
+        if (this.running >= slots) { if (!onScreen) break; extra = 0; }
         launched.push(this.#send(window, { session, title }));
       }
       // Ahead: nothing to send and nothing out, while lines are left (past the paid limit).

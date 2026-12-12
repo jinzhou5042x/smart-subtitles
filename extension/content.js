@@ -112,7 +112,7 @@
   }
   function newPage() {
     toCapture('stop'); toCapture('resume');
-    capture = {}; captureError = ''; contentStarted = 0; watched = 0; lastAt = NaN; judged = new WeakMap(); noticed = { status: '', until: 0 }; probe = globalThis.SubtitleProbe.createProbe();
+    capture = {}; captureError = ''; contentStarted = 0; lastAt = NaN; judged = new WeakMap(); noticed = { status: '', until: 0 }; probe = globalThis.SubtitleProbe.createProbe();
     tracks = []; selected = null; imported = null; source = 'Waiting for the episode subtitles'; session.use([]);
     video = undefined; lastScan = 0; clockOffset = null; drawn = ''; overlay.hide();
     resetLine();
@@ -154,17 +154,16 @@
   // 150 ms after its time. Between two readings the title's time moves with the element's own, so
   // every frame checks with the last known offset whether another subtitle is due, and draws it
   // at once. It reads nothing from the player's page and never runs while the clock is unknown.
-  // watched: the furthest title time seen, for how far ahead a paid translator may go.
-  // watched: the furthest point seen; lastAt: the viewer's place when the clock was last known
+  // lastAt: the viewer's place when the clock was last known
   // (kept through ads; NaN until the title's clock is first known on this page).
-  let clockOffset = null, drawn = '', watched = 0, lastAt = NaN, probe = globalThis.SubtitleProbe.createProbe();
+  let clockOffset = null, drawn = '', lastAt = NaN, probe = globalThis.SubtitleProbe.createProbe();
   function frame() {
     if (!chrome.runtime?.id) return;
     requestAnimationFrame(frame);
     samePage();
     if (clockOffset === null || !video || video.seeking || !settings?.enabled) return;
     const now = video.currentTime - clockOffset;
-    if (Number.isFinite(now)) { lastAt = Math.max(0, now); watched = Math.max(watched, lastAt); }
+    if (Number.isFinite(now) && selected) lastAt = Math.max(0, now);
     followLine(video.currentTime - clockOffset);
     if (visible(video.currentTime - clockOffset).map(c => c.id).join() !== drawn) render();
     // With the player's own captions on: when they change, for the diagnostics (probe.js).
@@ -196,13 +195,15 @@
     const clip = site.pictureClip(video)?.getBoundingClientRect(), rect = clip ? C.cropRect(picture, clip) : picture;
     const time = site.subtitleTime(video, selected?.timeOrigin || 0), known = Number.isFinite(time);
     // Whole seconds: written about once a second, not on every tick.
-    overlay.describe({ clockPolicy: site.clockPolicy, subtitleTime: known ? Math.round(time) : '', watched: Math.round(watched) });
+    overlay.describe({ clockPolicy: site.clockPolicy, subtitleTime: known ? Math.round(time) : '', at: Number.isFinite(lastAt) ? Math.round(lastAt) : '' });
     const active = known ? visible(time) : [];
     // For `frame`: the same clock between two readings of it, and what is drawn now.
     clockOffset = known ? video.currentTime - time : null; drawn = active.map(c => c.id).join();
     // The viewer's place, here too: Chrome stops animation frames (`frame`) for a window it does not
     // draw (covered, minimised), and translation would stop at its limit ahead of a frozen place.
-    if (known) { lastAt = Math.max(0, time); watched = Math.max(watched, lastAt); }
+    // Only once this title's subtitles are chosen: after a change of video in the page, the player's
+    // element still reports the previous video's time for a moment.
+    if (known && selected) lastAt = Math.max(0, time);
     if (known) followLine(time);
     overlay.position = settings.subtitleOffset;
     overlay.draw({ parent: site.overlayParent(), rect, size: settings.fontSize, lang: settings.target, lift: site.controlsHeight(video, rect), ...lines(active),
@@ -256,14 +257,15 @@
   }, true);
   // Applied at once from the player's actual speed (including one picked in its own controls), then
   // saved, in order. R (step null) goes back to normal speed.
-  // While saves of ours are on their way, the speed other messages bring is older than the video's.
-  let speedSave = Promise.resolve(), speedSaving = 0;
+  // While saves of ours are on their way, a speed we sent ourselves that comes back is older than the
+  // video's; any other speed was set elsewhere since (the popup) and is taken.
+  let speedSave = Promise.resolve(); const speedSending = [];
   function changeSpeed(step) {
     const playbackRate = step === null ? 1 : Math.max(0.5, Math.min(2, Math.round(video.playbackRate * 20 + step) / 20));
     speed.theirs = false; setRate(playbackRate); speed.wanted = playbackRate; settings = { ...settings, playbackRate };
     say(`Speed ${formatRate(playbackRate)}${step > 0 && playbackRate === 2 ? ' (fastest)' : step < 0 && playbackRate === 0.5 ? ' (slowest)' : ''}`);
-    speedSaving++;
-    speedSave = speedSave.then(() => send({ type: 'setPlaybackRate', playbackRate })).then(() => {}, error => say(error.message)).finally(() => { speedSaving--; });
+    speedSending.push(playbackRate);
+    speedSave = speedSave.then(() => send({ type: 'setPlaybackRate', playbackRate })).then(() => {}, error => say(error.message)).finally(() => { speedSending.shift(); });
   }
   // ---- Shadowing: one subtitle line at a time ----
   // `line` is the line being played: when it ends it plays again until it has played
@@ -405,7 +407,9 @@
     // Original only: nothing is translated (nor paid for) until the translation is shown again.
     if (settings.enabled && settings.display !== 'original' && video && selected && !session.error && !clearing) {
       if (restoringEpoch !== session.epoch) void restoreSavedTrack();
-      else if (!session.restoring) void session.run({ session: location.origin + page, title: document.title, position: watched, at: lastAt, linger: Math.max(HOLD, site.captionLinger) });
+      // A paid translator's 10 minutes count from where the viewer is, not from the furthest point
+      // seen: after a jump to the end and back, it does not pay for everything in between.
+      else if (!session.restoring) void session.run({ session: location.origin + page, title: document.title, position: lastAt, at: lastAt, linger: Math.max(HOLD, site.captionLinger) });
     }
   }
 
@@ -424,7 +428,7 @@
 
   chrome.runtime.onMessage.addListener((m, sender, respond) => {
     if (m.type === 'settingsChanged') {
-      settings = speedSaving ? { ...m.settings, playbackRate: settings.playbackRate } : m.settings; session.configure(settings);
+      settings = speedSending.includes(m.settings.playbackRate) ? { ...m.settings, playbackRate: settings.playbackRate } : m.settings; session.configure(settings);
       toCapture('active', { enabled: settings.enabled });
       // Another language or translator has its own record; a finished setup can try again.
       if (m.resetTranslations) session.reset();

@@ -4,7 +4,9 @@
 (function (scope) {
   const P = scope.SubtitlePlayers;
   // The Shorts player stays in the page after leaving Shorts; a hover preview is a player too.
-  const root = () => (location.pathname.startsWith('/shorts/') && document.querySelector('ytd-reel-video-renderer[is-active] .html5-video-player')) || document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
+  // Shorts, measured 2026-12-12: one div#shorts-player.html5-video-player in ytd-reel-video-renderer-cow
+  // (earlier: one player per ytd-reel-video-renderer, the shown one [is-active]).
+  const root = () => (location.pathname.startsWith('/shorts/') && document.querySelector('#shorts-player.html5-video-player, ytd-reel-video-renderer[is-active] .html5-video-player')) || document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
   const control = video => video.closest?.('.html5-video-player')?.querySelector('.ytp-play-button');
   P.register({
     id: 'youtube', name: 'YouTube', clockPolicy: 'youtube-media-v1',

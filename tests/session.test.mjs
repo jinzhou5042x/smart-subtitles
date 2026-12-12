@@ -263,6 +263,25 @@ test('a paid translator sends up to its concurrency of batches at once, each lin
   pending.splice(0).forEach(done => done()); await next;
 });
 
+test('after a seek with every slot out, the line on screen goes at once as one request more', async () => {
+  const pending = [];
+  const { session, asked } = setup(m => new Promise(resolve => pending.push(() => resolve({ segments: segments(m.request.cues) }))));
+  session.configure({ provider: 'google', target: 'zh-CN', enabled: true, concurrency: 4 });
+  const sent = () => asked.filter(m => m.type === 'translateWindow').map(m => m.request.cues);
+  const run = session.run({ ...where, position: 300, at: 300 }); await Promise.resolve();
+  assert.equal(sent().length, 4);
+  // The viewer jumps to 15:00 (line 300) while the four batches for 5:00 are out.
+  const jump = session.run({ ...where, position: 900, at: 900 }); await Promise.resolve();
+  assert.equal(sent().length, 5, 'one more request, for the line on screen');
+  assert.equal(sent()[4][0].id, 'c300'); assert.equal(sent()[4].length, 4, 'a short batch');
+  await session.run({ ...where, position: 900, at: 900 }); assert.equal(sent().length, 5, 'only one more, and only for the line on screen');
+  pending.splice(0).forEach(done => done()); await run; await jump;
+  // Under a rate limit (fewer requests at once) nothing more goes out.
+  session.cap = 2; const held = session.run({ ...where, position: 1500, at: 1500 }); await Promise.resolve();
+  const before = sent().length; await session.run({ ...where, position: 1700, at: 1700 }); assert.equal(sent().length, before, 'no extra request while throttled');
+  pending.splice(0).forEach(done => done()); await held;
+});
+
 test('batches failing together count as one failed attempt', async () => {
   const { session, advance } = setup(() => Promise.reject(Object.assign(new Error('Network down'), { code: 'network' })));
   session.configure({ provider: 'google', target: 'zh-CN', enabled: true, concurrency: 4 });
