@@ -265,6 +265,8 @@ try {
   await page.mouse.click(2, 2); await page.evaluate(() => { document.querySelector('video').playbackRate = 1.5; });
   await speedKey('r', 1); // saved 1× must still override a different player rate
   await page.keyboard.press('='); await page.keyboard.press('='); await page.keyboard.press('='); await rateIs(1.15);
+  // The keys save one after another; a setting saved before the last of them lands would be overwritten by it.
+  await settings.waitForFunction(async () => (await chrome.storage.local.get('preferences')).preferences?.playbackRate === 1.15);
   assert.equal(await saved(2), 2); await rateIs(2); await speedKey('=', 2); await speedKey('-', 1.95);
   assert.equal(await saved(0.5), 0.5); await rateIs(0.5); await speedKey('-', 0.5); await speedKey('=', 0.55);
   await speedKey('r', 1);

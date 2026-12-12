@@ -65,9 +65,12 @@ button:disabled{opacity:.6;cursor:default}
 .confirm-actions{display:flex;gap:8px;margin-top:8px}
 
 /* One answer line, always the same height (two rows), so the controls below never move. */
-#toast{min-height:calc(2 * 1.4em + 8px);margin:0;padding:4px 2px;font-size:13px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-#toast[data-tone=success]{color:var(--accent)}
-#toast[data-tone=error]{color:var(--danger)}
+#toast{position:fixed;left:16px;right:16px;bottom:12px;z-index:5;margin:0;padding:8px 12px;border-radius:10px;font-size:13px;line-height:1.4;font-weight:500;color:var(--bg);background:var(--fg);box-shadow:0 6px 20px rgba(0,0,0,.22);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;animation:rise .18s ease-out}
+#toast:empty{display:none}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+.card+#toast+.group{margin-top:10px}
+#toast[data-tone=success]:before{content:"✓  " / "";color:var(--accent-soft,#7fd3a5)}
+#toast[data-tone=error]{color:var(--danger-fg);background:var(--danger)}
 
 /* Choices */
 .group{padding:0 14px;background:var(--surface);border:1px solid var(--line);border-radius:12px}

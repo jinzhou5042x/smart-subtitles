@@ -36,6 +36,8 @@ const inspect = () => {
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
     const a = items[i], b = items[j];
     if (a.contains(b) || b.contains(a)) continue;
+    // A floating note (the popup's message) lies over the page on purpose.
+    if (getComputedStyle(a).position === 'fixed' || getComputedStyle(b).position === 'fixed') continue;
     // Inline text of one paragraph wraps around its other inline parts: compare line boxes.
     const inline = e => getComputedStyle(e).display === 'inline';
     if (inline(a) && inline(b)) {
