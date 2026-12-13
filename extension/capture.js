@@ -98,6 +98,13 @@
       else if (!publish(parsed.href, text, page, language, 0, 0, declared)) throw new Error('No usable subtitle content');
       failures.delete(key);
     } catch {
+      // Cancelled by a stop (the content side stops and resumes as a new page starts): not a failure, so
+      // the resume asks again at once instead of after the 2 s backoff (a Shorts swipe lost 2.4 s here).
+      if (controller.signal.aborted) {
+        requested.delete(key);
+        if (!stopped && page === here()) setTimeout(() => void fetchSubtitle(url, page, language, listed, declared), 0);
+        return;
+      }
       const count = (failures.get(key)?.count || 0) + 1;
       remember(failures, key, { count, after: Date.now() + Math.min(60000, 2000 * 2 ** Math.min(count - 1, 5)) });
       requested.delete(key); emit({ type: 'smart-subtitles-capture-error', page, error: 'The complete subtitle file cannot be read right now' }); }
@@ -167,6 +174,13 @@
       if (!publish(key.slice(key.indexOf('|') + 1), text, page, language, duration, 0, true, label)) throw new Error('No usable subtitle content');
       failures.delete(key);
     } catch {
+      // Cancelled by a stop (the content side stops and resumes as a new page starts): not a failure, so
+      // the resume asks again at once instead of after the 2 s backoff (a Shorts swipe lost 2.4 s here).
+      if (controller.signal.aborted) {
+        requested.delete(key);
+        if (!stopped && page === here()) setTimeout(() => void fetchSubtitle(url, page, language, listed, declared), 0);
+        return;
+      }
       const count = (failures.get(key)?.count || 0) + 1;
       remember(failures, key, { count, after: Date.now() + Math.min(60000, 2000 * 2 ** Math.min(count - 1, 5)) });
       requested.delete(key); emit({ type: 'smart-subtitles-capture-error', page, error: 'The complete subtitle file cannot be read right now' });
@@ -447,11 +461,12 @@
     const original = history[method];
     history[method] = function (...args) {
       const before = here(), result = Reflect.apply(original, this, args);
-      if (here() !== before) navigatedAt = performance.now();
+      // A new page is looked at at once (a Shorts swipe changes the address after the video loads).
+      if (here() !== before) { navigatedAt = performance.now(); setTimeout(() => { if (!stopped) scanTracks(); }, 0); }
       return result;
     };
   }
-  window.addEventListener('popstate', () => { navigatedAt = performance.now(); });
+  window.addEventListener('popstate', () => { navigatedAt = performance.now(); setTimeout(() => { if (!stopped) scanTracks(); }, 0); });
   function postTimeline() {
     const page = here(), found = active && globalThis.SubtitleSites.watching(location.href) && timelines.get(page);
     if (found) window.postMessage({ type: `smart-subtitles-${service}-timeline`, page, periods: found.periods, ads: found.ads || [], duration: found.duration, mediaDuration: found.mediaDuration || 0 }, location.origin);

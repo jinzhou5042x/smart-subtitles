@@ -52,7 +52,7 @@
       this.builtin = builtin || (scope.SubtitleBuiltin ? new scope.SubtitleBuiltin.BuiltinTranslator() : null);
       this.cues = []; this.lines = new Map(); this.epoch = id(); this.selection = { provider: 'builtin', target: 'zh-CN', concurrency: CONCURRENCY }; this.clear();
     }
-    clear() { this.ahead = false; this.opening = false; this.cap = Infinity; this.throttled = 0; this.skipsInRow = 0; this.skipped = new Set(); this.badLines = new Map(); this.limit = BATCH; this.lines.clear(); this.reserved = new Set(); this.controllers = new Set(); this.running = 0; this.sourceHash = ''; this.cacheInfo = null; this.lastFailure = null; this.restoring = false; this.episode = null; this.busy = false; this.complete = false; this.retryAt = 0; this.forgetFailure(); }
+    clear() { this.quick = new Map(); this.ahead = false; this.opening = false; this.cap = Infinity; this.throttled = 0; this.skipsInRow = 0; this.skipped = new Set(); this.badLines = new Map(); this.limit = BATCH; this.lines.clear(); this.reserved = new Set(); this.controllers = new Set(); this.running = 0; this.sourceHash = ''; this.cacheInfo = null; this.lastFailure = null; this.restoring = false; this.episode = null; this.busy = false; this.complete = false; this.retryAt = 0; this.forgetFailure(); }
     // Working: a request out, or the saved track being restored (content.js sets busy for that).
     get busy() { return this.running > 0 || this.held; }
     set busy(value) { this.held = !!value; }
@@ -94,7 +94,7 @@
           if (this.opening || this.lines.size || this.running) return;
           this.opening = true;
           const window = nextWindow(this.cues, { has: id => this.lines.has(id) || this.skipped.has(id) }, FIRST, 0, AHEAD);
-          if (window.length) await this.#send(window, { session, title });
+          if (window.length) await this.#send(window, { session, title }, true);
           return;
         }
       }
@@ -113,13 +113,14 @@
         if (onScreen) window = window.slice(0, FIRST);
         if (!window.length) break;
         if (this.running >= slots) { if (!onScreen) break; extra = 0; }
-        launched.push(this.#send(window, { session, title }));
+        launched.push(this.#send(window, { session, title }, onScreen));
       }
       // Ahead: nothing to send and nothing out, while lines are left (past the paid limit).
       this.ahead = !this.running && !launched.length && this.cues.some(c => !this.lines.has(c.id) && !this.skipped.has(c.id));
       await Promise.all(launched);
     }
-    async #send(window, { session, title }) {
+    // waited: the viewer is waiting on these lines (just opened, a swipe, a seek).
+    async #send(window, { session, title }, waited = false) {
       const first = this.cues.indexOf(window[0]), last = this.cues.indexOf(window.at(-1));
       const context = [...this.cues.slice(Math.max(0, first - BEFORE), first), ...this.cues.slice(last + 1, last + 1 + AFTER)].map(c => ({ ...c, ...(this.lines.has(c.id) ? { translation: this.lines.get(c.id).text } : {}) }));
       const epoch = this.epoch, selection = { provider: this.selection.provider, target: this.selection.target }, stale = () => epoch !== this.epoch;
@@ -127,6 +128,10 @@
       const controller = new AbortController(), started = this.now();
       this.controller = controller; this.controllers.add(controller); this.running++; this.episode = { status: 'running' };
       for (const cue of window) this.reserved.add(cue.id);
+      // A paid translator takes seconds: until it answers, the lines waited on show Chrome's own translation
+      // when Chrome already has the language (never saved, never counted as translated).
+      if (waited && selection.provider !== 'builtin' && this.builtin?.quick) void this.builtin.quick(window, selection.target, controller.signal,
+        segment => { if (!stale() && !this.lines.has(segment.sourceIds[0])) this.quick.set(segment.sourceIds[0], segment); });
       // Bounded to this active request, never a permanent background keep-alive.
       const heartbeat = setInterval(() => { this.send({ type: 'ping' }).catch(() => {}); }, 10000);
       try {

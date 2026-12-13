@@ -101,6 +101,10 @@
   // As a page loads, the CC button can read on for a moment before the viewer's preference applies.
   // Read it only once it has held still, so restoring it afterwards puts back what the viewer chose.
   const CC_SETTLED_MS = 1500;
+  // Shorts share one player and its CC state from video to video, so an "off" there is the viewer's off
+  // at once (owner, 2026-12-13: "不需要等待稳定"; this wait was 1.5 of the ~2 s after a swipe).
+  // A button reading "on" may still be the page settling, so that case keeps the wait.
+  const ccSettledAt = s => (s.ccSince ?? 0) + (s.nativeCC === false && location.pathname.startsWith('/shorts/') ? 0 : CC_SETTLED_MS);
   // Choosing a track makes YouTube remember captions as on (and their language) for later videos;
   // unloading them does not undo that. Put the viewer's saved choice back exactly as it was.
   const PREFERENCE_KEYS = ['yt-player-caption-persistence', 'yt-player-caption-sticky-language'];
@@ -122,7 +126,7 @@
   }
   function state() {
     const page = api.here();
-    if (current.page !== page) { current.bootstrap?.finish(); current = { page, received: false, duration: 0, metadata: '', observed: new Set(), reason: '', bytes: 0, nativeAttempts: 0, nativeAfter: 0, nativeStopped: false }; blocked.clear(); }
+    if (current.page !== page) { current.bootstrap?.finish(); current = { page, started: Date.now(), received: false, duration: 0, metadata: '', observed: new Set(), reason: '', bytes: 0, nativeAttempts: 0, nativeAfter: 0, nativeStopped: false }; blocked.clear(); }
     return current;
   }
   function captionURL(value, page = api.here()) {
@@ -144,8 +148,13 @@
   function emitStatus(s) {
     if (s.status) api.status(s.status, { ...s.detail, nativeCC: s.nativeCC ?? null, selectedLanguage: s.language || '',
       nativeLoad: { attempted: s.nativeAttempts > 0, attempts: s.nativeAttempts, originalCC: s.bootstrapCC ?? null, active: !!s.bootstrap,
-        pending: s.status === 'unavailable' && nativePending(s) } });
+        // Before the first look at this video's player, or while Shorts' CC button is not drawn yet, the empty first file is not a failure yet.
+        pending: s.status === 'unavailable' && (nativePending(s) || (!s.received && !s.live && !!s.english && !s.nativeStopped &&
+          (s.nativeApi === undefined || (s.nativeCC === null && s.nativeApi !== false && buttonAwaited(s))))) } });
   }
+  // Live 2026-12-13: right after a swipe Shorts' CC button can be missing for a moment; without it the player is not
+  // asked, and the next 2 s scan came ~1 s later. Look again every 100 ms for the first 3 s of a video.
+  const buttonAwaited = s => Date.now() - (s.started ?? 0) < 3000;
   function metadata(data, page, context) {
     api = context;
     if (page !== api.here()) return true;
@@ -172,7 +181,7 @@
   }
   function loadNative(player, s) {
     if (!api.active?.() || s.bootstrap || s.nativeStopped || s.nativeAttempts >= NATIVE_ATTEMPTS || Date.now() < s.nativeAfter ||
-      Date.now() - s.ccSince < CC_SETTLED_MS ||
+      Date.now() < ccSettledAt(s) ||
       s.received || s.live || !s.english || !s.reason ||
       typeof player?.setOption !== 'function' || typeof player?.getOption !== 'function' ||
       typeof player?.unloadModule !== 'function' || s.nativeCC === null ||
@@ -204,7 +213,12 @@
       if (restore && api.here() === page) wake(s);
       // Even after navigating away, later videos follow the viewer's own caption choice.
       if (restore) restorePreferences(preferences);
-      if (!restore || api.here() !== page) { emitStatus(s); return; }
+      if (!restore || api.here() !== page) {
+        // Shorts and the watch page keep one player across videos: a swipe while we had CC on (live 2026-12-13,
+        // within ~1.5 s of the captions arriving) left CC on for the next video. Put back the viewer's off.
+        if (restore && !wasOn) { try { player.unloadModule('captions'); } catch { /* A replaced player must not interrupt navigation. */ } }
+        emitStatus(s); return;
+      }
       try {
         if (wasOn && !sameTrack) player.setOption('captions', 'track', original);
         else if (!wasOn) player.unloadModule('captions');
@@ -239,8 +253,11 @@
   // not at the next 2 s scan: on Shorts each swipe is a new video, and those waits added up to seconds.
   let wakeTimer = 0;
   function wake(s) {
+    if (!wakeTimer && !s.bootstrap && s.reason && !s.received && !s.live && s.english && s.nativeCC === null && buttonAwaited(s)) {
+      wakeTimer = setTimeout(() => { wakeTimer = 0; if (api) scan(api); }, 100); wakeTimer?.unref?.(); return;
+    }
     if (wakeTimer || s.bootstrap || !s.reason || !nativePending(s)) return;
-    const wait = Math.max(s.nativeAfter, (s.ccSince ?? 0) + CC_SETTLED_MS) - Date.now();
+    const wait = Math.max(s.nativeAfter, ccSettledAt(s)) - Date.now();
     if (wait <= 0 || wait > 15000) return;
     wakeTimer = setTimeout(() => { wakeTimer = 0; if (api) scan(api); }, wait + 20);
     wakeTimer?.unref?.();

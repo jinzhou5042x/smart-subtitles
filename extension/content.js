@@ -136,7 +136,10 @@
       // problems ask the viewer to fix it there; anything else is shown as it is.
       if (globalThis.SubtitleSession.QUIET.includes(error.code)) return;
       session.error = error.message; session.errorCode = error.code || ''; session.needsUser = !!error.needsUser;
-    } finally { if (epoch === session.epoch) { session.busy = false; session.restoring = false; } }
+    } finally {
+      // The first request goes as soon as the saved lines are known, not at the next tick.
+      if (epoch === session.epoch) { session.busy = false; session.restoring = false; if (!session.error && restoringEpoch === epoch) setTimeout(tick, 0); }
+    }
   }
 
   // ---- Drawing ----
@@ -186,7 +189,7 @@
   function render() {
     hideNativeCaptions();
     const info = progressInfo(), cues = session.cues;
-    overlay.describe({ version, site: site.id, source, cues: cues.length, translated: session.lines.size, failure: session.lastFailure ? JSON.stringify(session.lastFailure) : '', running: session.running, status: info.status, detail: info.detail, error: session.error, captured: tracks.length, captureError,
+    overlay.describe({ version, site: site.id, source, cues: cues.length, translated: session.lines.size, quick: session.quick.size, quickNote: session.builtin?.quickNote || '', failure: session.lastFailure ? JSON.stringify(session.lastFailure) : '', running: session.running, status: info.status, detail: info.detail, error: session.error, captured: tracks.length, captureError,
       complete: session.complete, timeOrigin: selected?.timeOrigin || 0, files: JSON.stringify(tracks.map(t => ({ name: t.name, language: t.language, count: t.cues.length, end: t.cues.at(-1)?.end, declared: t.declared }))) });
     if (!settings?.enabled || !video || site.adBreak()) { clockOffset = null; overlay.hide(); return; }
     const videoStyle = getComputedStyle(video), bounds = video.getBoundingClientRect();
@@ -225,7 +228,7 @@
   function lines(cues) {
     const show = settings.display || 'both', translated = [], original = [];
     for (const cue of cues) {
-      const translation = show === 'original' ? '' : speakers(cue.text, session.lines.get(cue.id)?.text || '');
+      const translation = show === 'original' ? '' : speakers(cue.text, (session.lines.get(cue.id) || session.quick.get(cue.id))?.text || '');
       const same = translation && translation.replace(/\W+/g, '').toLowerCase() === cue.text.replace(/\W+/g, '').toLowerCase();
       if (translation && !same && !translated.includes(translation)) translated.push(translation);
       if (show !== 'translation' || !translation || same) original.push(cue.text);
@@ -502,8 +505,9 @@
         if (tracks.length > 12) tracks.splice(Math.max(0, tracks.findIndex(t => !t.declared)), 1);
         captureError = '';
         // Chosen at once, not at the next scan (up to 750 ms): until then the status would judge the
-        // new track as not matching the video, and translation would wait.
-        if (video && settings?.enabled) acquire();
+        // new track as not matching the video, and translation would wait. Its saved lines are looked
+        // up at once too, not at the next tick (up to 150 ms; owner 2026-12-13: Shorts latency).
+        if (video && settings?.enabled) { acquire(); tick(); }
       } catch (error) { captureError = error.message; }
     }
   });

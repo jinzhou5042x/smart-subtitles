@@ -67,3 +67,30 @@ test('a bare carriage return inside a cue is a line break (Apple TV)', () => {
   assert.equal(cues.length, 1);
   assert.equal(cues[0].text.replace(/\s+/g, ' '), 'You will know the difference When I touch you');
 });
+
+// Owner, 2026-12-12: YouTube's automatic captions put "[music]", "[screaming]" in the middle of sentences.
+test('sound labels in any common form are removed; speech, lyrics and the bleeped word stay', () => {
+  const text = value => C.cue(0, 1, value).text;
+  assert.equal(text('a very important [music] part of their bodies'), 'a very important part of their bodies');
+  assert.equal(text('completely different. [screaming]'), 'completely different.');
+  for (const sound of ['[Music]', '[MUSIC PLAYING]', '♪♪', '(UPBEAT MUSIC PLAYING)', 'MAN: [laughs]', '*sighs*']) assert.equal(text(sound), '', sound);
+  assert.equal(text('(laughs) Okay, fine.'), 'Okay, fine.');
+  assert.equal(text('Fine. (sighs)'), 'Fine.');
+  assert.equal(text('- [door slams]\n- Who\'s there?'), 'Who\'s there?', 'one speaker left: no dialogue dash');
+  assert.equal(text('- (gasps) No!'), 'No!');
+  assert.equal(text('Okay [laughter], so.'), 'Okay, so.');
+  // Measured on a Hulu episode's English track (2026-12-12): 98 of 746 lines carry labels.
+  assert.equal(text('Don\'t you worry.\n- [laughs] Oh, and this is from Bunny.'), 'Don\'t you worry.\n- Oh, and this is from Bunny.');
+  assert.equal(text('Big mistake.\nBUNNY [singing]: Pay your bills!'), 'Big mistake.\nBUNNY: Pay your bills!');
+  assert.equal(text('MERMEN [singing]:\nMake a splash! Make a splash...'), 'Make a splash! Make a splash...');
+  assert.equal(text('So-so Teddy, um... [clears throat]'), 'So-so Teddy, um...');
+  // Netflix writes dashes without a space; Peacock writes ALL CAPS and ">>" for a new speaker.
+  assert.equal(text('-No tips.\n-[fencers] Ooh.'), '-No tips.\n-Ooh.');
+  assert.equal(text('[Wednesday] Refresh my memory.'), 'Refresh my memory.');
+  assert.equal(text('SO--\n&gt;&gt; [sighs]'), 'SO--');
+  assert.equal(text('[drumroll]\nAND THE WINNER IS:'), 'AND THE WINNER IS:', 'an all-caps line is not taken for a speaker');
+  for (const kept of ['♪ Never gonna give you up ♪', 'What the [ __ ] is that?', 'MAN: Get out!', "I'll come (if you want) later.", '(Why would you do that?)',
+    'CHARLES (OLD)\nALOHA, MABEL!', 'JOHN (V.O.): Hello.', 'Well, I was born ... "', '- Who is it?\n- Me.'])
+    assert.equal(text(kept), kept);
+  assert.equal(C.parseSubtitles('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n[Music]\n\n00:00:02.000 --> 00:00:03.000\nHello.\n').length, 1, 'a line of only sounds is dropped');
+});

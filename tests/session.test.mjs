@@ -330,3 +330,20 @@ test('behind the viewer a paid translator fills in only the last 3 minutes; Chro
   assert.deepEqual(nextWindow(cues, near, 12, at, Infinity, 0, 180), [], 'nothing older for a paid translator');
   assert.equal(nextWindow(cues, near, 12, at)[0].id, 'c0', 'the free translator goes back to the start');
 });
+// Owner, 2026-12-13: "use chrome translator to translate the first line" while a paid one answers.
+test('lines the viewer waits on show Chrome translation until the paid one answers; later batches do not ask Chrome', async () => {
+  let answer; const quickAsked = [];
+  const builtin = { close() {}, async quick(list, target, signal, each) { quickAsked.push(list.map(c => c.id)); for (const c of list) each({ sourceIds: [c.id], text: `Quick ${c.text}`, quick: true }); } };
+  let clock = 0, serial = 0;
+  const session = new TranslationSession({ id: () => String(++serial), now: () => clock, builtin,
+    send: async m => m.type === 'translateWindow' ? (m.request.cues[0].id === 'c100' ? new Promise(resolve => { answer = () => resolve({ segments: segments(m.request.cues) }); }) : { segments: segments(m.request.cues) }) : {} });
+  session.use(cues); session.configure({ provider: 'claude', target: 'zh-CN', enabled: true, concurrency: 1 });
+  const pending = session.run({ ...where, position: 300, at: 300 }); await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(quickAsked, [['c100', 'c101', 'c102', 'c103']]);
+  assert.equal(session.quick.get('c100').text, 'Quick Line 100'); assert.equal(session.lines.size, 0, 'a stand-in is not a translation');
+  answer(); await pending;
+  assert.equal(session.lines.get('c100').text, 'Translated Line 100');
+  clock += 1000; await session.run({ ...where, position: 300, at: 300 });
+  assert.equal(quickAsked.length, 1, 'the batches after it go to the paid translator alone');
+  session.use(cues); assert.equal(session.quick.size, 0, 'a new track starts without stand-ins');
+});

@@ -12,7 +12,33 @@
     if (!decoded) value = value.replace(/<\/?[a-zA-Z][^<>]*>|<\d[\d:.]*>/g, '').replace(/&(#\d{1,7}|#[xX][\da-fA-F]{1,6}|[a-zA-Z]{2,8});/g, entity);
     return value.replace(/[\u200e\u200f]/g, '').replace(/[\t ]+/g, ' ').replace(/ *\n */g, '\n').trim();
   }
-  function cue(start, end, text) { text = clean(text); return { id: hash(`${start.toFixed(3)}|${end.toFixed(3)}|${text}`), start, end, text }; }
+  // Sound labels are not dialogue: "[music]", "[Applause]", "(laughs)", "(UPBEAT MUSIC PLAYING)", "*sighs*", a lone "♪♪".
+  // They broke sentences and came back translated ("[音乐]") (owner, 2026-12-12). Removed by form, not by word:
+  // anything in square brackets except YouTube's bleeped word "[ __ ]"; a short *aside*; a short parenthesis without ? or !
+  // at the start or end of a line (in the middle it is usually speech: "I'll come (if you want) later.").
+  // A line left with no letters or digits, or with only a speaker's name ("MAN:"), goes too; lyrics with words stay.
+  function withoutSounds(text) {
+    if (!/[[(*♪]/.test(text)) return text;
+    const lines = text.split('\n').map(line => {
+      const rest = line
+        .replace(/\[(?!\s*_+\s*\])[^[\]\n]{1,80}\]/g, '\u0000')
+        .replace(/^([-–—]?\s*)\(([^()?!\n]{1,60})\)|\(([^()?!\n]{1,60})\)(?=[\s.]*$)/g, (whole, dash = '', first, last, at, all) =>
+          (first ?? last).trim().split(/\s+/).length <= 6 && !(last && /\p{Lu}{2,}\s*$/u.test(all.slice(0, at))) ? dash + '\u0000' : whole)
+        .replace(/\*([^*\n]{1,40})\*/g, (whole, inside) => inside.trim().split(/\s+/).length <= 4 ? '\u0000' : whole);
+      if (rest === line) return line;
+      // Only around what was taken out: "important [music] part" → "important part", "Okay [laughter], so" → "Okay, so".
+      // A dialogue dash keeps its own spacing ("-[fencers] Ooh." → "-Ooh.", "- [sighs] Oliver." → "- Oliver.").
+      const left = rest.replace(/^([-–—]\s*)\u0000[\u0000 ]*/, '$1')
+        .replace(/ *\u0000[\u0000 ]*([,.!?;:…])/g, '$1').replace(/ *\u0000[\u0000 ]*/g, ' ')
+        .replace(/^([-–—]?)\s*[,;:]\s*/, '$1 ').trim();
+      // A speaker left with nothing to say ("MAN: [laughs]"); only here, so an all-caps line "AND THE WINNER IS:" stays.
+      return /^[-–—\s]*\p{Lu}[\p{Lu}\d .'#-]*:$/u.test(left) ? '' : left;
+    }).filter(line => /[\p{L}\p{N}]/u.test(line));
+    // "- Ha!\n- [laughs]" leaves one speaker: the dialogue dash then reads as a stray mark.
+    const result = lines.join('\n');
+    return lines.length === 1 && result !== text ? result.replace(/^[-–—]\s*/, '') : result;
+  }
+  function cue(start, end, text) { text = withoutSounds(clean(text)); return { id: hash(`${start.toFixed(3)}|${end.toFixed(3)}|${text}`), start, end, text }; }
   function timestamp(s) { const p = s.replace(',', '.').split(':').map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1]; }
   function ttmlTime(value, frameRate = 30, subFrameRate = 1, tickRate = 1) {
     let m = String(value).trim().match(/^(\d{2,}):(\d{2}):(\d{2})(?:\.(\d+)|:(\d{2,})(?:\.(\d+))?)?$/);

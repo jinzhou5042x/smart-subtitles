@@ -69,27 +69,28 @@ async function captureFixture({ entries = [], native = false, nativeReply = capt
     { baseUrl: `${origin}/api/timedtext?v=${id}&lang=en&kind=asr`, languageCode: 'en', kind: 'asr' },
     ...asrOnly ? [] : [{ baseUrl: `${origin}/api/timedtext?v=${id}&lang=en-US`, languageCode: 'en-US' }],
   ] } } });
+  const currentId = () => /^\/shorts\/([\w-]{11})/.exec(location.pathname)?.[1] || location.searchParams.get('v');
   // A clock the test moves forward, for the waits between native caption loads.
   let now = Date.now();
   const FakeDate = class extends Date { static now() { return now; } };
-  const player = { getPlayerResponse: () => response(location.searchParams.get('v')) };
-  let cc = !!nativeTrack, chosen = nativeTrack || {};
+  const player = { getPlayerResponse: () => response(currentId()) };
+  let cc = !!nativeTrack, chosen = nativeTrack || {}, button = true;
   const nativeCalls = [];
   const playerListeners = new Map();
   if (native) Object.assign(player, {
     addEventListener: (name, callback) => playerListeners.set(name, callback),
     removeEventListener: name => playerListeners.delete(name),
     // On Shorts the CC button sits beside the player, in the reel's #short-video-container.
-    querySelector: () => shorts ? null : ({ getAttribute: () => String(cc) }),
-    closest: () => shorts ? { querySelector: () => ({ getAttribute: () => String(cc) }) } : null,
+    querySelector: () => shorts || !button ? null : ({ getAttribute: () => String(cc) }),
+    closest: () => shorts ? { querySelector: () => button ? ({ getAttribute: () => String(cc) }) : null } : null,
     // Like the real player, the list leaves out automatic captions unless asked for them.
-    getOption: (module, option, settings) => option === 'track' ? chosen : response(location.searchParams.get('v')).captions.playerCaptionsTracklistRenderer.captionTracks
+    getOption: (module, option, settings) => option === 'track' ? chosen : response(currentId()).captions.playerCaptionsTracklistRenderer.captionTracks
       .filter(track => settings?.includeAsr === true || track.kind !== 'asr'),
     setOption(module, option, value) {
       nativeCalls.push(option);
       if (option === 'track') { chosen = value; stored.set('yt-player-caption-persistence', '{"data":"true"}'); stored.set('yt-player-caption-sticky-language', `{"data":"${value.languageCode}"}`); }
       cc = true;
-      void window.fetch(`https://www.youtube.com/api/timedtext?v=${location.searchParams.get('v')}&lang=${chosen.languageCode}${chosen.kind === 'asr' ? '&kind=asr' : ''}&pot=issued-by-player`);
+      void window.fetch(`https://www.youtube.com/api/timedtext?v=${currentId()}&lang=${chosen.languageCode}${chosen.kind === 'asr' ? '&kind=asr' : ''}&pot=issued-by-player`);
     },
     unloadModule() { nativeCalls.push('unload'); cc = false; chosen = {}; },
   });
@@ -119,7 +120,7 @@ async function captureFixture({ entries = [], native = false, nativeReply = capt
   await settle();
   now += 2000; // The CC button has held still since the page loaded.
   return { context, window, location, messages, requests, intervals, settle, response, XHR, nativeCalls, nativeCC: () => cc, nativeLanguage: () => chosen.languageCode,
-    advance(ms) { now += ms; }, stored,
+    advance(ms) { now += ms; }, stored, showButton(value) { button = value; },
     lastState: () => messages.filter(m => m.type === 'smart-subtitles-track-state').at(-1),
     turnCaptionsOff() { for (const fn of listeners.get('click') || []) fn({ type: 'click', isTrusted: true, target: { closest: () => ({}) } }); cc = false; } };
 }
@@ -189,6 +190,50 @@ test('on Shorts the CC button beside the player is read, so the player is asked 
   await new Promise(resolve => setTimeout(resolve, 1700));
   assert.deepEqual(f.nativeCalls, ['track', 'unload']); assert.equal(f.nativeCC(), false);
   assert.ok(f.messages.some(m => m.type === 'smart-subtitles-captured'));
+});
+
+// Live 2026-12-13: a swipe within ~1.5 s of the captions arriving (CC still on from our load) left CC on
+// for the next Short, which shares the player.
+test('swiping to the next video while CC is still on from our load turns it back off', async () => {
+  const f = await captureFixture({ native: true, shorts: true });
+  f.intervals.forEach(fn => fn()); await f.settle();
+  assert.deepEqual(f.nativeCalls, ['track']); assert.equal(f.nativeCC(), true);
+  assert.ok(f.messages.some(m => m.type === 'smart-subtitles-captured'));
+  f.location.search = '?v=' + nextId;
+  f.intervals.forEach(fn => fn()); await f.settle();
+  assert.deepEqual(f.nativeCalls.slice(0, 2), ['track', 'unload']); assert.equal(f.nativeCC(), false);
+  assert.match(f.stored.get('yt-player-caption-persistence') ?? '', /false|^$/);
+});
+
+// Owner, 2026-12-13: captions ~2 s after a swipe was too slow, 1.5 s of it waiting for the CC button to hold still.
+test('on Shorts with CC off the player is asked at once; a watch page still waits for the CC button', async () => {
+  const shorts = await captureFixture({ native: true, shorts: true });
+  shorts.intervals.forEach(fn => fn()); await shorts.settle(); await new Promise(resolve => setTimeout(resolve, 1700));
+  const before = shorts.nativeCalls.length;
+  shorts.location.pathname = '/shorts/' + nextId; shorts.location.search = '';
+  shorts.intervals.forEach(fn => fn()); await shorts.settle();
+  assert.deepEqual(shorts.nativeCalls.slice(before, before + 1), ['track'], 'no clock moved: asked without the 1.5 s wait');
+  const watch = await captureFixture({ native: true });
+  watch.intervals.forEach(fn => fn()); await watch.settle(); await new Promise(resolve => setTimeout(resolve, 1700));
+  const watched = watch.nativeCalls.length;
+  watch.location.search = '?v=' + nextId;
+  watch.intervals.forEach(fn => fn()); await watch.settle();
+  assert.equal(watch.nativeCalls.length, watched, 'a watch page still waits for the button to hold still');
+});
+
+// Live 2026-12-13: right after a swipe the CC button was missing for a moment; "Could not read YouTube captions"
+// flashed and the player was asked only at the next 2 s scan (captions 1.3 s after the swipe instead of 0.5 s).
+test('on Shorts a CC button not drawn yet is looked for again soon, and is not shown as a failure', async () => {
+  const f = await captureFixture({ native: true, shorts: true });
+  f.intervals.forEach(fn => fn()); await f.settle(); await new Promise(resolve => setTimeout(resolve, 1700));
+  const before = f.nativeCalls.length;
+  f.showButton(false); f.location.pathname = '/shorts/' + nextId; f.location.search = '';
+  f.intervals.forEach(fn => fn()); await f.settle();
+  assert.equal(f.nativeCalls.length, before);
+  const last = f.lastState(); assert.equal(last.state, 'unavailable'); assert.equal(last.detail.nativeLoad.pending, true, 'Loading, not Could not read');
+  f.showButton(true);
+  await new Promise(resolve => setTimeout(resolve, 250)); await f.settle();
+  assert.deepEqual(f.nativeCalls.slice(before, before + 1), ['track'], 'asked without waiting for the next scan');
 });
 
 test('the next native attempt goes as soon as its wait is over, without waiting for a scan', async () => {

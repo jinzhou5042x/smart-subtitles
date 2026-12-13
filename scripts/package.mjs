@@ -30,7 +30,7 @@ if (process.platform === 'win32') {
 if (!entries.includes('manifest.json') || entries.some(e => e.includes('\\'))) throw new Error('The zip must have manifest.json at its root and forward-slash paths');
 
 const files = await readdir(staging, { recursive: true });
-if (files.some(file => /local-connection\.json$|browser-test|node_modules|config[\\/]/.test(file))) throw new Error('Development or local files must not be packaged');
+if (files.some(file => /local-connection\.json$|browser-test|dev-reload|dev-build|node_modules|config[\\/]/.test(file))) throw new Error('Development or local files must not be packaged');
 if (manifest.permissions.includes('nativeMessaging') || manifest.optional_permissions?.includes('nativeMessaging')) throw new Error('Native programs are not part of this extension');
 if ((await readFile(path.join(staging, 'chatgpt-worker.js'), 'utf8')).includes('testFetch')) throw new Error('The authentication test transport must not be packaged');
 console.log(`${zip} (${Math.round((await stat(zip)).size / 1024)} KB, ${files.length} entries): ${files.sort().join(', ')}`);
