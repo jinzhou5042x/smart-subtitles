@@ -403,6 +403,9 @@
       // Another element (Hulu replaces it): the line being played belonged to the old one.
       if (video && nextVideo && nextVideo !== video) resetLine();
       video = nextVideo; if (video && settings.enabled) acquire();
+      // No video yet (a Shorts swipe leaves none for a moment): look again at the next tick, not in 750 ms. Live
+      // 2026-12-13: the captions arrived at 0.55 s and waited for this scan until 1.0–1.3 s.
+      if (!video) lastScan = Date.now() - 750;
       if (video && !contentStarted && !site.adBreak() && !video.paused && video.currentTime > 0.5) contentStarted = Date.now();
     }
     applySpeed(); render();
@@ -507,7 +510,8 @@
         // Chosen at once, not at the next scan (up to 750 ms): until then the status would judge the
         // new track as not matching the video, and translation would wait. Its saved lines are looked
         // up at once too, not at the next tick (up to 150 ms; owner 2026-12-13: Shorts latency).
-        if (video && settings?.enabled) { acquire(); tick(); }
+        // Without a video yet, the scan in tick() looks for it now and chooses the track.
+        if (settings?.enabled) { if (video) acquire(); else lastScan = 0; tick(); }
       } catch (error) { captureError = error.message; }
     }
   });
