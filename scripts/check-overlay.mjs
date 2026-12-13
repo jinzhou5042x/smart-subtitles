@@ -1,6 +1,6 @@
 // Renders the subtitle overlay (extension/overlay.js) in Chromium with many generated lines and
-// checks what the viewer sees: the original on one row where 85% of the size allows it, never
-// more than two rows unless even 70% needs them, the backing never adds a row, a separator bar
+// checks what the viewer sees: the chosen size unless a line needs more than three rows, then
+// only as much smaller as three rows need (not below 70%), never more than three rows above that, the backing never adds a row, a separator bar
 // never starts a row, both lines at one size. Screenshots in dist/checks/overlay.
 import { chromium } from 'playwright';
 import { readFile, mkdir } from 'node:fs/promises';
@@ -30,6 +30,8 @@ for (let i = 0; i < 240; i++) {
   const translated = kind === 3 ? `${chinese(6 + Math.floor(random() * 14))}\n\n${chinese(4 + Math.floor(random() * 14))}` : chinese(6 + Math.floor(random() * 30));
   cases.push({ original, translated, width });
 }
+// Long enough for more than three rows: these must shrink, and only as far as three rows need.
+for (let i = 0; i < 24; i++) cases.push({ original: sentence(30 + Math.floor(random() * 30)), translated: chinese(60 + Math.floor(random() * 60)), width: [640, 854, 1280][i % 3] });
 const results = await page.evaluate(cases => cases.map(({ original, translated, width }) => {
   document.querySelectorAll('.box').forEach(b => b.remove());
   const box = document.createElement('div'); box.className = 'box';
@@ -55,7 +57,7 @@ const results = await page.evaluate(cases => cases.map(({ original, translated, 
   return result;
 }), cases);
 
-let oneRow = 0;
+let oneRow = 0, shrunk = 0;
 for (const r of results) {
   const what = `${r.width}px ${JSON.stringify(r.original)}`;
   assert.deepEqual(r.rows, r.free, `the backing must not add rows: ${what}`);
@@ -63,6 +65,10 @@ for (const r of results) {
   assert.equal(r.sizes[0], r.sizes[1], `both lines one size: ${what}`);
   assert.ok(r.inside, `wider than the picture: ${what}`);
   assert.ok(r.size >= 40 * (r.width / 640 * 360 / 720) * 0.7 - 0.6, `below the smallest size: ${what}`);
+  const full = 40 * (r.width / 640 * 360 / 720), most = Math.max(...r.rows);
+  if (r.size < full - 0.6 && r.size > full * 0.7 + 0.6) assert.equal(most, 3, `smaller than three rows need: ${what}`);
+  if (r.size > full * 0.7 + 0.6) assert.ok(most <= 3, `more than three rows: ${what}`);
+  if (r.size < full - 0.6) shrunk++;
   if (r.rows[1] === 1) oneRow++;
 }
 // Dashes: speakers lose theirs, numbers and continuing sentences keep theirs.
@@ -82,6 +88,7 @@ const samples = [
   ['如果我们对此严格，无论他走到哪里，他那一年都是四岁。', "If we're being strict about it,\nwherever he went, he was four that year."],
   ['军官1：门关上了！\n\n军官2：留在里面！', 'OFFICER 1: Doors closed!\n\nOFFICER 2: Stay inside!'],
   ['¿Adónde vas esta noche?\n\nA casa.', '- Where are you going tonight?\n- Home.'],
+  ['我知道你觉得这不公平，但我们早就说好了，只要有人在车站附近看见他，就马上给我打电话，不管多晚都行，因为这是我们唯一的机会。', "I know you think it's not fair, but we agreed a long time ago that if anybody saw him anywhere near the station, they'd call me right away, no matter how late it was."],
 ];
 for (const [i, [translated, original]] of samples.entries()) {
   await page.evaluate(([translated, original, lang]) => {
@@ -91,5 +98,62 @@ for (const [i, [translated, original]] of samples.entries()) {
   }, [translated, original, i === 3 ? 'es' : 'zh-CN']);
   await page.screenshot({ path: `${out}/sample-${i + 1}.png`, clip: { x: 0, y: 0, width: 640, height: 360 } });
 }
+// Colors, no backing, and the translation blurred until the pointer is over the lines.
+const looks = await page.evaluate(() => {
+  document.body.innerHTML = '';
+  const box = document.createElement('div'); box.style.cssText = 'position:absolute;left:0;top:0;width:640px;height:360px'; document.body.append(box);
+  const overlay = SubtitleOverlay.createOverlay(), view = { parent: box, rect: box.getBoundingClientRect(), size: 40, lang: 'zh-CN', translated: '你好。', original: 'Hello.', lift: 0 };
+  overlay.draw({ ...view, colors: { translation: 'yellow', original: 'gray', background: 'none' }, veil: true });
+  const [t, o] = document.querySelector('#smart-subtitles').shadowRoot.querySelectorAll('.line'), css = e => getComputedStyle(e), r = t.getBoundingClientRect(), b = o.getBoundingClientRect();
+  return { color: css(t).color, original: css(o).color, background: css(t).backgroundColor, filter: css(t).filter, originalFilter: css(o).filter, gap: [(r.left + r.right) / 2, (r.bottom + b.top) / 2] };
+});
+assert.equal(looks.color, 'rgb(255, 225, 77)'); assert.equal(looks.original, 'rgb(201, 206, 214)');
+assert.equal(looks.background, 'rgba(10, 12, 16, 0)', 'no backing'); assert.match(looks.filter, /blur/); assert.equal(looks.originalFilter, 'none');
+await page.mouse.move(...looks.gap); await page.waitForTimeout(200);
+assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#smart-subtitles').shadowRoot.querySelector('.line')).filter), 'none', 'shown with the pointer between the lines');
+await page.mouse.move(5, 5); await page.waitForTimeout(200);
+assert.match(await page.evaluate(() => getComputedStyle(document.querySelector('#smart-subtitles').shadowRoot.querySelector('.line')).filter), /blur/, 'blurred again away from them');
+// The largest size with long lines: the block stays inside the picture (above it the page or the screen's edge).
+const tallest = await page.evaluate(() => {
+  document.body.innerHTML = '';
+  const box = document.createElement('div'); box.style.cssText = 'position:absolute;left:0;top:0;width:1280px;height:720px'; document.body.append(box);
+  const long = 'I know you think it is not fair, but we agreed a long time ago that if anybody saw him anywhere near the station they would call me right away, no matter how late it was.';
+  const results = [];
+  for (const [lift, notice] of [[0, ''], [120, ''], [120, 'Move your pointer over the video or pause once to sync subtitles']]) {
+    SubtitleOverlay.createOverlay().draw({ parent: box, rect: box.getBoundingClientRect(), size: 100, lang: 'zh-CN', translated: '我知道你觉得这不公平，但我们早就说好了，只要有人在车站附近看见他，就马上给我打电话，不管多晚都行，因为这是我们唯一的机会。', original: long, lift, notice });
+    const lines = [...document.querySelectorAll('#smart-subtitles')].at(-1).shadowRoot.querySelectorAll('.line'), boxes = [...lines].map(l => l.getBoundingClientRect());
+    results.push(Math.min(...boxes.map(r => r.top)));
+    document.querySelectorAll('#smart-subtitles').forEach(e => e.remove());
+  }
+  return results;
+});
+for (const top of tallest) assert.ok(top >= 0, `the lines go above the picture: top ${top}`);
+// Blur on a touch screen (a tap shows it, the tap stays ours), by key (H), and with a still pointer as lines change.
+const veil = await page.evaluate(async () => {
+  document.body.innerHTML = '';
+  const box = document.createElement('div'); box.style.cssText = 'position:absolute;left:0;top:0;width:640px;height:360px'; document.body.append(box);
+  let clicks = 0; box.addEventListener('click', () => clicks++);
+  const overlay = SubtitleOverlay.createOverlay(), view = { parent: box, rect: box.getBoundingClientRect(), size: 40, lang: 'zh-CN', translated: '你好。', original: 'Hello.', lift: 0, veil: true };
+  overlay.draw(view);
+  const root = document.querySelector('#smart-subtitles').shadowRoot, line = () => root.querySelector('.line'), blurred = async () => { await new Promise(r => setTimeout(r, 250)); return getComputedStyle(line()).filter !== 'none'; };
+  const r = line().getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2, out = {};
+  const fire = (type, extra = {}) => window.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, bubbles: true, ...extra }));
+  out.start = await blurred();
+  fire('pointerdown'); fire('pointerup'); box.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+  out.afterTap = await blurred(); out.clicks = clicks;
+  fire('pointerdown'); fire('pointerup'); out.afterSecondTap = await blurred();
+  out.keyShown = overlay.toggleShown(); out.afterKey = await blurred(); overlay.toggleShown();
+  // A mouse resting where the next line will be: shown when that line is drawn, without moving.
+  window.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: 20, pointerType: 'mouse' }));
+  out.away = await blurred();
+  overlay.draw({ ...view, translated: Array(9).fill('一行').join(String.fromCharCode(10)), original: Array(9).fill('Row').join(String.fromCharCode(10)) });
+  const top = root.querySelector('.line').getBoundingClientRect().top;
+  window.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: top + 4, pointerType: 'mouse' }));
+  overlay.draw({ ...view }); overlay.draw({ ...view, translated: Array(9).fill('一行').join(String.fromCharCode(10)), original: Array(9).fill('Row').join(String.fromCharCode(10)) });
+  out.stillPointer = await blurred();
+  overlay.draw({ ...view, veil: false }); out.off = await blurred(); out.offKey = overlay.toggleShown();
+  return out;
+});
+assert.deepEqual(veil, { start: true, afterTap: false, clicks: 0, afterSecondTap: true, keyShown: true, afterKey: false, away: true, stillPointer: false, off: false, offKey: null });
 await browser.close();
-console.log(`Overlay passed: ${results.length} lines at 3 widths, ${oneRow} originals on one row; screenshot in ${out}.`);
+console.log(`Overlay passed: ${results.length} lines at 3 widths, ${oneRow} originals on one row, ${shrunk} made smaller; colors, no backing, the blurred translation by pointer, touch and key, lines inside the picture at the largest size; screenshot in ${out}.`);

@@ -17,7 +17,7 @@
   const parseXml = text => new DOMParser().parseFromString(text, 'application/xml');
   // To capture.js in the page's world: stop, resume, replay (what it captured), resource-result.
   const toCapture = (type, data = {}) => window.postMessage({ type: `smart-subtitles-${type}`, ...data }, location.origin);
-  let settings, video, page = site.episodeKey(), lastScan = 0;
+  let settings, video, page = site.episodeKey(), lastScan = 0, videoSeenAt = 0;
   // trackAt: when the last subtitle file arrived (a mismatch is only reported after a moment).
   let trackAt = 0;
   let tracks = [], selected = null, imported = null, source = 'Waiting for the episode subtitles';
@@ -38,7 +38,9 @@
     if (session.restoring) return { status: 'Loading saved subtitles…', detail: '' };
     if (session.awaiting) return { status: 'Click the green button on the video', detail: 'Chrome downloads this language once; then subtitles start.' };
     if (session.error) return stopped();
-    if (!video) return { status: `Play a video on ${site.name}`, detail: '' };
+    // A title's page without its video for a moment (a Shorts swipe replaces it) is still being read; a home
+    // page, or a player gone for good (an error page), asks for a video.
+    if (!video) return globalThis.SubtitleSites.watching(location.href) && Date.now() - videoSeenAt < 5000 ? { status: 'Looking for English subtitles…', detail: '' } : { status: `Play a video on ${site.name}`, detail: '' };
     if (selected) {
       if (session.interrupted) {
         const seconds = Math.ceil((session.retryAt - Date.now()) / 1000), retryIn = seconds >= 1 ? ` Trying again in ${seconds} s.` : '';
@@ -189,7 +191,7 @@
   function render() {
     hideNativeCaptions();
     const info = progressInfo(), cues = session.cues;
-    overlay.describe({ version, site: site.id, source, cues: cues.length, translated: session.lines.size, quick: session.quick.size, quickNote: session.builtin?.quickNote || '', failure: session.lastFailure ? JSON.stringify(session.lastFailure) : '', running: session.running, status: info.status, detail: info.detail, error: session.error, captured: tracks.length, captureError,
+    overlay.describe({ version, site: site.id, source, cues: cues.length, translated: session.lines.size, quick: session.quick.size, quickNote: session.builtin?.quickNote || '', look: settings ? [settings.translationColor, settings.originalColor, settings.background, settings.blurTranslation ? 'blur' : ''].filter(Boolean).join(' ') : '', captions: capture?.nativeLoad ? `${capture.nativeLoad.attempts} ${capture.nativeLoad.last}`.trim() : '', failure: session.lastFailure ? JSON.stringify(session.lastFailure) : '', running: session.running, status: info.status, detail: info.detail, error: session.error, captured: tracks.length, captureError,
       complete: session.complete, timeOrigin: selected?.timeOrigin || 0, files: JSON.stringify(tracks.map(t => ({ name: t.name, language: t.language, count: t.cues.length, end: t.cues.at(-1)?.end, declared: t.declared }))) });
     if (!settings?.enabled || !video || site.adBreak()) { clockOffset = null; overlay.hide(); return; }
     const videoStyle = getComputedStyle(video), bounds = video.getBoundingClientRect();
@@ -210,6 +212,7 @@
     if (known) followLine(time);
     overlay.position = settings.subtitleOffset;
     overlay.draw({ parent: site.overlayParent(), rect, size: settings.fontSize, lang: settings.target, lift: site.controlsHeight(video, rect), ...lines(active),
+      colors: { translation: settings.translationColor, original: settings.originalColor, background: settings.background }, veil: !!settings.blurTranslation,
       notice: Date.now() < flash.until ? flash.text : cues.length && site.awaitingClock(video) ? 'Move your pointer over the video or pause once to sync subtitles' : problemNotice(info) });
   }
   // The two lines for the cues on screen, each cue on a row of its own, as Show asks: both, the
@@ -331,8 +334,8 @@
   // With the pause on: Backspace plays the previous line, and right after a line Space or Enter
   // plays the next one (in the middle of a line they stay the player's). Only while our subtitles are on the
   // title (never during an ad), and never while typing or on a focused button or link.
-  const LETTERS = { a: 'previous', s: 'again', d: 'next', p: 'pause', r: 'normalSpeed' };
-  const PLACES = { KeyA: 'previous', KeyS: 'again', KeyD: 'next', KeyP: 'pause', KeyR: 'normalSpeed', Minus: 'slower', NumpadSubtract: 'slower', Equal: 'faster', NumpadAdd: 'faster' };
+  const LETTERS = { a: 'previous', s: 'again', d: 'next', p: 'pause', r: 'normalSpeed', h: 'reveal' };
+  const PLACES = { KeyA: 'previous', KeyS: 'again', KeyD: 'next', KeyP: 'pause', KeyR: 'normalSpeed', KeyH: 'reveal', Minus: 'slower', NumpadSubtract: 'slower', Equal: 'faster', NumpadAdd: 'faster' };
   const LINE_KEYS = { Space: 1, Enter: 1, NumpadEnter: 1, Backspace: -1 };
   function keyAction(e) {
     if (e.key === '-' && !e.shiftKey) return 'slower';
@@ -351,6 +354,8 @@
     if (typing(target) || !settings?.enabled || !video || !selected || site.adBreak()) return;
     const action = keyAction(e), lineKey = settings.pauseAfterLine && !e.shiftKey && !control(target) ? LINE_KEYS[e.code] : undefined;
     if (!action && lineKey === undefined) return;
+    // H only while the translation is blurred (Settings → Subtitles → Hide the translation); otherwise it stays the page's.
+    if (action === 'reveal') { if (!settings.blurTranslation || settings.display === 'original') return; take(e); const shown = overlay.toggleShown(); if (shown !== null) say(shown ? 'Translation shown' : 'Translation blurred'); return; }
     if (action === 'slower' || action === 'faster' || action === 'normalSpeed') { take(e); changeSpeed(action === 'normalSpeed' ? null : action === 'slower' ? -1 : 1); return; }
     if (action === 'pause') {
       take(e);
@@ -402,7 +407,7 @@
       if (!video && nextVideo) toCapture('resume');
       // Another element (Hulu replaces it): the line being played belonged to the old one.
       if (video && nextVideo && nextVideo !== video) resetLine();
-      video = nextVideo; if (video && settings.enabled) acquire();
+      video = nextVideo; if (video) videoSeenAt = Date.now(); if (video && settings.enabled) acquire();
       // No video yet (a Shorts swipe leaves none for a moment): look again at the next tick, not in 750 ms. Live
       // 2026-12-13: the captions arrived at 0.55 s and waited for this scan until 1.0–1.3 s.
       if (!video) lastScan = Date.now() - 750;
@@ -493,7 +498,8 @@
       capture.nativeLoad = { attempted: data.detail?.nativeLoad?.attempted === true,
         originalCC: typeof data.detail?.nativeLoad?.originalCC === 'boolean' ? data.detail.nativeLoad.originalCC : null,
         active: data.detail?.nativeLoad?.active === true, pending: data.detail?.nativeLoad?.pending === true,
-        attempts: Math.max(0, Math.min(9, Number(data.detail?.nativeLoad?.attempts) || 0)) };
+        attempts: Math.max(0, Math.min(9, Number(data.detail?.nativeLoad?.attempts) || 0)),
+        last: typeof data.detail?.nativeLoad?.last === 'string' ? data.detail.nativeLoad.last.slice(0, 40) : '' };
       capture.selectedLanguage = typeof data.detail?.selectedLanguage === 'string' && /^[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*$/i.test(data.detail.selectedLanguage) ? data.detail.selectedLanguage.slice(0, 32) : '';
     } else if (data.type === 'smart-subtitles-progress') {
       samePage();

@@ -1,6 +1,6 @@
 {
   "name": "smart-subtitles",
-  "version": "1.13.33",
+  "version": "1.13.36",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,7 +10,7 @@
     "test": "node --test tests/*.test.mjs",
     "build": "node scripts/build.mjs",
     "manifest": "node scripts/manifest.mjs",
-    "check:browser": "node scripts/check-extension.mjs",
+    "check:browser": "node scripts/check-browser.mjs",
     "package": "node scripts/package.mjs",
     "icons": "node scripts/icons.mjs",
     "bump": "node scripts/version.mjs",

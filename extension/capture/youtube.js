@@ -126,7 +126,11 @@
   }
   function state() {
     const page = api.here();
-    if (current.page !== page) { current.bootstrap?.finish(); current = { page, started: Date.now(), received: false, duration: 0, metadata: '', observed: new Set(), reason: '', bytes: 0, nativeAttempts: 0, nativeAfter: 0, nativeStopped: false }; blocked.clear(); }
+    if (current.page !== page) {
+      // A wait for the last video (its CC settling, a 3 s retry) must not hold back this one's checks
+      // (found 2026-12-13: a swipe then stayed "Loading YouTube captions…" until the old timer fired).
+      clearTimeout(wakeTimer); wakeTimer = 0;
+      current.bootstrap?.finish(); current = { page, started: Date.now(), received: false, duration: 0, metadata: '', observed: new Set(), reason: '', bytes: 0, nativeAttempts: 0, nativeAfter: 0, nativeStopped: false }; blocked.clear(); }
     return current;
   }
   function captionURL(value, page = api.here()) {
@@ -147,14 +151,15 @@
     (!!s.bootstrap || s.nativeAttempts < NATIVE_ATTEMPTS);
   function emitStatus(s) {
     if (s.status) api.status(s.status, { ...s.detail, nativeCC: s.nativeCC ?? null, selectedLanguage: s.language || '',
-      nativeLoad: { attempted: s.nativeAttempts > 0, attempts: s.nativeAttempts, originalCC: s.bootstrapCC ?? null, active: !!s.bootstrap,
+      nativeLoad: { attempted: s.nativeAttempts > 0, attempts: s.nativeAttempts, originalCC: s.bootstrapCC ?? null, active: !!s.bootstrap, last: s.nativeLast || '',
         // Before the first look at this video's player, or while Shorts' CC button is not drawn yet, the empty first file is not a failure yet.
         pending: s.status === 'unavailable' && (nativePending(s) || (!s.received && !s.live && !!s.english && !s.nativeStopped &&
           (s.nativeApi === undefined || (s.nativeCC === null && s.nativeApi !== false && buttonAwaited(s))))) } });
   }
   // Live 2026-12-13: right after a swipe Shorts' CC button can be missing for a moment; without it the player is not
-  // asked, and the next 2 s scan came ~1 s later. Look again every 100 ms for the first 3 s of a video.
-  const buttonAwaited = s => Date.now() - (s.started ?? 0) < 3000;
+  // asked, and the next 2 s scan came ~1 s later. On a fresh /shorts load it took ~4.9 s ("Could not read" showed
+  // after 3 s). Look again every 100 ms for the first 8 s of a Short, 3 s elsewhere (an embed may have no CC button).
+  const buttonAwaited = s => Date.now() - (s.started ?? 0) < (location.pathname.startsWith('/shorts/') ? 8000 : 3000);
   function metadata(data, page, context) {
     api = context;
     if (page !== api.here()) return true;
@@ -194,18 +199,22 @@
     const undoRead = () => { if (!wasOn) { try { player.unloadModule('captions'); } catch {} } };
     // Without includeAsr the list leaves out automatic captions, the only English on most videos.
     try { original = player.getOption('captions', 'track'); list = player.getOption('captions', 'tracklist', { includeAsr: true }); }
-    catch { undoRead(); return; }
+    catch { s.nativeLast = 'unreadable'; undoRead(); return; }
     const english = Array.isArray(list) ? list.find(t => t.languageCode === s.english.languageCode && (t.kind === 'asr') === (s.english.kind === 'asr'))
       || list.find(t => /^en(?:[-_]|$)/i.test(t.languageCode || '')) : null;
-    if (!english || (wasOn && !original?.languageCode)) { undoRead(); return; }
+    if (!english || (wasOn && !original?.languageCode)) {
+      s.nativeLast = !english ? `no English in ${Array.isArray(list) ? list.length : 'no'} tracks` : 'no track while on'; undoRead(); return;
+    }
     const sameTrack = original?.languageCode === english.languageCode && original?.kind === english.kind;
-    let done = false, timer, settleTimer, style;
+    let done = false, timedOut = false, timer, settleTimer, style;
     const preferences = savePreferences();
     const finish = (restore = true) => {
       if (done) return; done = true; clearTimeout(timer); clearTimeout(settleTimer);
       scope.removeEventListener?.('click', intent, true); scope.removeEventListener?.('keydown', intent, true);
       style?.remove(); player.removeAttribute?.('data-smart-subtitles-caption-loading');
       s.bootstrap = null;
+      // Why this attempt ended, for diagnosis (live 2026-12-13: a Shorts swipe stayed "Loading" for seconds).
+      s.nativeLast = !restore ? 'viewer' : api.here() !== page ? 'page changed' : s.received ? 'loaded' : timedOut ? 'no request' : 'empty';
       // The viewer chose captions themselves: never toggle them again for this video.
       if (!restore) s.nativeStopped = true;
       // Wait from the end of this attempt, not its start.
@@ -243,7 +252,7 @@
       style.textContent = '[data-smart-subtitles-caption-loading] .ytp-caption-window-container{visibility:hidden!important}';
       player.setAttribute?.('data-smart-subtitles-caption-loading', ''); player.appendChild?.(style);
     }
-    timer = setTimeout(() => finish(), 8000);
+    timer = setTimeout(() => { timedOut = true; finish(); }, 8000);
     try {
       if (wasOn && sameTrack) player.setOption('captions', 'reload', true);
       else player.setOption('captions', 'track', english);

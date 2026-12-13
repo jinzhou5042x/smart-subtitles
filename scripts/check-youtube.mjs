@@ -138,6 +138,14 @@ try {
   await page.keyboard.press('Space'); await page.waitForFunction(() => document.querySelector('video').currentTime === 3 && !document.querySelector('video').paused);
   await page.keyboard.press('Backspace'); await page.waitForFunction(() => document.querySelector('video').currentTime === 0);
   await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { pauseAfterLine: false } }));
+  // Settings → Subtitles: the look reaches the page at once; a value that is not offered is refused, the old one kept.
+  await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { blurTranslation: true, translationColor: 'yellow', originalColor: 'gray', background: 'none' } }));
+  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.look === 'yellow gray none blur', null, { timeout: 5000 });
+  await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { translationColor: 'purple', background: 'url(x)', blurTranslation: 'yes' } }));
+  await page.waitForTimeout(600);
+  assert.equal(await page.locator('#smart-subtitles').getAttribute('data-look'), 'yellow gray none blur');
+  await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { blurTranslation: false, translationColor: 'white', originalColor: 'white', background: 'dark' } }));
+  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.look === 'white white dark', null, { timeout: 5000 });
   await page.locator('#ad').click(); await page.waitForFunction(() => document.querySelector('video').playbackRate === 1);
   // Hidden on the next draw (150 ms), which can come after the speed is reset on a slow runner.
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#smart-subtitles')).display === 'none', null, { timeout: 3000 });

@@ -57,7 +57,10 @@ export const EFFORT_NAMES = { none: 'Off', minimal: 'Minimal', low: 'Low', mediu
 export const effortLabels = (levels, recommended = 'low') => levels.map((level, i) => [level, (EFFORT_NAMES[level] || level)
   + (level === recommended ? ' · recommended' : i === 0 && levels.length > 1 ? ' · fastest' : i === levels.length - 1 && levels.length > 1 ? ' · slowest' : '')]);
 // `target` has no fixed default: the background takes the browser's language (defaultTarget).
-export const DEFAULTS = { enabled: true, provider: 'builtin', concurrency: 4, display: 'both', fontSize: 40, subtitleOffset: 0, playbackRate: 1, pauseAfterLine: false, repeatLine: 1, exportTimestamps: false, exportTranslation: false };
+// Subtitle colors and backings a viewer can choose (Settings → Subtitles); overlay.js has their values.
+export const COLOR_NAMES = { white: 'White', yellow: 'Yellow', cyan: 'Cyan', green: 'Green', gray: 'Gray' };
+export const BACKING_NAMES = { dark: 'Dark', light: 'Light', none: 'None' };
+export const DEFAULTS = { enabled: true, provider: 'builtin', concurrency: 4, display: 'both', blurTranslation: false, translationColor: 'white', originalColor: 'white', background: 'dark', fontSize: 40, subtitleOffset: 0, playbackRate: 1, pauseAfterLine: false, repeatLine: 1, exportTimestamps: false, exportTranslation: false };
 export function endpoint(provider, profile = {}) {
   const preset = PROVIDERS[provider]; if (!preset) throw new Error('Unknown translator');
   const url = new URL(profile.baseUrl || preset.baseUrl);
@@ -70,3 +73,6 @@ export function endpoint(provider, profile = {}) {
   if (preset.hosts && !preset.hosts.some(host => url.hostname.endsWith('.' + host))) throw new Error(`Use the ${preset.short} address from your provider (…${preset.hosts[0]}).`);
   return url.href.replace(/\/$/, '');
 }
+// The DNR API is declared at installation. Only its specific login hosts need consent here.
+// Dynamically granting the API itself can hang updateSessionRules (Chromium issue 551296620).
+export const CHATGPT_PERMISSIONS = { origins: ['https://auth.openai.com/*', 'https://api.openai.com/*', 'http://127.0.0.1/*'] };

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ProfileStore } from '../extension/profiles.js';
-import { createVault } from '../extension/vault.js';
+import { ProfileStore, createVault } from '../extension/profiles.js';
 function storageWith(profiles = {}, session = {}) {
   const storage = {};
   for (const area of ['local', 'session']) storage[area] = { data: area === 'local' ? { profiles } : session, access: null,

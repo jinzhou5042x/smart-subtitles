@@ -69,6 +69,10 @@
     <h2 id="subtitlesHeading">Subtitles</h2>
     <div class="group">
       <div class="item"><label for="display"><span>Show</span><span class="sub" id="displayHint"></span></label><select id="display" class="inline"><option value="both">Translation and original</option><option value="translation">Translation only</option><option value="original">Original only</option></select></div>
+      <div class="item" id="blurRow"><label for="blurTranslation"><span>Hide the translation</span><span class="sub">Blurred until you point at the subtitles, to test your listening.</span></label><span class="switch"><input id="blurTranslation" type="checkbox" role="switch"><span aria-hidden="true"></span></span></div>
+      <div class="item"><label for="translationColor">Translation color</label><select id="translationColor" class="inline"></select></div>
+      <div class="item"><label for="originalColor">Original color</label><select id="originalColor" class="inline"></select></div>
+      <div class="item"><label for="background">Background</label><select id="background" class="inline"></select></div>
       <div class="item"><label for="fontSize">Size</label><div class="range"><button id="fontSizeDown" class="step" type="button" aria-label="Smaller subtitles">−</button><input id="fontSize" type="range" min="18" max="100" step="2"><button id="fontSizeUp" class="step" type="button" aria-label="Larger subtitles">+</button><output id="fontSizeValue" for="fontSize" aria-hidden="true"></output></div></div>
       <figure class="preview" aria-label="Preview of the subtitles on a video">
         <div class="screen" id="preview"></div>

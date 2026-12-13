@@ -5,13 +5,17 @@
   // The size setting is in pixels on a picture 720 pixels high (a 1280 × 720 player); the lines
   // grow and shrink with the picture, as the players' own captions do.
   const REFERENCE_HEIGHT = 720;
-  // A line too long for two rows at its size is made smaller, down to this share of it; below
-  // that it takes a third row instead of becoming unreadable. Both lines shrink together.
-  const MIN_FIT = 0.7;
-  // How much smaller both lines may get so the original fits on one row (owner, 2026-12-12).
-  const ONE_ROW = 0.85;
+  // Each line may take up to three rows at the chosen size (owner, 2026-12-13: "只有3行都放不下的时候，
+  // 才会缩小"; replaces shrinking to keep the original on one row and two rows at most). A line too long
+  // for three rows makes both smaller, down to this share; below that it takes more rows instead of
+  // becoming unreadable. Both lines shrink together.
+  const MAX_ROWS = 3, MIN_FIT = 0.7;
   // How far a click may move and still be a click (it goes to the player) rather than a drag.
   const DRAG_THRESHOLD = 4;
+  // The viewer's colors (Settings → Subtitles), by name; an unknown name is white.
+  const COLORS = { white: '#ffffff', yellow: '#ffe14d', cyan: '#7fe3ff', green: '#9df08a', gray: '#c9ced6' };
+  // How dark the backing behind each line is; 'none' leaves the text on the picture with its shadow.
+  const BACKINGS = { dark: [.62, .56], light: [.32, .28], none: [0, 0] };
   // Fonts per script: each language's own glyph forms (Japanese kanji are not drawn as Chinese).
   const FONTS = {
     base: '"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif',
@@ -77,9 +81,14 @@
 .wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;flex-direction:column;text-align:center;-webkit-font-smoothing:antialiased;pointer-events:none;transition:padding-bottom .18s ease-out}
 .wrap.dragging{transition:none}
 @media (prefers-reduced-motion:reduce){.wrap{transition:none}}
-.line{display:block;text-align:center;max-width:calc(100% - 16px);width:max-content;flex-shrink:0;white-space:normal;text-wrap:balance;overflow-wrap:break-word;hyphens:manual;unicode-bidi:plaintext;line-height:1.22;border-radius:.22em;padding:.1em .5em .14em;color:#fff;font-size:var(--subtitle-size,26px);font-weight:600;letter-spacing:.005em;background:rgba(10,12,16,.62);box-shadow:0 .08em .5em rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.06);text-shadow:0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.7);forced-color-adjust:none;user-select:none}
-@media (prefers-reduced-transparency:no-preference){.line{background:rgba(10,12,16,.56);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}}
-.original{color:rgba(255,255,255,.94);margin-top:calc(var(--subtitle-size,26px)*.3)}
+.line{display:block;text-align:center;max-width:calc(100% - 16px);width:max-content;flex-shrink:0;white-space:normal;text-wrap:balance;overflow-wrap:break-word;hyphens:manual;unicode-bidi:plaintext;line-height:1.22;border-radius:.22em;padding:.1em .5em .14em;color:var(--translated-color,#fff);font-size:var(--subtitle-size,26px);font-weight:600;letter-spacing:.005em;background:rgba(10,12,16,var(--backing,.62));box-shadow:0 .08em .5em rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.06);text-shadow:0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.7);forced-color-adjust:none;user-select:none}
+@media (prefers-reduced-transparency:no-preference){.line{background:rgba(10,12,16,var(--backing-soft,.56));-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}}
+.bare .line{box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;text-shadow:0 0 2px #000,0 0 3px #000,0 1px 4px rgba(0,0,0,.9)}
+/* Blurred until the pointer is over the subtitles (Settings → Subtitles → Translation). */
+.veiled .line:not(.original){filter:blur(.3em);transition:filter .12s}
+.veiled.reveal .line:not(.original),.veiled.shown .line:not(.original),.veiled.dragging .line:not(.original){filter:none}
+@media (prefers-reduced-motion:reduce){.veiled .line{transition:none}}
+.original{color:var(--original-color,rgba(255,255,255,.94));margin-top:calc(var(--subtitle-size,26px)*.3)}
 .line:empty{display:none}
 .sep{margin:0 .38em;font-weight:300;opacity:.55}
 .dragging .line{box-shadow:0 .08em .5em rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.06),0 0 0 2px rgba(47,194,125,.75)}
@@ -98,15 +107,29 @@
     const onLine = e => host.style.display !== 'none' && [translatedLine, originalLine].some(line => {
       const r = line.getBoundingClientRect(); return r.width && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
     });
+    // Anywhere over the block of lines, the gap between them included, with a little margin.
+    // Where the pointer was last (a still pointer must reveal or hide as lines come and go under it).
+    let pointer = null;
+    const overLines = e => {
+      if (!e || host.style.display === 'none') return false;
+      const boxes = [translatedLine, originalLine].map(line => line.getBoundingClientRect()).filter(r => r.width);
+      if (!boxes.length) return false;
+      const m = 8, left = Math.min(...boxes.map(r => r.left)) - m, right = Math.max(...boxes.map(r => r.right)) + m;
+      const top = Math.min(...boxes.map(r => r.top)) - m, bottom = Math.max(...boxes.map(r => r.bottom)) + m;
+      return e.clientX >= left && e.clientX <= right && e.clientY >= top && e.clientY <= bottom;
+    };
     const listeners = {
       pointerdown: e => { if (e.button === 0 && e.isPrimary && last && onLine(e)) drag = { y: e.clientY, from: position, at: position, moving: false, id: e.pointerId }; },
       pointermove: e => {
+        // A blurred translation shows while the pointer is over the lines.
+        if (e.pointerType === 'mouse') { pointer = { clientX: e.clientX, clientY: e.clientY }; if (wrap.classList.contains('veiled')) wrap.classList.toggle('reveal', overLines(e)); }
         if (!drag || e.pointerId !== drag.id) return;
         if (!drag.moving && Math.abs(e.clientY - drag.y) < DRAG_THRESHOLD) return;
         drag.moving = true; wrap.classList.add('dragging');
         e.preventDefault(); e.stopPropagation();
         drag.at = clamp(drag.from + (drag.y - e.clientY) / Math.max(1, last?.rect.height || 1)); if (last) draw(last);
       },
+      pointerout: e => { if (!e.relatedTarget && e.pointerType === 'mouse') { pointer = null; wrap.classList.remove('reveal'); } },
       pointerup: e => end(e), pointercancel: e => end(e),
       // The click that ends a drag is not a click on the player.
       click: e => { if (Date.now() < suppressClick) { e.preventDefault(); e.stopImmediatePropagation(); } },
@@ -114,6 +137,11 @@
     function end(e) {
       if (!drag || e.pointerId !== drag.id) return;
       const moved = drag.moving; position = moved ? drag.at : position; drag = null; wrap.classList.remove('dragging');
+      // A touch screen has no pointer to hover with: a tap on the lines shows or hides a blurred translation,
+      // and that tap does not reach the player.
+      if (!moved && e.type === 'pointerup' && e.pointerType !== 'mouse' && wrap.classList.contains('veiled')) {
+        wrap.classList.toggle('shown'); e.stopPropagation(); suppressClick = Date.now() + 400; return;
+      }
       if (!moved) return;
       e.stopPropagation(); suppressClick = Date.now() + 400;
       if (last) draw(last);
@@ -121,20 +149,20 @@
     }
     for (const [type, listener] of Object.entries(listeners)) window.addEventListener(type, listener, true);
 
-    // Each line at the chosen size. The original goes on one row where a slightly smaller size
-    // (not below ONE_ROW) allows it; a line that needs more than two rows makes both smaller (not
+    // Each line at the chosen size; a line that needs more than MAX_ROWS rows makes both smaller (not
     // below MIN_FIT). Both lines always change by the same factor, so the pair stays in
     // proportion. Measured only when the text, size or width changes.
     let fitted = '';
-    function fit(size, width) {
-      const key = JSON.stringify([translatedLine.shown, originalLine.shown, Math.round(size * 2) / 2, Math.round(width)]);
+    function fit(size, width, room) {
+      const key = JSON.stringify([translatedLine.shown, originalLine.shown, Math.round(size * 2) / 2, Math.round(width), Math.round(room)]);
       if (fitted === key) return;
       fitted = key;
       const lines = [translatedLine, originalLine].filter(line => line.textContent);
       for (const line of [translatedLine, originalLine]) line.style.width = '';
       const set = px => { host.style.setProperty('--subtitle-size', `${Math.max(12, px)}px`); };
-      const fits = () => lines.every(line => rowsOf(line) <= 2);
-      const oneRow = () => !originalLine.textContent || rowsOf(originalLine) <= 1;
+      // The block's height from the top of the first line to the bottom of the last.
+      const tall = () => { const boxes = lines.map(line => line.getBoundingClientRect()); return Math.max(...boxes.map(r => r.bottom)) - Math.min(...boxes.map(r => r.top)); };
+      const fits = () => lines.every(line => rowsOf(line) <= MAX_ROWS) && tall() <= room;
       // The largest size from low to high at which test() holds, or null.
       const largest = (low, high, test) => {
         set(low); if (!test()) return null;
@@ -144,8 +172,12 @@
       set(size);
       // Not laid out (hidden player): measure again on the next draw.
       if (lines.some(line => !Number.isFinite(rowsOf(line)))) { fitted = ''; return; }
-      if (!oneRow()) { const one = largest(size * ONE_ROW, size, () => oneRow() && fits()); if (one !== null) { set(one); hug(lines); return; } set(size); }
-      if (!fits()) { const smaller = largest(size * MIN_FIT, size, fits); set(smaller ?? size * MIN_FIT); }
+      if (!fits()) {
+        const smaller = largest(size * MIN_FIT, size, fits);
+        set(smaller ?? size * MIN_FIT);
+        // Even more rows at the smallest share must stay inside the picture: smaller still, then (not below 12 px).
+        if (smaller === null && tall() > room) set(largest(12, size * MIN_FIT, () => tall() <= room) ?? 12);
+      }
       hug(lines);
     }
     // A wrapped block keeps the full width it wrapped at; narrow each backing to its widest row,
@@ -176,19 +208,30 @@
       last = view;
       const { parent, rect } = view, scale = rect.height / REFERENCE_HEIGHT;
       const size = Math.max(12, (Number(view.size) || 40) * scale);
+      const colors = view.colors || {}, backing = BACKINGS[colors.background] || BACKINGS.dark;
+      host.style.setProperty('--translated-color', COLORS[colors.translation] || COLORS.white);
+      host.style.setProperty('--original-color', colors.original && colors.original !== 'white' ? COLORS[colors.original] || COLORS.white : 'rgba(255,255,255,.94)');
+      host.style.setProperty('--backing', String(backing[0])); host.style.setProperty('--backing-soft', String(backing[1]));
+      wrap.classList.toggle('bare', !backing[0]);
+      if (!view.veil) wrap.classList.remove('veiled', 'reveal', 'shown'); else wrap.classList.add('veiled');
       if (parent && parent instanceof HTMLVideoElement === false && host.parentNode !== parent) parent.append(host);
       host.style.setProperty('--badge-size', `${Math.max(12, size * 0.45)}px`);
-      wrap.style.paddingBottom = `${Math.max(16, rect.height * 0.07) + (view.lift || 0) + (drag?.moving ? drag.at : position) * rect.height}px`;
+      const below = Math.max(16, rect.height * 0.07) + (view.lift || 0) + (drag?.moving ? drag.at : position) * rect.height;
+      wrap.style.paddingBottom = `${below}px`;
       Object.assign(host.style, { display: 'block', left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px' });
       if (translatedLine.lang !== (view.lang || '')) { translatedLine.lang = view.lang || ''; translatedLine.style.fontFamily = fontFor(view.lang); fitted = ''; }
       originalLine.style.fontFamily = fontFor('en');
       show(translatedLine, rows(view.translated)); show(originalLine, rows(view.original));
-      fit(size, rect.width);
+      // Room above the lines' bottom edge, less a margin at the top and the notice above them.
+      fit(size, rect.width, rect.height - below - Math.max(8, rect.height * 0.03) - (view.notice ? size * 1.6 : 0));
+      if (wrap.classList.contains('veiled') && pointer) wrap.classList.toggle('reveal', overLines(pointer));
       if (badge.textContent !== (view.notice || '')) badge.textContent = view.notice || '';
     }
     return {
       draw,
       hide() { host.style.display = 'none'; },
+      // A blurred translation shown or blurred again by a key (H); false when nothing is blurred.
+      toggleShown() { if (!wrap.classList.contains('veiled')) return null; return wrap.classList.toggle('shown'); },
       remove() { host.remove(); for (const [type, listener] of Object.entries(listeners)) window.removeEventListener(type, listener, true); },
       // The stored position; ignored while the viewer is dragging.
       set position(value) { if (!drag?.moving) position = clamp(value); },
@@ -197,5 +240,5 @@
       describe(facts) { for (const [key, value] of Object.entries(facts)) { const text = value == null ? '' : String(value); if (host.dataset[key] !== text) host.dataset[key] = text; } }
     };
   }
-  scope.SubtitleOverlay = { createOverlay, REFERENCE_HEIGHT, rows };
+  scope.SubtitleOverlay = { createOverlay, REFERENCE_HEIGHT, rows, COLORS, BACKINGS };
 })(globalThis);

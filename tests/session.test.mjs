@@ -6,7 +6,7 @@ const cues = Array.from({ length: 600 }, (_, i) => ({ id: `c${i}`, text: `Line $
 const segments = cues => cues.map(c => ({ sourceIds: [c.id], text: `Translated ${c.text}`, start: c.start, end: c.end }));
 // The viewer at the start (at), with the paid limit out of the way (position: how far they have
 // watched): these tests are about the queue itself.
-const where = { session: 'video-one', title: 'Test', position: 1e6, at: -5 }; // just before the first line
+const where = { session: 'video-one', title: 'Test', position: 1e6, at: -10 }; // before the first line, further than a line due soon (SOON)
 function setup(handler) { const asked = []; let serial = 0, clock = 0; const session = new TranslationSession({ id: () => String(++serial), now: () => clock, send: async m => { asked.push(m); if (['cancel', 'ping'].includes(m.type)) return {}; return handler(m); } }); session.use(cues); session.configure({ provider: 'google', target: 'zh-CN', enabled: true, concurrency: 1 }); return { session, asked, advance: (ms = 1000) => { clock += ms; } }; }
 test('a video watched from the start is translated from its first line', async () => {
  const { session, asked } = setup(m => ({ segments: segments(m.request.cues) }));
@@ -146,7 +146,7 @@ test('a translator broken for every line follows the bounded retries and then wa
     calls++; throw Object.assign(new Error('The model returned invalid JSON.'), { code: 'subtitle_response_invalid', diagnostic: { reason: 'invalid_json' } });
   } });
   session.use(lines(['One sentence.', 'Another one.', 'A third.', 'A fourth.', 'A fifth.'])); session.configure({ provider: 'claude', target: 'zh-CN', enabled: true, concurrency: 1 });
-  for (let i = 0; i < 40; i++) { await session.run({ session: 'v', title: '' }); clock += 70000; }
+  for (let i = 0; i < 40; i++) { await session.run({ session: 'v', title: '', position: -10, at: -10 }); clock += 70000; }
   assert.match(session.error, /invalid JSON/); assert.equal(session.skipped.size, 3, 'three lines left in English, then it stops');
   assert.ok(calls <= 14, `never unbounded: ${calls} calls`);
 });
@@ -347,6 +347,7 @@ test('lines the viewer waits on show Chrome translation until the paid one answe
   assert.equal(quickAsked.length, 1, 'the batches after it go to the paid translator alone');
   session.use(cues); assert.equal(session.quick.size, 0, 'a new track starts without stand-ins');
 });
+
 test('a line without text is never part of a batch', async () => {
   const sent = []; let serial = 0;
   const session = new TranslationSession({ id: () => String(++serial), now: () => 0, send: async m => { if (m.type === 'translateWindow') { sent.push(...m.request.cues); return { segments: segments(m.request.cues) }; } return {}; } });
@@ -354,4 +355,51 @@ test('a line without text is never part of a batch', async () => {
   session.configure({ provider: 'claude', target: 'zh-CN', enabled: true, concurrency: 1 });
   await session.run({ ...where, position: 0, at: 0 });
   assert.deepEqual(sent.map(c => c.id), ['a', 'c']);
+});
+test('opened in a pause between lines, the next line due soon is a short batch with the stand-in', async () => {
+  const quickAsked = [], sizes = []; let serial = 0;
+  const builtin = { close() {}, async quick(list) { quickAsked.push(list.length); } };
+  const session = new TranslationSession({ id: () => String(++serial), now: () => 0, builtin, send: async m => { if (m.type === 'translateWindow') { sizes.push(m.request.cues.length); return { segments: segments(m.request.cues) }; } return {}; } });
+  // Lines 8 s apart: at 6 s nothing is on screen and the next line starts in 4 s.
+  session.use(Array.from({ length: 40 }, (_, i) => ({ id: `g${i}`, text: `Line ${i}`, start: i * 10, end: i * 10 + 2 })));
+  session.configure({ provider: 'claude', target: 'zh-CN', enabled: true, concurrency: 1 });
+  await session.run({ ...where, position: 6, at: 6 });
+  assert.ok(sizes[0] <= 4); assert.equal(quickAsked.length, 1, 'the line due in 4 s is waited on');
+});
+test('a translator that is behind never goes beyond the requests at once for a line due soon, only for the line on screen', async () => {
+  let serial = 0, out = 0, most = 0; const hold = [];
+  const session = new TranslationSession({ id: () => String(++serial), now: () => 0, send: m => m.type === 'translateWindow'
+    ? (out++, most = Math.max(most, out), new Promise(resolve => hold.push(() => { out--; resolve({ segments: segments(m.request.cues) }); }))) : Promise.resolve({}) });
+  const spaced = Array.from({ length: 200 }, (_, i) => ({ id: `s${i}`, text: `Line ${i}`, start: i * 6, end: i * 6 + 2 }));
+  session.use(spaced); session.configure({ provider: 'claude', target: 'zh-CN', enabled: true, concurrency: 2 });
+  try {
+  void session.run({ ...where, position: 0, at: 0 }); await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(most, 2, 'two at once');
+  // The viewer moves on to a pause before a line due in 4 s that nobody has: not one request more.
+  void session.run({ ...where, position: 200, at: 200 }); await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(most, 2, 'a line due soon waits for a free slot');
+  // The viewer seeks to a line on screen: that one goes at once as one request more.
+  void session.run({ ...where, position: 601, at: 601 }); await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(most, 3, 'the line on screen goes at once');
+  } finally { while (hold.length) hold.shift()(); }
+});
+test('a network failure right after a rate limit waits and goes on (it once stopped translation for good)', async () => {
+  let call = 0;
+  const { session, advance } = setup(m => { call++; if (call === 1) throw Object.assign(new Error('Busy'), { code: 'rate_limited', diagnostic: { retryAfter: 2 } }); if (call === 2) throw Object.assign(new Error('Network down'), { code: 'network' }); return { segments: segments(m.request.cues) }; });
+  session.configure({ provider: 'google', target: 'zh-CN', enabled: true, concurrency: 2 });
+  await session.run(where);
+  await session.run(where);
+  assert.ok(Number.isFinite(session.retryAt), `retryAt ${session.retryAt}`);
+  advance(4000); await session.run(where);
+  assert.ok(session.translated > 0, 'translation went on');
+});
+test('seeks in a row never put more than one request beyond the requests at once', async () => {
+  let serial = 0, out = 0, most = 0; const hold = [];
+  const session = new TranslationSession({ id: () => String(++serial), now: () => 0, send: m => m.type === 'translateWindow'
+    ? (out++, most = Math.max(most, out), new Promise(resolve => hold.push(() => { out--; resolve({ segments: segments(m.request.cues) }); }))) : Promise.resolve({}) });
+  session.use(cues); session.configure({ provider: 'claude', target: 'zh-CN', enabled: true, concurrency: 1 });
+  try {
+    for (const at of [0, 300, 600, 900, 1200]) { void session.run({ ...where, position: at, at }); await new Promise(resolve => setTimeout(resolve, 0)); }
+    assert.equal(most, 2);
+  } finally { while (hold.length) hold.shift()(); }
 });

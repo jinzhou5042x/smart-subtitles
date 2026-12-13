@@ -21,6 +21,8 @@
   // Behind the viewer only the last 3 minutes are filled in (owner, 2026-12-12): a part jumped over is
   // not paid for; it is translated if the viewer goes back to it.
   const BEFORE = 8, AFTER = 4, AHEAD = 600, BACK = 180, FIRST = 4, CONCURRENCY = 4;
+  // How soon the next line must come to count as waited on (seconds).
+  const SOON = 5;
   // The next lines to translate: from the line on screen at `at` (title seconds; a line counts for
   // `linger` s after it ends, as the overlay keeps it up) on, else from the first untranslated line
   // before it. `until`: a first line starting later waits (a paid translator's limit); the batch
@@ -108,13 +110,18 @@
       while (!this.error && this.now() >= this.retryAt) {
         if (this.running >= slots && !extra) break;
         let window = nextWindow(this.cues, taken, this.limit, at, until, linger, paid ? BACK : Infinity);
-        // The batch starts with the line on screen (just opened, or after a seek): the viewer is
-        // waiting for it, so a short batch answers sooner; the batches after it are full.
-        const onScreen = paid && window[0] && window[0].start <= at + 1 && window[0].end + linger > at;
-        if (onScreen) window = window.slice(0, FIRST);
+        // The batch starts with the line on screen, or the next one within a few seconds (just opened, or after a
+        // seek, maybe in a pause between lines): the viewer is waiting for it, so a short batch answers sooner;
+        // the batches after it are full. (Live 2026-12-13: Netflix resumed in a gap, and its first batch went full.)
+        const waited = paid && window[0] && window[0].start <= at + SOON && window[0].end + linger > at;
+        // Only the line on screen itself may go beyond the requests at once (a translator that is behind
+        // must not send more requests than the setting allows).
+        const onScreen = waited && window[0].start <= at + 1;
+        if (waited) window = window.slice(0, FIRST);
         if (!window.length) break;
-        if (this.running >= slots) { if (!onScreen) break; extra = 0; }
-        launched.push(this.#send(window, { session, title }, onScreen));
+        // One more at most in all: seeks in a row do not pile up requests.
+        if (this.running >= slots) { if (!onScreen || this.running > slots) break; extra = 0; }
+        launched.push(this.#send(window, { session, title }, waited));
       }
       // Ahead: nothing to send and nothing out, while lines are left (past the paid limit).
       this.ahead = !this.running && !launched.length && this.cues.some(c => !this.lines.has(c.id) && !this.skipped.has(c.id));
@@ -176,7 +183,9 @@
           this.limit = Math.max(1, Math.min(this.limit, window.length) >> 1); this.interrupted = 'Retrying translation in smaller parts…'; this.retryAt = this.now() + 250; return;
         }
         // Several batches out fail together (the connection dropped): counted once.
-        if (!this.interrupted || this.now() >= this.retryAt) this.attempts++;
+        // (Counted always when none is counted yet: after a rate limit or a smaller batch, `interrupted` is set
+        // with no attempt, and RETRY_PAUSES[-1] made the wait NaN, which stopped translation for good.)
+        if (!this.attempts || !this.interrupted || this.now() >= this.retryAt) this.attempts++;
         // What only the viewer can fix (a key, a sign-in, a quota, a language pack) waits for them.
         if (!e.needsUser && this.attempts <= RETRY_PAUSES.length) { this.interrupted = e.message; this.retryAt = Math.max(this.retryAt, this.now() + RETRY_PAUSES[this.attempts - 1]); }
         else { this.interrupted = ''; this.error = e.message; this.needsUser = !!e.needsUser; }

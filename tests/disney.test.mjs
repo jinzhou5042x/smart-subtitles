@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import '../extension/sites.js';
-import { readSubtitleResource } from '../extension/subtitle-resource.js';
+import { readSubtitleResource } from '../extension/network.js';
 
 const sites = globalThis.SubtitleSites;
 // The player layer as the page loads it: the contract, then one adapter per service.

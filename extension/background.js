@@ -1,13 +1,11 @@
 import './languages.js';
 import './sites.js';
-import { readSubtitleResource } from './subtitle-resource.js';
-import { DEFAULTS, PROVIDERS, endpoint, effortFor } from './translators.js';
+import { readSubtitleResource } from './network.js';
+import { DEFAULTS, PROVIDERS, COLOR_NAMES, BACKING_NAMES, endpoint, effortFor } from './translators.js';
 import { validateWindow, validateSegments, cacheKeys, translateRemote } from './translation.js';
-import { readCache, cacheStats } from './cache.js';
-import { restoreTrack, saveTrackLines, clearTrack, clearTrackCache, checkTrackStorage } from './track-cache.js';
+import { readCache, cacheStats, restoreTrack, saveTrackLines, clearTrack, clearTrackCache, checkTrackStorage } from './cache.js';
 import { chatgpt, beginLogin, finishLogin, clearLoginRule, loginStatus, cancelLogin, focusLogin } from './chatgpt-connection.js';
-import { ProfileStore } from './profiles.js';
-import { createVault, browserKey } from './vault.js';
+import { ProfileStore, createVault, browserKey } from './profiles.js';
 
 const profileStore = new ProfileStore(chrome.storage, createVault(browserKey));
 const active = new Map();
@@ -99,6 +97,10 @@ async function saveSettings({ settings: changes = {} }) {
     if (Number.isFinite(changes.fontSize)) next.fontSize = Math.max(18, Math.min(100, Math.round(changes.fontSize)));
     // What is shown: both lines, the translation only, or the original only (nothing is translated).
     if (['both', 'translation', 'original'].includes(changes.display)) next.display = changes.display;
+    // The translation blurred until the pointer is over the subtitles; the lines' colors and backing.
+    if (typeof changes.blurTranslation === 'boolean') next.blurTranslation = changes.blurTranslation;
+    for (const key of ['translationColor', 'originalColor']) if (Object.hasOwn(COLOR_NAMES, changes[key] ?? '')) next[key] = changes[key];
+    if (Object.hasOwn(BACKING_NAMES, changes.background ?? '')) next.background = changes.background;
     // Requests a paid translator may have out at once (1–8).
     if (Number.isFinite(changes.concurrency)) next.concurrency = Math.max(1, Math.min(8, Math.round(changes.concurrency)));
     // Height above the bottom, a fraction of the picture (0 = the bottom): dragging the preview in

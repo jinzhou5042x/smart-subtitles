@@ -24,7 +24,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run check:browser
       - run: npm run check:layout
-      - run: npm run check:chatgpt
+      - run: npm run check:overlay
       - run: npm run package
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
@@ -36,7 +36,12 @@ jobs:
             if (tag !== `v${version}`) throw new Error('Tag and extension versions differ');
             const name = `smart-subtitles-${version}.zip`;
             const data = fs.readFileSync(`dist/store/${name}`);
-            const body = `All translators now connect from the Chrome extension. No companion app, Node.js installation, terminal commands or native messaging.\n\n- Browser translation remains the default.\n- ChatGPT subscription: choose **Continue with ChatGPT** in Settings. Credentials stay in memory; sign in again after fully quitting Chrome. Account eligibility and limits are determined by OpenAI.\n- Google Cloud and other API providers connect directly using your own key.\n- Subtitles still translate in order from the beginning; seeking does not reorder the queue.\n\nThis ZIP is the same extension package for Windows, macOS and Linux, for store upload or developer-mode installation. This GitHub release does not update the Chrome Web Store listing.\n\n[User guide](https://github.com/jinzhou5042x/smart-subtitles#readme)`;
+            // What changed: the annotated tag's message (git tag -a vX.Y.Z -m "..."), else the tagged commit's.
+            const { data: ref } = await github.rest.git.getRef({ ...context.repo, ref: `tags/${tag}` });
+            const notes = ref.object.type === 'tag'
+              ? (await github.rest.git.getTag({ ...context.repo, tag_sha: ref.object.sha })).data.message
+              : (await github.rest.git.getCommit({ ...context.repo, commit_sha: ref.object.sha })).data.message;
+            const body = `${notes.trim()}\n\nThis ZIP is the same extension package for Windows, macOS and Linux, for store upload or developer-mode installation. This GitHub release does not update the Chrome Web Store listing.\n\n[User guide](https://github.com/jinzhou5042x/smart-subtitles#readme)`;
             const {data: release} = await github.rest.repos.createRelease({...context.repo, tag_name: tag, name: `Smart Subtitles ${version}`, body, draft: true});
             await github.rest.repos.uploadReleaseAsset({...context.repo, release_id: release.id, name, data});
             await github.rest.repos.uploadReleaseAsset({...context.repo, release_id: release.id, name: name + '.sha256.txt', data: Buffer.from(crypto.createHash('sha256').update(data).digest('hex') + '  ' + name + '\n')});

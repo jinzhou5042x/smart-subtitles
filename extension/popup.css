@@ -60,6 +60,8 @@ button,.button{display:inline-block;font:inherit;font-size:13px;font-weight:600;
 .secondary:hover:not(:disabled){background:var(--hover)}
 button:active:not(:disabled),.button:active{transform:translateY(1px)}
 button:disabled{opacity:.6;cursor:default}
+/* While it asks, the card shows only its status and the question, so the popup stays within 600 px. */
+.card:has(.confirm:not([hidden])) :is(#track,#detail,.card-action){display:none}
 .confirm{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .confirm p{font-size:13px}
 .confirm-actions{display:flex;gap:8px;margin-top:8px}

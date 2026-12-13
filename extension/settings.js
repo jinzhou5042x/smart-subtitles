@@ -1,8 +1,7 @@
 import { $, call, settingsWrites, fillLanguages, bindRange, showRange } from './ui.js';
-import { PROVIDERS, KINDS, endpoint, effortsOf, effortFor, effortLabels, EFFORT_NAMES, modelInfo } from './translators.js';
+import { CHATGPT_PERMISSIONS, PROVIDERS, KINDS, COLOR_NAMES, BACKING_NAMES, endpoint, effortsOf, effortFor, effortLabels, EFFORT_NAMES, modelInfo } from './translators.js';
 import './sites.js';
-import { CHATGPT_PERMISSIONS } from './chatgpt-permissions.js';
-import { withDeadline } from './async.js';
+import { withDeadline } from './network.js';
 import { cacheFolder, setCacheFolder } from './cache.js';
 // Kinds of translator, each with its providers, all from the registry in translators.js.
 // Every API provider shares one setup form; other kinds have a setup per provider.
@@ -392,6 +391,16 @@ $('display').onchange = () => run(async () => {
   preferences = await call({ type: 'saveSettings', settings: { display: $('display').value } });
   renderSubtitles(); return DISPLAY[preferences.display][1];
 }, { out: $('subtitlesResult') });
+// Hide the translation, and the lines' colors: saved at once, shown in the preview.
+for (const [id, names] of [['translationColor', COLOR_NAMES], ['originalColor', COLOR_NAMES], ['background', BACKING_NAMES]])
+  $(id).replaceChildren(...Object.entries(names).map(([value, name]) => new Option(name, value)));
+const LOOKS = { translationColor: v => `Translations in ${COLOR_NAMES[v].toLowerCase()}.`, originalColor: v => `The original in ${COLOR_NAMES[v].toLowerCase()}.`,
+  background: v => v === 'none' ? 'No background behind the lines.' : `${BACKING_NAMES[v]} background behind the lines.`,
+  blurTranslation: v => v ? 'The translation is blurred until you point at the subtitles.' : 'The translation is always shown.' };
+for (const id of Object.keys(LOOKS)) $(id).onchange = () => run(async () => {
+  const value = id === 'blurTranslation' ? $(id).checked : $(id).value;
+  preferences = await call({ type: 'saveSettings', settings: { [id]: value } }); renderSubtitles(); return LOOKS[id](preferences[id]);
+}, { out: $('subtitlesResult') });
 bindRange('fontSize', next => { preferences = next; }, e => say(e.message, 'error', $('subtitlesResult')));
 for (const id of ['fontSize', 'fontSizeDown', 'fontSizeUp']) $(id).addEventListener(id === 'fontSize' ? 'input' : 'click', () => { say('', '', $('subtitlesResult')); renderPreview(); });
 $('resetPosition').onclick = () => run(async () => {
@@ -413,13 +422,19 @@ function renderPreview() {
   }, { out: $('subtitlesResult') }) });
   preview.position = preferences.subtitleOffset || 0;
   preview.draw({ parent: screen, rect: { left: 0, top: 0, width: screen.clientWidth, height: screen.clientHeight, right: screen.clientWidth, bottom: screen.clientHeight },
-    size, lang: preferences.target || '', lift: 0,
+    size, lang: preferences.target || '', lift: 0, veil: !!preferences.blurTranslation,
+    colors: { translation: preferences.translationColor, original: preferences.originalColor, background: preferences.background },
     translated: show === 'original' ? '' : language?.sample || english, original: show === 'translation' ? '' : english });
 }
 new ResizeObserver(() => renderPreview()).observe($('preview'));
 function renderSubtitles() {
   if (document.activeElement !== $('target')) $('target').value = preferences.target;
   if (document.activeElement !== $('display')) $('display').value = preferences.display || 'both';
+  for (const id of ['translationColor', 'originalColor', 'background']) if (document.activeElement !== $(id)) $(id).value = preferences[id] || (id === 'background' ? 'dark' : 'white');
+  $('blurTranslation').checked = !!preferences.blurTranslation;
+  // Nothing to hide or color when only the original is shown.
+  $('blurRow').hidden = $('translationColor').closest('.item').hidden = preferences.display === 'original';
+  $('originalColor').closest('.item').hidden = preferences.display === 'translation';
   if (document.activeElement !== $('concurrency')) $('concurrency').value = String(preferences.concurrency || 4);
   $('displayHint').textContent = DISPLAY[preferences.display || 'both'][0];
   showRange('fontSize', preferences.fontSize);

@@ -158,3 +158,4 @@ test('lyrics left in English are not taken for an untranslated line', async () =
   const reply = JSON.stringify({ segments: [{ id: 'a', text: '♪ I will follow you into the dark ♪' }, { id: 'b', text: '¿Adónde vas esta noche?' }] });
   assert.equal(parseModelSegments(reply, lines, 'es').length, 2);
 });
+

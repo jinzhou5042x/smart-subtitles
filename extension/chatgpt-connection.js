@@ -1,6 +1,6 @@
 // Browser integration only. The worker owns OAuth, JWT validation, token renewal and inference.
-import { CHATGPT_PERMISSIONS } from './chatgpt-permissions.js';
-import { withDeadline } from './async.js';
+import { CHATGPT_PERMISSIONS } from './translators.js';
+import { withDeadline } from './network.js';
 const RULE_BASE = 100000, LOGIN_ALARM = 'chatgpt-sign-in-expired';
 let creating, initialized = false, starting = null, loginError = '';
 const stopped = () => Object.assign(new Error('The ChatGPT connection stopped. Sign in again.'), { needsUser: true });

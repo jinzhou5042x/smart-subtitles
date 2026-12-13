@@ -236,6 +236,23 @@ test('on Shorts a CC button not drawn yet is looked for again soon, and is not s
   assert.deepEqual(f.nativeCalls.slice(before, before + 1), ['track'], 'asked without waiting for the next scan');
 });
 
+test('a swipe while the last video waits 3 s to retry is checked at once, and a CC button drawn after 5 s still counts as loading', async () => {
+  let ready = false;
+  const f = await captureFixture({ native: true, shorts: true, nativeReply: () => ready ? captions : '' });
+  f.location.pathname = '/shorts/' + videoId; f.location.search = '';
+  f.intervals.forEach(fn => fn()); await f.settle();
+  await new Promise(resolve => setTimeout(resolve, 1600)); await f.settle(); // empty: the last video now waits 3 s
+  const before = f.nativeCalls.length; assert.ok(before >= 1);
+  ready = true; f.showButton(false); f.location.pathname = '/shorts/' + nextId;
+  f.intervals.forEach(fn => fn()); await f.settle();
+  f.advance(5000); await new Promise(resolve => setTimeout(resolve, 150)); await f.settle();
+  assert.equal(f.nativeCalls.length, before);
+  assert.equal(f.lastState().detail.nativeLoad.pending, true, 'Loading, not Could not read');
+  f.showButton(true);
+  await new Promise(resolve => setTimeout(resolve, 250)); await f.settle();
+  assert.deepEqual(f.nativeCalls.slice(before, before + 1), ['track'], 'not held back by the wait of the last video');
+});
+
 test('the next native attempt goes as soon as its wait is over, without waiting for a scan', async () => {
   let ready = false;
   const f = await captureFixture({ native: true, nativeReply: () => ready ? captions : '' });
@@ -398,4 +415,12 @@ test('native loading leaves YouTube\'s saved caption choice as the viewer set it
   kept.intervals.forEach(fn => fn()); kept.turnCaptionsOff(); await kept.settle();
   await new Promise(resolve => setTimeout(resolve, 1700));
   assert.equal(kept.stored.get('yt-player-caption-persistence'), '{"data":"true"}', 'after the viewer\'s own click, the extension does not overwrite their choice');
+});
+test('on a watch page a CC button that never comes stops counting as loading after 3 s (an embed may have none)', async () => {
+  const f = await captureFixture({ native: true });
+  f.showButton(false); f.location.search = '?v=' + nextId;
+  f.intervals.forEach(fn => fn()); await f.settle();
+  assert.equal(f.lastState().detail.nativeLoad.pending, true);
+  f.advance(3500); f.intervals.forEach(fn => fn()); await f.settle();
+  assert.equal(f.lastState().detail.nativeLoad.pending, false, 'Could not read, with Retry');
 });
