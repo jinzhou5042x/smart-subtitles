@@ -22,3 +22,11 @@ test('TTML rejects unsupported timing rather than displaying incorrect subtitles
   assert.throws(() => parse(element('tt', {}, [element('body', { timeContainer: 'seq' })])));
   assert.throws(() => parse(element('tt', {}, [element('body', {}, [element('p', {}, [text('Untimed')])])])));
 });
+test('a TTML line that is only a sound label is left out, not kept empty (Netflix, live 2026-12-13)', () => {
+  const root = element('tt', {}, [element('body', {}, [element('div', {}, [
+    element('p', { begin: '1s', end: '2s' }, [text('[music playing]')]),
+    element('p', { begin: '3s', end: '4s' }, [text('♪')]),
+    element('p', { begin: '5s', end: '6s' }, [text('[sighs] Fine.')]),
+  ])])]);
+  const cues = parse(root); assert.deepEqual(cues.map(c => c.text), ['Fine.']); assert.ok(cues.every(c => c.text.trim()));
+});

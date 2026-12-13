@@ -72,7 +72,8 @@
     // The browser's translator (and a language pack it is downloading) outlives a reset: it closes
     // itself when the language changes.
     reset() { this.cancel(); this.clear(); }
-    use(cues) { this.reset(); this.cues = cues; }
+    // A line without text cannot be translated, and the background refuses a batch holding one.
+    use(cues) { this.reset(); this.cues = cues.filter(cue => cue.text?.trim()); }
     retry() { this.forgetFailure(); this.retryAt = 0; }
     get translated() { return this.lines.size; }
     apply(segments) { for (const segment of segments || []) for (const id of segment.sourceIds) this.lines.set(id, segment); this.settle(); }

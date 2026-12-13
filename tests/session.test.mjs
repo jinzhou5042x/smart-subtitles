@@ -347,3 +347,11 @@ test('lines the viewer waits on show Chrome translation until the paid one answe
   assert.equal(quickAsked.length, 1, 'the batches after it go to the paid translator alone');
   session.use(cues); assert.equal(session.quick.size, 0, 'a new track starts without stand-ins');
 });
+test('a line without text is never part of a batch', async () => {
+  const sent = []; let serial = 0;
+  const session = new TranslationSession({ id: () => String(++serial), now: () => 0, send: async m => { if (m.type === 'translateWindow') { sent.push(...m.request.cues); return { segments: segments(m.request.cues) }; } return {}; } });
+  session.use([{ id: 'a', start: 0, end: 1, text: 'Hi.' }, { id: 'b', start: 1, end: 2, text: '' }, { id: 'c', start: 2, end: 3, text: 'Bye.' }]);
+  session.configure({ provider: 'claude', target: 'zh-CN', enabled: true, concurrency: 1 });
+  await session.run({ ...where, position: 0, at: 0 });
+  assert.deepEqual(sent.map(c => c.id), ['a', 'c']);
+});

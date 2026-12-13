@@ -139,7 +139,8 @@ try {
   await page.keyboard.press('Backspace'); await page.waitForFunction(() => document.querySelector('video').currentTime === 0);
   await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { pauseAfterLine: false } }));
   await page.locator('#ad').click(); await page.waitForFunction(() => document.querySelector('video').playbackRate === 1);
-  assert.equal(await page.locator('#smart-subtitles').evaluate(element => getComputedStyle(element).display), 'none');
+  // Hidden on the next draw (150 ms), which can come after the speed is reset on a slow runner.
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#smart-subtitles')).display === 'none', null, { timeout: 3000 });
   await page.keyboard.press('='); assert.equal((await state()).settings.playbackRate, 1.25);
   await page.locator('#ad').click(); await page.waitForFunction(() => document.querySelector('video').playbackRate === 1.25);
   await page.locator('#fullscreen').click();

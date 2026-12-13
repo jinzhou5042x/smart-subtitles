@@ -40,9 +40,12 @@
         const start = boundaries[i], end = boundaries[i + 1];
         const text = C.clean(leaves.filter(l => l.start <= start && l.end > start).map(l => l.text).join(''), { decoded: true });
         if (!text || end <= start || end - start > 120) continue;
-        if (previous && previous.text === text && Math.abs(previous.end - start) < 0.001) {
-          previous.end = end; previous.id = C.cue(previous.start, end, text).id;
-        } else { previous = C.cue(start, end, text); result.push(previous); }
+        // Checked after sound labels are taken out: a line that was only "[music]" or "♪" is no line
+        // (live 2026-12-13 on Netflix: an empty line stopped translation with "Invalid subtitle window").
+        const cue = C.cue(start, end, text); if (!cue.text) continue;
+        if (previous && previous.text === cue.text && Math.abs(previous.end - start) < 0.001) {
+          previous.end = end; previous.id = C.cue(previous.start, end, cue.text).id;
+        } else { previous = cue; result.push(previous); }
       }
     }
     function walk(node, parent) {
