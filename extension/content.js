@@ -11,6 +11,11 @@
   const send = async message => { const r = await chrome.runtime.sendMessage(message); if (!r?.ok) throw Object.assign(new Error(r?.error || 'Connection lost; reload the page'), { needsUser: r?.needsUser, code: r?.code, diagnostic: r?.diagnostic }); return r.data; };
   const session = new globalThis.SubtitleSession.TranslationSession({ send });
   // Chrome's "Start … subtitles" button goes on the video, where the overlay goes.
+  if (session.builtin) {
+    // Languages Chrome has on disk (see unlock in builtin.js): a click on this site makes them usable here.
+    session.builtin.onPack = target => { send({ type: 'languagePack', target }).catch(() => {}); };
+    send({ type: 'languagePacks' }).then(list => { for (const code of list || []) session.builtin.packs.add(code); }, () => {});
+  }
   if (session.builtin) session.builtin.anchor = () => { const v = video || site.contentVideo(); return { parent: site.overlayParent(), rect: v?.getBoundingClientRect() }; };
   const overlay = globalThis.SubtitleOverlay.createOverlay({ onMove: subtitleOffset => { settings = { ...settings, subtitleOffset }; send({ type: 'savePosition', subtitleOffset }).catch(() => {}); } });
   const here = () => globalThis.SubtitleSites.pageKey(location.href);
@@ -524,7 +529,11 @@
   window.addEventListener('smart-subtitles-builtin-ready', () => { session.retry(); tick(); });
   document.addEventListener('fullscreenchange', render);
   window.addEventListener('keydown', onKey, true);
-  for (const type of ['keydown', 'pointerdown']) window.addEventListener(type, e => { if (e.isTrusted) lastInput = Date.now(); }, true);
+  for (const type of ['keydown', 'pointerdown']) window.addEventListener(type, e => {
+    if (!e.isTrusted) return;
+    lastInput = Date.now();
+    if (settings?.enabled && settings.display !== 'original') void session.builtin?.unlock(settings.target);
+  }, true);
   window.addEventListener('pagehide', () => session.cancel());
   // Stopped after its retries by something that passes (no connection, a server error): it goes on
   // by itself when the connection is back or the viewer seeks, without Retry. What only the

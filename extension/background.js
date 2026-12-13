@@ -238,8 +238,21 @@ function clearVideo(message, sender) {
 
 // Every message, with who may send it: 'ui' (the popup and settings), 'page' (a video page),
 // 'any' of those two, or 'callback' (the ChatGPT sign-in callback page).
+let packWrites = Promise.resolve();
 const HANDLERS = {
   ping: ['any', () => ({})],
+  // Languages Chrome's translator has on disk (it reports them per site; builtin.js unlocks one with a click).
+  languagePacks: ['page', async () => (await chrome.storage.local.get('languagePacks')).languagePacks || []],
+  languagePack: ['page', ({ target }) => {
+    if (!globalThis.SubtitleLanguages.get(target)) throw new Error('Unsupported language');
+    const next = packWrites.then(async () => {
+      const { languagePacks = [] } = await chrome.storage.local.get('languagePacks');
+      if (!languagePacks.includes(target)) await chrome.storage.local.set({ languagePacks: [...languagePacks, target] });
+      return {};
+    });
+    packWrites = next.catch(() => {});
+    return next;
+  }],
   settings: ['any', () => settings()],
   saveSettings: ['ui', saveSettings],
   savePosition: ['page', ({ subtitleOffset }) => {

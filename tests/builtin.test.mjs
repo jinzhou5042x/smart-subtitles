@@ -64,3 +64,31 @@ test('the stand-in for a paid translator survives cancelled requests and only us
   await missing.client.quick(cues, 'es', null, () => assert.fail('nothing shown'));
   assert.equal(missing.client.quickNote, 'language downloadable'); assert.equal(missing.nodes.length, 0, 'no download button');
 });
+test('a language on disk but "downloadable" on this site is unlocked by the viewer\'s click, never without one or for a new language', async () => {
+  let availability = 'downloadable', created = 0;
+  const h = harness({ availability: async () => availability, create: async () => { created++; return { destroy() {}, translate: async () => 'Hola' }; } });
+  const packs = []; h.client.onPack = target => packs.push(target);
+  // Never seen on disk: a click does nothing (that takes the button and a real download).
+  h.scope.navigator.userActivation.isActive = true;
+  await h.client.unlock('es'); assert.equal(created, 0);
+  // Seen available on another site: no click, nothing; a click, unlocked (no button, no download).
+  h.client.packs.add('es'); h.scope.navigator.userActivation.isActive = false;
+  await h.client.unlock('es'); assert.equal(created, 0);
+  h.scope.navigator.userActivation.isActive = true;
+  await h.client.unlock('es'); assert.equal(created, 1);
+  assert.equal(h.client.quickNote, 'unlocked by a click');
+  const shown = []; await h.client.quick(cues, 'es', null, s => shown.push(s.text)); assert.deepEqual(shown, ['Hola']);
+  await h.client.unlock('es'); assert.equal(created, 1, 'once');
+  // Chrome's own translator waiting for its button goes on after the unlock.
+  const w = harness({ availability: async () => availability, create: async () => ({ destroy() {}, translate: async () => 'Hola' }) });
+  w.client.packs.add('es');
+  await assert.rejects(w.client.translate(cues, 'es'), /Click the green button/);
+  w.scope.navigator.userActivation.isActive = true; await w.client.unlock('es');
+  assert.deepEqual(w.events, ['smart-subtitles-builtin-ready']);
+  assert.equal((await w.client.translate(cues, 'es'))[0].text, 'Hola');
+  // Available anywhere: remembered as on disk.
+  availability = 'available'; const n = harness({ availability: async () => 'available', create: async () => ({ destroy() {}, translate: async () => 'Hola' }) });
+  const noted = []; n.client.onPack = t => noted.push(t);
+  await n.client.quick(cues, 'es', null, () => {}); assert.deepEqual(noted, ['es']);
+  assert.deepEqual(packs, []);
+});
