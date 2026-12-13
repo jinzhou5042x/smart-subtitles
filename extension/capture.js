@@ -527,4 +527,6 @@
   for (const event of ['yt-navigate-finish', 'yt-player-updated', 'yt-page-data-updated']) {
     if (captureAdapter) window.addEventListener(event, () => { if (!stopped) scanTracks(); });
   }
+  // A new video in the page (a Shorts swipe, the next episode) is looked at at once, not at the next scan.
+  if (captureAdapter) window.addEventListener('loadedmetadata', event => { if (!stopped && event.target instanceof HTMLMediaElement) scanTracks(); }, true);
 })();

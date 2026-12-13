@@ -112,6 +112,14 @@
       try { if (value === null) scope.localStorage.removeItem(key); else scope.localStorage.setItem(key, value); } catch { /* storage may be unavailable */ }
     }
   }
+  // The player's CC button; on Shorts it sits beside the player (ytm-closed-captioning-button), not in it.
+  const ccSelector = '.ytp-subtitles-button, ytm-closed-captioning-button button';
+  function ccState(player) {
+    const button = player?.querySelector?.('.ytp-subtitles-button') ||
+      player?.closest?.('#short-video-container, ytd-reel-video-renderer')?.querySelector?.('ytm-closed-captioning-button button');
+    const cc = button?.getAttribute?.('aria-pressed');
+    return cc === 'true' ? true : cc === 'false' ? false : null;
+  }
   function state() {
     const page = api.here();
     if (current.page !== page) { current.bootstrap?.finish(); current = { page, received: false, duration: 0, metadata: '', observed: new Set(), reason: '', bytes: 0, nativeAttempts: 0, nativeAfter: 0, nativeStopped: false }; blocked.clear(); }
@@ -186,13 +194,14 @@
     const preferences = savePreferences();
     const finish = (restore = true) => {
       if (done) return; done = true; clearTimeout(timer); clearTimeout(settleTimer);
-      player.removeEventListener?.('click', intent, true); scope.removeEventListener?.('keydown', intent, true);
+      scope.removeEventListener?.('click', intent, true); scope.removeEventListener?.('keydown', intent, true);
       style?.remove(); player.removeAttribute?.('data-smart-subtitles-caption-loading');
       s.bootstrap = null;
       // The viewer chose captions themselves: never toggle them again for this video.
       if (!restore) s.nativeStopped = true;
       // Wait from the end of this attempt, not its start.
       if (s.nativeAttempts < NATIVE_ATTEMPTS) s.nativeAfter = Date.now() + NATIVE_RETRY_MS[s.nativeAttempts - 1];
+      if (restore && api.here() === page) wake(s);
       // Even after navigating away, later videos follow the viewer's own caption choice.
       if (restore) restorePreferences(preferences);
       if (!restore || api.here() !== page) { emitStatus(s); return; }
@@ -201,20 +210,19 @@
         else if (!wasOn) player.unloadModule('captions');
       } catch { /* A replaced player must not interrupt navigation. */ }
       restorePreferences(preferences); // Putting back the original track saves it again.
-      const cc = player.querySelector?.('.ytp-subtitles-button')?.getAttribute('aria-pressed');
-      s.nativeCC = cc === 'true' ? true : cc === 'false' ? false : null;
+      s.nativeCC = ccState(player);
       emitStatus(s);
     };
     const intent = event => {
       if (!event.isTrusted) return;
       const typing = event.target?.closest?.('input,textarea,[contenteditable=true]');
       if ((event.type === 'keydown' && !typing && !event.ctrlKey && !event.altKey && !event.metaKey && event.code === 'KeyC') ||
-        (event.type === 'click' && event.target?.closest?.('.ytp-subtitles-button, .ytp-menuitem'))) finish(false);
+        (event.type === 'click' && event.target?.closest?.(ccSelector + ', .ytp-menuitem'))) finish(false);
     };
     // The native response handler may finish asynchronously after our network hook.
     // Restore after it settles, rather than having it re-enable CC after restoration.
     s.bootstrap = { finish, finishSoon() { settleTimer ||= setTimeout(() => finish(), 1500); } };
-    player.addEventListener?.('click', intent, true); scope.addEventListener?.('keydown', intent, true);
+    scope.addEventListener?.('click', intent, true); scope.addEventListener?.('keydown', intent, true);
     // Avoid briefly showing a second subtitle overlay while the native module loads.
     style = document.createElement?.('style');
     if (style) {
@@ -227,14 +235,23 @@
       else player.setOption('captions', 'track', english);
     } catch { finish(); }
   }
+  // Load the captions the moment the player may be asked (CC button settled, retry wait over),
+  // not at the next 2 s scan: on Shorts each swipe is a new video, and those waits added up to seconds.
+  let wakeTimer = 0;
+  function wake(s) {
+    if (wakeTimer || s.bootstrap || !s.reason || !nativePending(s)) return;
+    const wait = Math.max(s.nativeAfter, (s.ccSince ?? 0) + CC_SETTLED_MS) - Date.now();
+    if (wait <= 0 || wait > 15000) return;
+    wakeTimer = setTimeout(() => { wakeTimer = 0; if (api) scan(api); }, wait + 20);
+    wakeTimer?.unref?.();
+  }
   function scan(context) {
     api = context;
     if (!api.here()) return;
     state();
     try {
       const player = (location.pathname.startsWith('/shorts/') && document.querySelector('#shorts-player.html5-video-player, ytd-reel-video-renderer[is-active] .html5-video-player')) || document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
-      const before = state(), cc = player?.querySelector?.('.ytp-subtitles-button')?.getAttribute('aria-pressed');
-      const nativeCC = cc === 'true' ? true : cc === 'false' ? false : null;
+      const before = state(), nativeCC = ccState(player);
       if (before.ccSince === undefined || nativeCC !== before.nativeCC) before.ccSince = Date.now();
       before.nativeCC = nativeCC;
       before.nativeApi = ['setOption', 'getOption', 'unloadModule'].every(name => typeof player?.[name] === 'function');
@@ -261,6 +278,7 @@
         }
       }
       loadNative(player, s);
+      wake(s);
       // The content world can start after metadata/failures arrive, or reset during
       // SPA navigation. Replay state as well as counters, even for unchanged metadata.
       emitStatus(s);
@@ -290,6 +308,7 @@
           s.reason = text.trim() ? 'invalid_caption_format' : 'empty_response'; s.bytes = text.length;
           status('unavailable', { reason: s.reason, bytes: s.bytes, observedRequests: s.observed.size });
           s.bootstrap?.finishSoon();
+          if (!s.bootstrap) setTimeout(() => { if (api && api.here() === page) scan(api); }, 0)?.unref?.();
         }
         return null;
       }

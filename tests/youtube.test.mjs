@@ -58,7 +58,7 @@ test('complete declared caption tracks may end before a long silent outro; Engli
 });
 
 const sources = await Promise.all(['capture/youtube.js', 'capture.js'].map(file => readFile(new URL('../extension/' + file, import.meta.url), 'utf8')));
-async function captureFixture({ entries = [], native = false, nativeReply = captions, nativeTrack = null, enabled = true, asrOnly = false, preferences = {} } = {}) {
+async function captureFixture({ entries = [], native = false, nativeReply = captions, nativeTrack = null, enabled = true, asrOnly = false, preferences = {}, shorts = false } = {}) {
   // YouTube's saved caption choice: choosing a track remembers captions as on, unloading does not undo it.
   const stored = new Map(Object.entries(preferences));
   const localStorage = { getItem: key => stored.has(key) ? stored.get(key) : null, setItem: (key, value) => stored.set(key, String(value)), removeItem: key => stored.delete(key) };
@@ -79,7 +79,9 @@ async function captureFixture({ entries = [], native = false, nativeReply = capt
   if (native) Object.assign(player, {
     addEventListener: (name, callback) => playerListeners.set(name, callback),
     removeEventListener: name => playerListeners.delete(name),
-    querySelector: () => ({ getAttribute: () => String(cc) }),
+    // On Shorts the CC button sits beside the player, in the reel's #short-video-container.
+    querySelector: () => shorts ? null : ({ getAttribute: () => String(cc) }),
+    closest: () => shorts ? { querySelector: () => ({ getAttribute: () => String(cc) }) } : null,
     // Like the real player, the list leaves out automatic captions unless asked for them.
     getOption: (module, option, settings) => option === 'track' ? chosen : response(location.searchParams.get('v')).captions.playerCaptionsTracklistRenderer.captionTracks
       .filter(track => settings?.includeAsr === true || track.kind !== 'asr'),
@@ -106,7 +108,9 @@ async function captureFixture({ entries = [], native = false, nativeReply = capt
       Object.defineProperty(result, 'url', { value: url }); return result;
     },
   };
-  const context = vm.createContext({ Date: FakeDate, localStorage, window, location, SubtitleSites: S, XMLHttpRequest: XHR, URL, Response, Intl, TextDecoder, AbortController, crypto: globalThis.crypto,
+  const context = vm.createContext({ Date: FakeDate, localStorage, window, location,
+    addEventListener: (name, fn) => window.addEventListener(name, fn), removeEventListener: (name, fn) => listeners.set(name, (listeners.get(name) || []).filter(f => f !== fn)),
+    SubtitleSites: S, XMLHttpRequest: XHR, URL, Response, Intl, TextDecoder, AbortController, crypto: globalThis.crypto,
     performance: { getEntriesByType: () => entries },
     setTimeout, clearTimeout, setInterval(fn) { intervals.push(fn); }, document: { querySelector: () => player, querySelectorAll: () => [] } });
   for (const code of sources) vm.runInContext(code, context);
@@ -117,7 +121,7 @@ async function captureFixture({ entries = [], native = false, nativeReply = capt
   return { context, window, location, messages, requests, intervals, settle, response, XHR, nativeCalls, nativeCC: () => cc, nativeLanguage: () => chosen.languageCode,
     advance(ms) { now += ms; }, stored,
     lastState: () => messages.filter(m => m.type === 'smart-subtitles-track-state').at(-1),
-    turnCaptionsOff() { playerListeners.get('click')?.({ type: 'click', isTrusted: true, target: { closest: () => ({}) } }); cc = false; } };
+    turnCaptionsOff() { for (const fn of listeners.get('click') || []) fn({ type: 'click', isTrusted: true, target: { closest: () => ({}) } }); cc = false; } };
 }
 
 test('capture prefers English manual metadata, blocks empty-URL polling and accepts the native signed response', async () => {
@@ -175,6 +179,28 @@ test('native bootstrap restores CC off after success without a click, and loads 
   assert.ok(f.messages.some(m => m.type === 'smart-subtitles-captured'));
   f.advance(60000); f.intervals.forEach(fn => fn()); await f.settle();
   assert.deepEqual(f.nativeCalls, ['track', 'unload'], 'captured captions are not loaded again');
+});
+
+// Measured 2026-12-12: Shorts' CC button is ytm-closed-captioning-button beside #shorts-player, not
+// .ytp-subtitles-button inside it; without it the captions were never loaded ("YouTube sent an empty subtitle file").
+test('on Shorts the CC button beside the player is read, so the player is asked for the captions', async () => {
+  const f = await captureFixture({ native: true, shorts: true });
+  f.intervals.forEach(fn => fn()); await f.settle();
+  await new Promise(resolve => setTimeout(resolve, 1700));
+  assert.deepEqual(f.nativeCalls, ['track', 'unload']); assert.equal(f.nativeCC(), false);
+  assert.ok(f.messages.some(m => m.type === 'smart-subtitles-captured'));
+});
+
+test('the next native attempt goes as soon as its wait is over, without waiting for a scan', async () => {
+  let ready = false;
+  const f = await captureFixture({ native: true, nativeReply: () => ready ? captions : '' });
+  f.intervals.forEach(fn => fn()); await f.settle();
+  await new Promise(resolve => setTimeout(resolve, 1600)); await f.settle();
+  assert.deepEqual(f.nativeCalls, ['track', 'unload']);
+  ready = true; f.advance(3000);
+  await new Promise(resolve => setTimeout(resolve, 3200)); await f.settle();
+  assert.deepEqual(f.nativeCalls.slice(0, 3), ['track', 'unload', 'track'], 'no scan was run in between');
+  assert.ok(f.messages.some(m => m.type === 'smart-subtitles-captured'));
 });
 
 // Measured 2026-12-01: right after page load the player asks without its token (pot) and gets an
