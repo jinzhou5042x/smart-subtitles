@@ -48,3 +48,49 @@ test('other text on the page is not taken for captions, and a removed caption re
   again.set(); at(8.4); again.set(element('Because he’s my brother.')); at(12.05); again.set(); at(13.6); again.set(element('x')); at(14);
   assert.equal(probe.summary().measured, 2, 'it stops at its limit');
 });
+
+const { createHealth } = globalThis.SubtitleProbe;
+// Plays from `from` for `seconds`, reading the clock every 0.15 s; `title` maps the element's time.
+function play(health, { from = 0, seconds = 60, title = t => t, start = 0, length = 3000 } = {}) {
+  for (let s = 0; s <= seconds; s += 0.15) health.sample({ media: from + s, title: title(from + s), playing: true, now: start + s * 1000, length });
+  return start + seconds * 1000;
+}
+
+test('a clock that moves with the element is healthy', () => {
+  const health = createHealth();
+  play(health, { title: t => t - 43.126 });
+  const report = health.report({ measured: 0 });
+  assert.equal(report.ok, true); assert.ok(report.stretches >= 2, 'the minute was measured');
+});
+
+test('a clock that gains on the element is reported as drift', () => {
+  const health = createHealth();
+  play(health, { title: t => t * 1.05 });
+  const report = health.report();
+  assert.deepEqual(report.issues, ['drift']); assert.ok(report.drifts.every(d => d > 0.9 && d < 1.1), report.drifts.join());
+});
+
+test('seeks, pauses and ads start a stretch again instead of counting as drift', () => {
+  const health = createHealth();
+  let now = play(health, { seconds: 15 });
+  // A seek 600 s ahead: the title follows, the element jumped.
+  now = play(health, { from: 615, seconds: 15, start: now });
+  // An ad of 30 s: the title is unknown meanwhile, then the element is 30 s further and the title not.
+  for (let s = 0; s <= 30; s += 0.15) health.sample({ media: 630 + s, title: NaN, playing: true, now: now + s * 1000 });
+  now += 30000;
+  now = play(health, { from: 660, seconds: 25, title: t => t - 30, start: now });
+  // A pause of a minute: the element does not move, the wall clock does.
+  health.sample({ media: 685, title: 655, playing: false, now: now + 60000 });
+  play(health, { from: 685, seconds: 25, title: t => t - 30, start: now + 60000 });
+  assert.equal(health.report().ok, true, JSON.stringify(health.report()));
+});
+
+test('a clock past the end of the title and captions out of step with the player are reported', () => {
+  const health = createHealth();
+  play(health, { from: 2500, seconds: 5, title: t => t + 600, length: 2700 });
+  assert.deepEqual(health.report().issues, ['past-end']);
+  const fine = createHealth();
+  assert.deepEqual(fine.report({ measured: 8, all: { appears: 0.1 } }).issues, []);
+  assert.deepEqual(fine.report({ measured: 3, all: { appears: 2 } }).issues, [], 'too few lines to tell');
+  assert.deepEqual(fine.report({ measured: 8, all: { appears: -1.4 } }).issues, ['player']);
+});

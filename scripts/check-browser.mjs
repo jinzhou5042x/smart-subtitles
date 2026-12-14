@@ -155,7 +155,7 @@ try {
   await setPlayback(1500);
   await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.subtitleTime === '1500');
   assert.equal(calls.length, before, 'seeking does not restart completed translation');
-  const info = await snapshot(); assert.equal(info.translation.error, '');
+  const info = await snapshot(); assert.equal(info.translation.error, ''); assert.equal(info.health.ok, true, `self-checks after seeks: ${JSON.stringify(info.health)}`);
   // Stop the real worker. Completed windows must remain available after it wakes again.
   const cdp = await context.newCDPSession(settings); await cdp.send('ServiceWorker.enable'); await cdp.send('ServiceWorker.stopAllWorkers');
   await page.reload(); worker = context.serviceWorkers().find(w => !w.isClosed?.()) || await context.waitForEvent('serviceworker'); await setPlayback(900); await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });

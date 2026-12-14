@@ -60,5 +60,45 @@
       },
     };
   }
-  scope.SubtitleProbe = { createProbe };
+  // Self-checks while a title plays, for "Copy diagnostics" and the overlay's dataset: signs that
+  // the lines are out of step without the viewer having to notice it.
+  // - drift: within a stretch of plain playback (no seek, no ad, no pause) the title's clock must
+  //   move as the element's does; a clock calibrated from something else (a rounded timeline, a
+  //   wrong manifest) shows up here as seconds gained or lost over 20 s;
+  // - past the end: the title's clock beyond the title's length (a timeline from other media);
+  // - player: the player's own captions, when they are on, appear more than 0.75 s away from the
+  //   file's times (probe above, over at least 6 lines).
+  // Nothing here changes what is shown.
+  const STRETCH = 20, DRIFT = 0.5, BEYOND = 30, PLAYER = 0.75, PLAYER_LINES = 6;
+  function createHealth() {
+    let anchor = null, stretches = 0, beyond = 0;
+    const drifts = [];
+    return {
+      // Every reading of the clock: the element's time, the title's (NaN when unknown), whether the
+      // element is playing, the wall clock in ms, the playback rate and the title's length.
+      sample({ media, title, playing, now = Date.now(), rate = 1, length = 0 }) {
+        if (!playing || !Number.isFinite(media) || !Number.isFinite(title)) { anchor = null; return; }
+        if (length > 0 && title > length + BEYOND) beyond++;
+        if (!anchor) { anchor = { media, title, now }; return; }
+        const moved = media - anchor.media, expected = (now - anchor.now) / 1000 * Math.max(rate, 0.1);
+        // A jump (seek, a part change the clock does not know about, a stalled element) starts again.
+        if (moved < 0 || moved > expected * 1.5 + 1) { anchor = { media, title, now }; return; }
+        if (moved < STRETCH) return;
+        const drift = title - anchor.title - moved;
+        stretches++;
+        if (Math.abs(drift) > DRIFT) drifts.push(Math.round(drift * 1000) / 1000);
+        if (drifts.length > 20) drifts.shift();
+        anchor = { media, title, now };
+      },
+      // probe: SubtitleProbe's summary.
+      report(probe) {
+        const issues = [];
+        if (drifts.length) issues.push('drift');
+        if (beyond) issues.push('past-end');
+        if (probe?.measured >= PLAYER_LINES && Math.abs(probe.all?.appears) > PLAYER) issues.push('player');
+        return { ok: !issues.length, issues, stretches, drifts: [...drifts], beyond };
+      },
+    };
+  }
+  scope.SubtitleProbe = { createProbe, createHealth };
 })(globalThis);

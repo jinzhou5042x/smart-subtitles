@@ -120,7 +120,7 @@
   function newPage() {
     reportWatched(true);
     toCapture('stop'); toCapture('resume');
-    capture = {}; captureError = ''; contentStarted = 0; lastAt = NaN; judged = new WeakMap(); noticed = { status: '', until: 0 }; probe = globalThis.SubtitleProbe.createProbe();
+    capture = {}; captureError = ''; contentStarted = 0; lastAt = NaN; judged = new WeakMap(); noticed = { status: '', until: 0 }; probe = globalThis.SubtitleProbe.createProbe(); health = globalThis.SubtitleProbe.createHealth();
     tracks = []; selected = null; imported = null; source = 'Waiting for the episode subtitles'; session.use([]);
     video = undefined; lastScan = 0; clockOffset = null; drawn = ''; overlay.hide();
     resetLine();
@@ -184,7 +184,7 @@
   // at once. It reads nothing from the player's page and never runs while the clock is unknown.
   // lastAt: the viewer's place when the clock was last known
   // (kept through ads; NaN until the title's clock is first known on this page).
-  let clockOffset = null, drawn = '', lastAt = NaN, probe = globalThis.SubtitleProbe.createProbe();
+  let clockOffset = null, drawn = '', lastAt = NaN, probe = globalThis.SubtitleProbe.createProbe(), health = globalThis.SubtitleProbe.createHealth();
   function frame() {
     if (!chrome.runtime?.id) return;
     requestAnimationFrame(frame);
@@ -211,11 +211,15 @@
     if (!style) { style = document.createElement('style'); style.id = 'smart-subtitles-native-captions'; (document.head || document.documentElement).append(style); }
     style.textContent = `${selector}{visibility:hidden!important}`;
   }
+  // 'ok <stretches measured>' or the issues found (probe.js), for live checks.
+  const healthLine = () => { const h = health.report(probe.summary()); return h.issues.join(' ') || `ok ${h.stretches}`; };
   function render() {
     hideNativeCaptions();
     const info = progressInfo(), cues = session.cues;
     overlay.describe({ version, site: site.id, source, cues: cues.length, translated: session.lines.size, quick: session.quick.size, quickNote: session.builtin?.quickNote || '', look: settings ? [settings.translationColor, settings.originalColor, settings.background, settings.blurTranslation ? 'blur' : ''].filter(Boolean).join(' ') : '', captions: capture?.nativeLoad ? `${capture.nativeLoad.attempts} ${capture.nativeLoad.last}`.trim() : '', failure: session.lastFailure ? JSON.stringify(session.lastFailure) : '', running: session.running, status: info.status, detail: info.detail, error: session.error, captured: tracks.length, captureError,
-      complete: session.complete, timeOrigin: selected?.timeOrigin || 0, files: JSON.stringify(tracks.map(t => ({ name: t.name, language: t.language, count: t.cues.length, end: t.cues.at(-1)?.end, declared: t.declared }))) });
+      complete: session.complete, health: healthLine(), timeOrigin: selected?.timeOrigin || 0, files: JSON.stringify(tracks.map(t => ({ name: t.name, language: t.language, count: t.cues.length, end: t.cues.at(-1)?.end, declared: t.declared }))) });
+    // Self-checks (probe.js), before the return for ads: an ad must break the stretch being measured.
+    if (video) health.sample({ media: video.currentTime, title: selected && !site.adBreak() ? site.subtitleTime(video, selected.timeOrigin || 0) : NaN, playing: !video.paused && !video.seeking, rate: video.playbackRate, length: titleSeconds(selected) });
     if (!settings?.enabled || !video || site.adBreak()) { clockOffset = null; overlay.hide(); return; }
     const videoStyle = getComputedStyle(video), bounds = video.getBoundingClientRect();
     const picture = videoStyle.objectPosition === '50% 50%' ? C.pictureRect(bounds, video.videoWidth, video.videoHeight, videoStyle.objectFit) : bounds;
@@ -459,7 +463,7 @@
       translation: { lines: session.cues.length, held: session.lines.size, complete: session.complete, working: session.busy, service: session.episode?.status || null, error: session.error, interrupted: session.interrupted, attempts: session.attempts, awaiting: session.awaiting, needsUser: session.needsUser, lastFailure: session.lastFailure },
       capture: { ...capture, error: captureError }, cache: session.cacheInfo, popup: progressInfo(),
       // The player's own captions against the file's times, in seconds; empty unless they are turned on.
-      playerCaptions: probe.summary() };
+      playerCaptions: probe.summary(), health: health.report(probe.summary()) };
   }
 
   chrome.runtime.onMessage.addListener((m, sender, respond) => {
