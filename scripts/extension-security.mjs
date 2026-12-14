@@ -7,8 +7,8 @@ const files = new Set(`THIRD_PARTY_LICENSE.txt auth-callback.html auth-callback.
 files.add('subtitle-export.js');
 files.add('capture/youtube.js'); files.add('players/youtube.js');
 files.add('capture/netflix.js'); files.add('players/netflix.js'); files.add('capture/peacock.js'); files.add('players/peacock.js'); files.add('capture/hbomax.js'); files.add('players/hbomax.js'); files.add('capture/appletv.js'); files.add('players/appletv.js'); files.add('capture/paramount.js'); files.add('players/paramount.js'); files.add('capture/primevideo.js'); files.add('players/primevideo.js');
-const pageHosts = ['https://*.hulu.com/*', 'https://hulu.com/*', 'https://*.disneyplus.com/*', 'https://disneyplus.com/*', 'https://*.youtube.com/*', 'https://youtube.com/*', 'https://*.youtube-nocookie.com/*', 'https://youtube-nocookie.com/*', 'https://*.netflix.com/*', 'https://netflix.com/*', 'https://*.peacocktv.com/*', 'https://peacocktv.com/*', 'https://*.hbomax.com/*', 'https://hbomax.com/*', 'https://*.tv.apple.com/*', 'https://tv.apple.com/*', 'https://*.paramountplus.com/*', 'https://paramountplus.com/*', 'https://*.primevideo.com/*', 'https://primevideo.com/*'];
-const hosts = [...pageHosts, 'https://*.dssott.com/*', 'https://*.dssedge.com/*'];
+const pageHosts = ['https://*.hulu.com/*', 'https://hulu.com/*', 'https://*.disneyplus.com/*', 'https://disneyplus.com/*', 'https://*.youtube.com/*', 'https://youtube.com/*', 'https://*.youtube-nocookie.com/*', 'https://youtube-nocookie.com/*', 'https://*.netflix.com/*', 'https://netflix.com/*', 'https://*.peacocktv.com/*', 'https://peacocktv.com/*', 'https://*.hbomax.com/*', 'https://hbomax.com/*', 'https://*.tv.apple.com/*', 'https://tv.apple.com/*', 'https://*.paramountplus.com/*', 'https://paramountplus.com/*', 'https://*.primevideo.com/*', 'https://primevideo.com/*', 'https://www.amazon.com/gp/video/*'];
+const hosts = [...pageHosts, 'https://*.dssott.com/*', 'https://*.dssedge.com/*', 'https://*.pv-cdn.net/*'];
 export async function checkExtensionSecurity(directory) {
   const manifest = JSON.parse(await readFile(path.join(directory, 'manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);

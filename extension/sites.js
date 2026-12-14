@@ -22,7 +22,8 @@
   const domain = (host, root) => host === root || host.endsWith('.' + root);
   const playing = () => globalThis.document?.documentElement?.dataset.smartSubtitlesTitle || '';
   const PARAMOUNT = /^\/(?:[a-z]{2}\/)?(?:shows|movies)\/(?:[\w-]+\/)?video\/([\w-]+)(?:\/[\w-]*)?\/?$/;
-  const SUBTITLE_FILE = /\.(m3u8|vtt|webvtt|ttml|dfxp|srt)$/i;
+  const SUBTITLE_FILE = /\.(m3u8|vtt|webvtt|ttml2?|dfxp|srt)$/i;
+  const AMAZON = 'www.amazon.com', AMAZON_VIDEO = '/gp/video/';
   const services = [
     // Episodes play on /watch/<id>. Autoplay of the next episode moves to a new path.
     { id: 'hulu', name: 'Hulu', hosts: ['hulu.com'], sample: 'https://www.hulu.com/watch/abc',
@@ -71,7 +72,12 @@
       captureAdapter: 'capture/paramount.js' },
     // Prime Video plays over the page it was started from (a show's or movie's /detail/ page) and
     // keeps that URL through autoplay: capture/primevideo.js marks the title in playback on <html>.
+    // The same player is on amazon.com's video pages (/gp/video/…); the extension runs on those
+    // only, never on Amazon's shop. Its subtitle files come from Prime Video's CDN (pv-cdn.net).
     { id: 'primevideo', name: 'Prime Video', hosts: ['primevideo.com'], sample: 'https://www.primevideo.com/region/na/detail/B0HJFFCZHL',
+      patterns: ['https://*.primevideo.com/*', 'https://primevideo.com/*', `https://${AMAZON}${AMAZON_VIDEO}*`],
+      owns: url => url.protocol === 'https:' && (domain(url.hostname, 'primevideo.com') || (url.hostname === AMAZON && url.pathname.startsWith(AMAZON_VIDEO))),
+      resourceHosts: ['pv-cdn.net'],
       watch: () => !!playing(),
       key: () => playing(),
       captureAdapter: 'capture/primevideo.js' },

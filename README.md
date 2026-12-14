@@ -32,7 +32,7 @@ On Apple TV, the subtitles follow the episode or film itself: nothing shows duri
 
 On Paramount+, episodes and movies work, including plans with ads: the subtitles disappear during each ad break and the promo before a title, and continue at the right line after it. Paramount+'s own subtitles can stay off.
 
-On Prime Video, episodes, movies and trailers work, including Prime with ads: the subtitles disappear during each ad break and continue at the right line after it, also when the next episode starts by itself. Prime Video's own subtitles can stay off. If the extension was installed or updated while a title was already playing, close the player and press Play again.
+On Prime Video (primevideo.com, and the video pages of amazon.com under amazon.com/gp/video), episodes, movies and trailers work, including Prime with ads: the subtitles disappear during each ad break and continue at the right line after it, also when the next episode starts by itself. Prime Video's own subtitles can stay off. If the extension was installed or updated while a title was already playing, close the player and press Play again.
 
 **Settings → Saved translations → Choose folder…** keeps originals and translations in a `smart-subtitles-db` subfolder. SHA-256 identifies the subtitle content, target language, translator, model and server; refreshing or changing signed download URLs does not create a new translation. Saved tracks load in one step; only missing lines are translated. Browser storage keeps up to 100,000 lines, removing whole videos as above; the folder is never cleaned automatically. Folder files contain readable subtitles and translation settings, never account tokens or API keys. If access is lost, reconnect the folder in Settings. Disconnecting or uninstalling keeps these files; **Clear…** removes translations from the browser and connected folder, retaining the originals.
 
@@ -170,7 +170,7 @@ Apple TV 上字幕只跟随正片：开头的 Apple TV 标志、正片前的宣�
 
 Paramount+ 的剧集和电影都支持，有广告的套餐也能用：广告和正片前的宣传片期间字幕自动隐藏，结束后从正确的那一句继续。Paramount+ 自带字幕可以保持关闭。
 
-Prime Video 的剧集、电影和预告片都支持，有广告的 Prime 也能用：广告期间字幕自动隐藏，结束后从正确的那一句继续，自动播放下一集也一样。Prime Video 自带字幕可以保持关闭。如果安装或更新扩展时片子已经在播放，关闭播放器再按一次播放即可。
+Prime Video（primevideo.com，以及 amazon.com/gp/video 下的视频页面）的剧集、电影和预告片都支持，有广告的 Prime 也能用：广告期间字幕自动隐藏，结束后从正确的那一句继续，自动播放下一集也一样。Prime Video 自带字幕可以保持关闭。如果安装或更新扩展时片子已经在播放，关闭播放器再按一次播放即可。
 
 **Settings → Saved translations → Choose folder…** 可以选择字幕数据库目录，文件保存在其下的 `smart-subtitles-db` 文件夹。SHA-256 根据字幕内容、目标语言、翻译器、模型和服务器生成索引，刷新或字幕下载地址变化不会触发重译。整条轨道一次恢复，只补译缺失部分。浏览器缓存最多 100,000 行，超过时按上面的顺序整个视频清理；目录中的文件永远不会自动清理。文件包含可读的原文、译文和翻译配置，不包含登录令牌或 API key；权限失效时在设置里重连。断开目录或卸载扩展不会删除这些文件；**Clear…** 清除浏览器及已连接目录中的译文，保留原文文件。
 
@@ -275,7 +275,7 @@ En Apple TV, los subtítulos siguen al episodio o la película: no se muestran d
 
 En Paramount+ funcionan episodios y películas, también con planes con anuncios: los subtítulos desaparecen durante cada pausa publicitaria y la promoción previa, y siguen en la línea correcta después. Los subtítulos propios de Paramount+ pueden quedarse desactivados.
 
-En Prime Video funcionan episodios, películas y avances, también Prime con anuncios: los subtítulos desaparecen durante cada pausa publicitaria y siguen en la línea correcta después, también cuando el siguiente episodio empieza solo. Los subtítulos propios de Prime Video pueden quedarse desactivados. Si la extensión se instaló o actualizó mientras ya se reproducía un título, cierra el reproductor y pulsa Reproducir de nuevo.
+En Prime Video (primevideo.com y las páginas de video de amazon.com, en amazon.com/gp/video) funcionan episodios, películas y avances, también Prime con anuncios: los subtítulos desaparecen durante cada pausa publicitaria y siguen en la línea correcta después, también cuando el siguiente episodio empieza solo. Los subtítulos propios de Prime Video pueden quedarse desactivados. Si la extensión se instaló o actualizó mientras ya se reproducía un título, cierra el reproductor y pulsa Reproducir de nuevo.
 
 En **Settings → Saved translations → Choose folder…** puedes guardar originales y traducciones en una subcarpeta `smart-subtitles-db`. El índice SHA-256 depende del contenido, idioma, traductor, modelo y servidor. Al recargar se restaura toda la pista y solo se traduce lo que falta. Para traducir un video de nuevo (tras cambiar de modelo o si la traducción salió mal), pulsa la flecha circular en la parte superior de la ventana y confirma: borra las traducciones guardadas de ese video con el traductor en uso y empieza de nuevo desde donde estás. El navegador guarda hasta 100.000 líneas; al pasar de ahí borra videos enteros, primero los que menos probablemente volverás a ver: Shorts, luego videos vistos hasta el final y por último los que dejaste a medias (lo visto en los últimos 7 días solo si no queda nada más). La carpeta nunca se limpia sola, conserva los archivos aunque desinstales la extensión y no guarda claves ni tokens. **Clear…** borra las traducciones del navegador y la carpeta conectada; conserva los originales.
 

@@ -31,8 +31,9 @@ const files = { e1: ttml('You float like a butterfly.'), 'e1-sdh': ttml('[crowd 
 function element(duration, paused = true) {
   return { duration, paused, currentTime: 0, seeking: false, dataset: {}, getBoundingClientRect: () => ({ width: 1600, height: 900, top: 0, bottom: 900 }) };
 }
-async function captureFixture() {
-  const listeners = new Map(), messages = [], requests = [], timers = [], dataset = {};
+// at: the page's address; refuse: the CDN refuses the page's own request for subtitle files (CORS).
+async function captureFixture({ at = page, refuse = false } = {}) {
+  const origin = new URL(at).origin, listeners = new Map(), messages = [], requests = [], timers = [], dataset = {};
   let now = 1000, open = false;
   const videos = [], replies = new Map();
   const window = {
@@ -40,7 +41,9 @@ async function captureFixture() {
     postMessage(data) { messages.push(data); for (const fn of listeners.get('message') || []) fn({ source: window, origin, data }); },
     async fetch(value) {
       const url = String(value); requests.push(url);
-      const file = /\/([\w-]+)\.ttml2$/.exec(new URL(url).pathname)?.[1], body = file ? files[file] ?? '' : replies.get(url) ?? '';
+      const file = /\/([\w-]+)\.ttml2$/.exec(new URL(url).pathname)?.[1];
+      if (file && refuse) throw new TypeError('Failed to fetch');
+      const body = file ? files[file] ?? '' : replies.get(url) ?? '';
       const result = new Response(body, { status: body ? 200 : 404, headers: { 'content-type': file ? 'application/ttml+xml' : 'application/json' } });
       Object.defineProperty(result, 'url', { value: url }); return result;
     },
@@ -50,7 +53,7 @@ async function captureFixture() {
     querySelector: s => s === '.atvwebplayersdk-player-container' ? container : null,
     querySelectorAll: s => s === '.atvwebplayersdk-video-surface video' ? videos : s === 'video[data-smart-subtitles-video]' ? videos.filter(v => v.dataset.smartSubtitlesVideo !== undefined) : [] };
   class XHR { open() {} addEventListener() {} }
-  const context = vm.createContext({ window, fetch: window.fetch, location: new URL(page), document, XMLHttpRequest: XHR, URL, Response, Intl, TextDecoder, AbortController, crypto: globalThis.crypto,
+  const context = vm.createContext({ window, fetch: window.fetch, location: new URL(at), document, XMLHttpRequest: XHR, URL, Response, Intl, TextDecoder, AbortController, crypto: globalThis.crypto,
     performance: { now: () => now, getEntriesByType: () => [], setResourceTimingBufferSize() {} }, setTimeout, clearTimeout, setInterval: fn => timers.push(fn), clearInterval() {} });
   context.globalThis = context;
   for (const file of ['sites.js', 'capture/primevideo.js', 'capture.js']) vm.runInContext(await read(file), context);
@@ -58,7 +61,7 @@ async function captureFixture() {
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
   const check = async () => { for (const fn of timers) fn(); await settle(); };
   const answer = async (url, data) => { replies.set(url, JSON.stringify(data)); await window.fetch(url); await settle(); };
-  return { dataset, messages, requests, videos, settle, check, answer, setOpen: v => { open = v; }, tick: s => { now += s * 1000; },
+  return { dataset, messages, requests, videos, settle, check, answer, post: data => window.postMessage(data), setOpen: v => { open = v; }, tick: s => { now += s * 1000; },
     captured: () => messages.filter(m => m.type === 'smart-subtitles-captured'),
     timeline: () => messages.findLast(m => m.type === 'smart-subtitles-primevideo-timeline' && m.page === dataset.smartSubtitlesTitle),
     marked: () => videos.filter(v => v.dataset.smartSubtitlesVideo !== undefined) };
@@ -68,6 +71,15 @@ const plain = value => JSON.parse(JSON.stringify(value));
 test('Prime Video pages: a title is in playback only while the player names it on <html>', () => {
   const S = globalThis.SubtitleSites;
   assert.equal(S.identify(page), 'primevideo'); assert.equal(S.identify('https://www.primevideo.com.evil.test/'), null);
+  // amazon.com: its video pages only, never the shop.
+  for (const url of ['https://www.amazon.com/gp/video/detail/B0SHOW0001', 'https://www.amazon.com/gp/video/storefront/']) assert.equal(S.identify(url), 'primevideo', url);
+  for (const url of ['https://www.amazon.com/', 'https://www.amazon.com/dp/B0SHOW0001', 'https://www.amazon.com/gp/cart/view.html', 'http://www.amazon.com/gp/video/detail/B0SHOW0001', 'https://www.amazon.com.evil.test/gp/video/', 'https://evil.test/www.amazon.com/gp/video/'])
+    assert.equal(S.identify(url), null, url);
+  assert.ok(S.matches.includes('https://www.amazon.com/gp/video/*')); assert.equal(S.matches.some(m => /amazon\.com\/\*$/.test(m)), false, 'never all of amazon.com');
+  // The subtitle files may be fetched by the extension when the page is refused, nothing else there.
+  assert.equal(S.subtitleResource(`${cdn}/e1.ttml2`, 'https://www.amazon.com/gp/video/detail/B0SHOW0001'), true);
+  assert.equal(S.subtitleResource('https://atv-ps.pv-cdn.net/playback/data.json', page), false);
+  assert.equal(S.subtitleResource(`${cdn}/e1.ttml2`, 'https://www.amazon.com/dp/B0SHOW0001'), false);
   const saved = globalThis.document; globalThis.document = { documentElement: { dataset: {} } };
   try {
     assert.equal(S.watching(page), false); assert.equal(S.pageKey(page), '');
@@ -247,4 +259,17 @@ test('Prime Video capture, stress (200 seeded runs): random breaks, replies befo
     for (let i = 1; i < periods.length; i++) assert.ok(Math.abs(periods[i - 1].offset + periods[i - 1].end - periods[i - 1].start - periods[i].offset) < 1e-6, `run ${run} part ${i}`);
     assert.equal(f.captured().filter(m => m.page === E1).length, 1, `run ${run}: one track`);
   }
+});
+
+test('Prime Video capture on amazon.com video pages: the same player, and a subtitle file the CDN refuses to the page is read by the extension', async () => {
+  const f = await captureFixture({ at: 'https://www.amazon.com/gp/video/detail/B0SHOW0001', refuse: true });
+  f.setOpen(true);
+  await f.answer(prsURL(E1).replace('atv-ps.primevideo.com', 'atv-ps.amazon.com'), playback(3676006, 'S1', english('e1')));
+  f.videos.push(element(3676.006, false)); await f.check();
+  assert.equal(f.dataset.smartSubtitlesTitle, E1);
+  const asked = f.messages.find(m => m.type === 'smart-subtitles-resource-request');
+  assert.ok(asked, 'asked the extension for the file'); assert.equal(asked.url, `${cdn}/e1.ttml2`); assert.equal(asked.page, E1);
+  f.post({ type: 'smart-subtitles-resource-result', id: asked.id, page: E1, text: files.e1, mime: 'application/ttml+xml' }); await f.settle();
+  const [track] = f.captured();
+  assert.equal(track?.page, E1); assert.match(track.text, /butterfly/);
 });
