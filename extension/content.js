@@ -187,8 +187,12 @@
   // lastAt: the viewer's place when the clock was last known
   // (kept through ads; NaN until the title's clock is first known on this page).
   let clockOffset = null, drawn = '', lastAt = NaN, probe = globalThis.SubtitleProbe.createProbe(), health = globalThis.SubtitleProbe.createHealth();
+  // Runs only while a title plays with its clock known (`framing`); tick() starts it again. A page
+  // without a playing title (a home page, a paused episode) is never woken every frame.
+  let framing = false;
+  const framed = () => clockOffset !== null && !!video && !video.paused && !!settings?.enabled;
   function frame() {
-    if (!chrome.runtime?.id) return;
+    if (!chrome.runtime?.id || !framed()) { framing = false; return; }
     requestAnimationFrame(frame);
     samePage();
     if (clockOffset === null || !video || video.seeking || !settings?.enabled) return;
@@ -443,6 +447,7 @@
       if (video && !contentStarted && !site.adBreak() && !video.paused && video.currentTime > 0.5) contentStarted = Date.now();
     }
     applySpeed(); render();
+    if (!framing && framed() && typeof requestAnimationFrame === 'function') { framing = true; requestAnimationFrame(frame); }
     // After render: it reads the place this tick, so a pause reports where the viewer stopped.
     reportWatched();
     // Translation starts where the viewer is and goes on during ads.
@@ -569,7 +574,6 @@
   document.addEventListener('seeked', e => { if (e.target === video) resume(); }, true);
   void loadSettings();
   const timer = setInterval(tick, 150);
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(frame);
   // Mark ready only after initialization succeeds, so a failed attach can retry.
   globalThis.__smartSubtitles = true;
 })();
