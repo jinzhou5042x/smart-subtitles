@@ -62,14 +62,14 @@
   }
   // Self-checks while a title plays, for "Copy diagnostics" and the overlay's dataset: signs that
   // the lines are out of step without the viewer having to notice it.
-  // - drift: within a stretch of plain playback (no seek, no ad, no pause) the title's clock must
+  // - drift: a jump of the title's clock by more than 2 s while the element plays on; and within a stretch of plain playback (no seek, no ad, no pause) the title's clock must
   //   move as the element's does; a clock calibrated from something else (a rounded timeline, a
   //   wrong manifest) shows up here as seconds gained or lost over 20 s;
   // - past the end: the title's clock beyond the title's length (a timeline from other media);
   // - player: the player's own captions, when they are on, appear more than 0.75 s away from the
   //   file's times (probe above, over at least 6 lines).
   // Nothing here changes what is shown.
-  const STRETCH = 20, DRIFT = 0.5, BEYOND = 30, PLAYER = 0.75, PLAYER_LINES = 6;
+  const STRETCH = 20, DRIFT = 0.5, JUMP = 2, BEYOND = 30, PLAYER = 0.75, PLAYER_LINES = 6;
   function createHealth() {
     let anchor = null, stretches = 0, beyond = 0;
     const drifts = [];
@@ -83,8 +83,12 @@
         const moved = media - anchor.media, expected = (now - anchor.now) / 1000 * Math.max(rate, 0.1);
         // A jump (seek, a part change the clock does not know about, a stalled element) starts again.
         if (moved < 0 || moved > expected * 1.5 + 1) { anchor = { media, title, now }; return; }
+        // The title's clock jumped while the element played on (measured 2026-12-14: another
+        // manifest replaced the timeline, 49 s at once): reported at once, not after the stretch.
+        const jumped = title - anchor.title - moved;
+        if (Math.abs(jumped) > JUMP) { drifts.push(Math.round(jumped * 1000) / 1000); if (drifts.length > 20) drifts.shift(); anchor = { media, title, now }; return; }
         if (moved < STRETCH) return;
-        const drift = title - anchor.title - moved;
+        const drift = jumped;
         stretches++;
         if (Math.abs(drift) > DRIFT) drifts.push(Math.round(drift * 1000) / 1000);
         if (drifts.length > 20) drifts.shift();

@@ -29,7 +29,9 @@
 
   function timeline(xml, url, { dash }) {
     const mpd = xml.documentElement, root = dash.baseOf(mpd, url), pieces = [], ads = [];
+    let stream = 0;
     for (const { node: period, start, length } of dash.periods(mpd)) {
+      stream = Math.max(stream, start + length);
       const set = dash.own(period, 'AdaptationSet').find(english);
       if (!set) continue;
       const representation = dash.own(set, 'Representation')[0];
@@ -47,17 +49,24 @@
     const track = [...time].sort((a, b) => b[1] - a[1])[0]?.[0];
     const parts = pieces.filter(p => p.track === track).map(({ start, end, offset }) => ({ start, end, offset }));
     const duration = Math.max(0, ...parts.map(p => p.offset + p.end - p.start));
-    return parts.length && parts.every(p => [p.start, p.end, p.offset].every(Number.isFinite)) ? { periods: parts, ads, duration, track } : null;
+    return parts.length && parts.every(p => [p.start, p.end, p.offset].every(Number.isFinite)) ? { periods: parts, ads, duration, track, stream } : null;
   }
 
   const adapter = {
-    // The episode's manifest is the longest one on its page: another one loaded there later (a
-    // short video of an ad) never replaces it, and the episode's ad-free fallback is never read.
+    // The episode's manifest is the one the <video> plays: its stream is as long as the element.
+    // Measured 2026-12-14: about 40 s before the credits end the page loads the NEXT episode's
+    // manifest, still on this episode's address; it was longer and replaced the timeline (lines
+    // 49 s off until the next episode began). Before the element's length is known, the longest
+    // manifest on the page wins (another one loaded there later, a short video of an ad, does not).
+    // The episode's ad-free fallback is never read.
     manifest(xml, url, page, context) {
       api = context;
       if (FALLBACK.test(url)) return true;
       const found = timeline(xml, url, context), known = context.timeline(page);
-      if (found && !(known && known.duration > found.duration)) context.timeline(page, found);
+      if (!found) return false;
+      const length = Math.max(0, ...[...document.querySelectorAll('video')].map(v => v.duration).filter(Number.isFinite));
+      const plays = t => length > 0 && Math.abs(t.stream - length) < 2;
+      if (!known || (plays(found) && !plays(known)) || (!plays(known) && known.duration <= found.duration)) context.timeline(page, found);
       return false;
     },
     // Only the episode's track is read: not the preview or featurette after it.

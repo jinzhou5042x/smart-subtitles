@@ -94,3 +94,11 @@ test('a clock past the end of the title and captions out of step with the player
   assert.deepEqual(fine.report({ measured: 3, all: { appears: 2 } }).issues, [], 'too few lines to tell');
   assert.deepEqual(fine.report({ measured: 8, all: { appears: -1.4 } }).issues, ['player']);
 });
+
+test('a clock that jumps while the element plays on is reported at once', () => {
+  const health = createHealth();
+  // Two seconds after the timeline was replaced: the title 49 s back, the element 2 s further.
+  const now = play(health, { from: 3120, seconds: 3, title: t => t - 404 });
+  play(health, { from: 3123.15, seconds: 2, title: t => t - 453, start: now + 150 });
+  assert.deepEqual(health.report().issues, ['drift']); assert.ok(health.report().drifts[0] < -48, health.report().drifts.join());
+});

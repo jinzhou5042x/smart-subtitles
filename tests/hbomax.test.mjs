@@ -44,6 +44,13 @@ const fallback = `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011
 ${part(0, 731313, 1, 0)}
 ${part(731.313, 450116, 2, 731313, 731313)}
 </MPD>`;
+// The next episode's manifest, loaded about 40 s before this one's credits end, on this one's
+// address (measured 2026-12-14): longer, its own asset.
+const next = `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2100S">
+${ad(0, 30)}
+<Period id="30000" start="PT30S" duration="PT2070S">${video}
+  ${text('en-US', 't0', 't/n3x7/t0/$Number$.vtt', 1, 0, 2070000)}</Period>
+</MPD>`;
 // A short video's manifest (20 s), as another player on the page could load.
 const short = `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT20S">${part(0, 20000, 1, 0)}</MPD>`;
 const vtt = (...cues) => `WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:0\n\n${cues.map(([a, b, words]) => `${a} --> ${b} position:50%\n${words}`).join('\n\n')}\n\n\n`;
@@ -61,7 +68,7 @@ test('HBO Max pages: /video/watch/<id> is a title and its id the key', () => {
   assert.equal(S.identify('https://www.hbomax.com.evil.test/video/watch/1'), null);
 });
 
-async function fixture() {
+async function fixture({ videos = [] } = {}) {
   const listeners = new Map(), messages = [], requests = [];
   const location = new URL(watchURL);
   const window = {
@@ -69,7 +76,7 @@ async function fixture() {
     postMessage(data) { messages.push(data); for (const fn of listeners.get('message') || []) fn({ source: window, origin, data }); },
     async fetch(value) {
       const url = String(value); requests.push(url);
-      const path = new URL(url).pathname, body = path.endsWith('.mpd') ? (path.includes('pause-ad') ? short : path.endsWith('_fallback.mpd') ? fallback : stitched) : files[path] ?? '';
+      const path = new URL(url).pathname, body = path.endsWith('.mpd') ? (path.includes('pause-ad') ? short : path.includes('/next/') ? next : path.endsWith('_fallback.mpd') ? fallback : stitched) : files[path] ?? '';
       const result = new Response(body, { status: body ? 200 : 404, headers: { 'content-type': path.endsWith('.mpd') ? 'application/dash+xml' : 'text/vtt' } });
       Object.defineProperty(result, 'url', { value: url }); return result;
     },
@@ -78,7 +85,7 @@ async function fixture() {
   const history = { pushState(state, title, url) { location.href = new URL(url, location).href; }, replaceState() {} };
   const context = vm.createContext({ window, location, history, SubtitleSites: S, XMLHttpRequest: XHR, URL, Response, Intl, TextDecoder, AbortController, DOMParser, crypto: globalThis.crypto,
     performance: { now: () => 1000, getEntriesByType: () => [], setResourceTimingBufferSize() {} }, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {},
-    document: { querySelector: () => null, querySelectorAll: () => [] } });
+    document: { querySelector: () => null, querySelectorAll: s => s.includes('video') ? videos : [] } });
   for (const file of ['sites.js', 'capture/hbomax.js', 'capture.js']) vm.runInContext(await read(file), context);
   for (const fn of listeners.get('message') || []) fn({ source: window, origin, data: { type: 'smart-subtitles-active', enabled: true } });
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setTimeout(resolve, 2)); };
@@ -169,4 +176,18 @@ test('HBO Max capture: the ad-free fallback manifest never replaces the stitched
   const timeline = f.messages.findLast(m => m.type === 'smart-subtitles-hbomax-timeline');
   assert.equal(timeline.periods.map(p => p.start.toFixed(3)).join(), '38.038,844.426');
   assert.equal(timeline.ads.length, 2);
+});
+
+test('HBO Max capture: the manifest of the next episode, loaded before the address changes, never replaces the one playing', async () => {
+  const timelineOf = f => { f.window.postMessage({ type: 'smart-subtitles-hbomax-hello' }); return f.messages.findLast(m => m.type === 'smart-subtitles-hbomax-timeline'); };
+  // The element plays this episode's stream (1388.469 s).
+  const f = await fixture({ videos: [{ duration: 1388.469 }] });
+  await f.window.fetch(manifestURL); await f.settle();
+  await f.window.fetch(`${cdn}/r/dash/next/dash.mpd?ctx=y`); await f.settle();
+  assert.equal(timelineOf(f).periods.map(p => p.start.toFixed(3)).join(), '38.038,844.426');
+  // Before the element's length is known, the longest manifest still wins (as before).
+  const g = await fixture();
+  await g.window.fetch(manifestURL); await g.settle();
+  await g.window.fetch(`${cdn}/r/dash/next/dash.mpd?ctx=y`); await g.settle();
+  assert.equal(timelineOf(g).periods.map(p => p.start).join(), '30');
 });
