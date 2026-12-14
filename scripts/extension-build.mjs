@@ -1,4 +1,4 @@
-import { cp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, rename, rm, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { root } from './paths.mjs';
@@ -17,10 +17,21 @@ chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'smart-subtitles
 setInterval(check, 2000);
 `;
 
-export async function buildExtension(destination, { store = false, dev = false } = {}) {
-  const target = path.resolve(destination), dist = path.resolve(root, 'dist');
-  if (!target.startsWith(dist + path.sep)) throw new Error('Extension builds must stay inside dist/');
-  await rm(target, { recursive: true, force: true }); await mkdir(target, { recursive: true });
+// The folder Chrome loads is never half there: the build is written beside it and swapped in by two
+// renames (deleting and rewriting it in place left Chrome without a manifest for a second or two).
+export async function buildExtension(destination, options = {}) {
+  const final = path.resolve(destination), dist = path.resolve(root, 'dist');
+  if (!final.startsWith(dist + path.sep)) throw new Error('Extension builds must stay inside dist/');
+  const next = `${final}.next`, old = `${final}.old`;
+  await rm(next, { recursive: true, force: true }); await rm(old, { recursive: true, force: true });
+  await write(next, options);
+  let moved = false;
+  try { await rename(final, old); moved = true; } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  try { await rename(next, final); } catch (error) { if (moved) await rename(old, final); throw error; }
+  await rm(old, { recursive: true, force: true });
+}
+async function write(target, { store = false, dev = false }) {
+  await mkdir(target, { recursive: true });
   await cp(path.join(root, 'extension'), target, { recursive: true });
   await build({ entryPoints: [path.join(root, 'extension/chatgpt-worker.js')], outfile: path.join(target, 'chatgpt-worker.js'), bundle: true, format: 'esm', platform: 'browser', target: 'chrome127', minify: true, legalComments: 'eof' });
   await rm(path.join(target, 'chatgpt-auth.js'));
