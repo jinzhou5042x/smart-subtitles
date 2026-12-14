@@ -69,6 +69,12 @@
       watch: url => PARAMOUNT.test(url.pathname),
       key: url => PARAMOUNT.exec(url.pathname)?.[1] || url.pathname,
       captureAdapter: 'capture/paramount.js' },
+    // Prime Video plays over the page it was started from (a show's or movie's /detail/ page) and
+    // keeps that URL through autoplay: capture/primevideo.js marks the title in playback on <html>.
+    { id: 'primevideo', name: 'Prime Video', hosts: ['primevideo.com'], sample: 'https://www.primevideo.com/region/na/detail/B0HJFFCZHL',
+      watch: () => !!playing(),
+      key: () => playing(),
+      captureAdapter: 'capture/primevideo.js' },
     { id: 'demo', name: 'Video', development: true, adapter: false, sample: 'http://127.0.0.1:43127/demo',
       patterns: ['http://127.0.0.1/*'], owns: url => url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.pathname === '/demo' },
   ].map(service => Object.freeze({

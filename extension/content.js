@@ -72,6 +72,8 @@
       return { status: 'The subtitles do not match this video', detail: 'Retry. If that does not help, reload the video.', action: 'retry' };
     }
     if (captureError) return { status: 'Could not read the subtitles', detail: captureError, action: 'retry' };
+    // Prime Video: a title already playing when this page script arrived (capture/primevideo.js).
+    if (/^unknown-/.test(here())) return { status: 'Start this title again', detail: 'Close the player and press Play again to show subtitles.' };
     if (waiting) return { status: 'English subtitles not found yet', detail: site.id === 'youtube' ? 'Retry, or reload the video.' : 'Turn on English subtitles in the player once, then Retry.', action: 'retry' };
     return { status: 'Looking for English subtitles…', detail: '' };
   }

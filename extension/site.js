@@ -145,8 +145,10 @@
   // default; `largest`: else the largest video), `badge` its own ad marker if it has one. Seeking
   // either sets the element's time (mapped into the right part) or, with `seekInPage`, asks the
   // page world to seek through the player on the title's time (Peacock: never set currentTime).
-  function stitchedPlayer({ video, within = () => document, largest = false, badge = '', seekInPage = false, ...facts }) {
-    const t = stitched(`smart-subtitles-${facts.id}-timeline`), win = scope.window, ad = () => !!badge && !!document.querySelector(badge);
+  // `badgeFallback`: the marker only while no timeline is known (Prime Video's shows late and stays
+  // after the break). `samePart`: a seek never leaves the part the player is in (never over an ad).
+  function stitchedPlayer({ video, within = () => document, largest = false, badge = '', badgeFallback = false, seekInPage = false, samePart = false, ...facts }) {
+    const t = stitched(`smart-subtitles-${facts.id}-timeline`), win = scope.window, ad = () => !!badge && !(badgeFallback && t.known()) && !!document.querySelector(badge);
     win?.postMessage?.({ type: `smart-subtitles-${facts.id}-hello` }, location.origin);
     register({ ...facts,
       contentVideo: () => [...(within()?.querySelectorAll(video) || [])].find(shown) || (largest ? largestVideo() : undefined),
@@ -156,7 +158,11 @@
       clockState: video => ({ mediaTime: video?.currentTime, ...t.state(), ...(badge ? { ad: ad() } : {}) }),
       seek: seekInPage
         ? (video, time) => win?.postMessage({ type: `smart-subtitles-${facts.id}-seek`, page: globalThis.SubtitleSites.pageKey(location.href), time }, location.origin)
-        : (video, time, mediaTime) => { const target = t.mediaTime(time); video.currentTime = Number.isFinite(target) ? target : mediaTime; },
+        : (video, time, mediaTime) => {
+          const target = t.mediaTime(time);
+          if (samePart && !(Number.isFinite(target) && t.part(target) && t.part(target) === t.part(video.currentTime))) return;
+          video.currentTime = Number.isFinite(target) ? target : mediaTime;
+        },
     });
   }
   const adapters = [], register = adapter => adapters.push(Object.setPrototypeOf(adapter, html5));
