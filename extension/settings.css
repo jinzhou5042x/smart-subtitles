@@ -166,13 +166,13 @@ section>.feedback{margin-left:0}
 .secure svg{flex:none;width:13px;height:13px;margin-top:2px;fill:none;stroke:var(--accent);stroke-width:1.6;stroke-linejoin:round}
 #cacheBytes{font-variant-numeric:tabular-nums}
 /* Switches, as in the popup. */
-.switch{position:relative;flex:none;width:38px;height:22px;cursor:pointer}
+.switch{position:relative;flex:none;width:42px;height:24px;cursor:pointer}
 .switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-.switch span{position:absolute;inset:0;border-radius:11px;background:var(--track);pointer-events:none;transition:background .15s}
+.switch span{position:absolute;inset:0;border-radius:12px;background:var(--track);pointer-events:none;transition:background .15s}
 @media(prefers-color-scheme:dark){.switch input:checked+span:after{background:var(--accent-fg)}}
-.switch span:after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s}
+.switch span:after{content:"";position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.18);transition:transform .15s}
 .switch input:checked+span{background:var(--accent)}
-.switch input:checked+span:after{transform:translateX(16px)}
+.switch input:checked+span:after{transform:translateX(18px)}
 .switch input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
 .item>label{cursor:pointer;flex:1}
 /* Subtitle preview: the overlay's lines on a small video picture, in its proportions. */
