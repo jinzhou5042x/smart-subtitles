@@ -1,115 +1,137 @@
-// Renders the Chrome Web Store images into dist/store/assets with headless Chrome:
-// two 1280x800 screenshots, a 1280x800 promo image and the 440x280 small promo tile. The video picture is an
-// illustration (no content or logos of any streaming service); the popup is the real popup with sample data.
-import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+// Renders the Chrome Web Store images into dist/store/assets (run `npm run build` first):
+// five 1280x800 screenshots, the 1280x800 marquee and the 440x280 small promo tile. The popup and
+// the settings page are the real ones, from the built extension in Playwright's Chromium, with sample
+// settings; only the popup's question to the video tab is answered here. The video picture is an
+// illustration: no content or logos of any streaming service, and no site named anywhere (a list of
+// brands in the store's images counts as keyword spam: rejected 2026-12-07).
+// Never assume the viewer reads Chinese (or any one language): the samples are Spanish, a common
+// target for English shows, not the owner's language.
+import { chromium } from 'playwright';
+import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { root } from './paths.mjs';
-import '../extension/sites.js';
-// The services named on the promo tile: the ones the registry says work, most recent first.
 
-const chrome = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find(p => p && existsSync(p));
-if (!chrome) throw new Error('Chrome not found; set CHROME_PATH');
-const out = path.join(root, 'dist/store/assets'), work = path.join(out, 'work');
+const extension = path.join(root, 'dist/extension'), out = path.join(root, 'dist/store/assets'), work = path.join(out, 'work');
 await mkdir(work, { recursive: true });
-// Uses the built extension (npm run build), which includes the shared language list.
-const ext = file => pathToFileURL(path.join(root, 'dist/extension', file)).href;
-const shot = (page, file, width, height, scale = 1) => execFileSync(chrome, ['--headless=new', '--disable-gpu', '--allow-file-access-from-files', '--hide-scrollbars', `--force-device-scale-factor=${scale}`, `--window-size=${width},${height}`, '--virtual-time-budget=3000', `--screenshot=${path.join(out, file)}`, pathToFileURL(page).href], { stdio: 'ignore' });
+const context = await chromium.launchPersistentContext('', { channel: 'chromium', headless: true, deviceScaleFactor: 2, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
+const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+const id = new URL(worker.url()).hostname;
+const dataURL = async file => `data:image/png;base64,${(await readFile(file)).toString('base64')}`;
 
-// The real popup, rendered with sample settings and status.
-// height: the popup's rendered height for this state, so the image ends where the popup does.
-async function popup(target, info, height, scale = 2) {
-  const stub = `globalThis.chrome = { runtime: { sendMessage: async m => m.type === 'settings' ? { ok: true, data: { enabled: true, target: '${target}', provider: 'builtin', fontSize: 60, playbackRate: 1, pauseAfterLine: false, repeatLine: 1 } } : { ok: true, data: {} } },
-    tabs: { query: async () => [{ id: 1, url: 'https://www.hulu.com/watch/sample' }], sendMessage: async () => (${JSON.stringify({ video: true, ...info })}), create() {} } };`;
-  const html = (await readFile(path.join(root, 'extension/popup.html'), 'utf8'))
-    .replace('href="popup.css"', `href="${ext('popup.css')}"`).replace('src="icon.svg"', `src="${ext('icon.svg')}"`)
-    .replace('<script src="popup.js" type="module"></script>', `<style>*,*:before,*:after{transition:none!important}</style><script>${stub}</script><script src="${ext('popup.js')}" type="module"></script>`);
-  const file = path.join(work, `popup-${target}.html`); await writeFile(file, html);
-  shot(file, `work/popup-${target}.png`, 360, height, scale);
-  return pathToFileURL(path.join(out, `work/popup-${target}.png`)).href;
+// Sample settings, saved through the background as the popup would.
+const setup = await context.newPage();
+await setup.goto(`chrome-extension://${id}/popup.html`);
+await setup.evaluate(() => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { enabled: true, target: 'es', provider: 'builtin', fontSize: 60, playbackRate: 1 } }));
+await setup.close();
+
+// The popup as it opens on a video whose subtitles are ready.
+async function popupShot(file, info) {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 360, height: 600 });
+  await page.addInitScript(info => {
+    chrome.tabs.query = async () => [{ id: 1, url: 'https://www.youtube.com/watch?v=sample', status: 'complete' }];
+    chrome.tabs.sendMessage = async (tab, message) => message.type === 'diagnostics' ? { video: true, ...info } : null;
+  }, info);
+  await page.goto(`chrome-extension://${id}/popup.html`); await page.waitForTimeout(800);
+  await page.addStyleTag({ content: '*,*:before,*:after{transition:none!important;animation:none!important}' });
+  const height = await page.evaluate(() => Math.ceil(document.body.getBoundingClientRect().height));
+  await page.setViewportSize({ width: 360, height }); await page.waitForTimeout(200);
+  await page.screenshot({ path: file }); await page.close();
+  return dataURL(file);
 }
-// One point per image, and that point is the biggest thing in it: the two subtitle lines, the
-// keys, the popup. Solid colours only (black, white, the product's green), one sans-serif family,
-// headlines in two tones. Subtitles are drawn exactly as the overlay draws them; no picture of any
-// real title and no service's logo. Never assume the viewer reads Chinese (or any one language):
-// the samples are Spanish, a common target for English shows, not the owner's language.
-const icon = ext('icon.svg'), GREEN = '#0f7f4d';
+// A section of the settings page, as wide as on a laptop (two columns from 1100 px), with a margin
+// of the page around it; `until`: a selector where the picture ends (above it).
+async function settingsShot(file, heading, { prepare = async () => {}, until = '' } = {}) {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1180, height: 1400 });
+  await page.goto(`chrome-extension://${id}/settings.html`); await page.waitForTimeout(800);
+  await prepare(page);
+  // Messages that answer a change made here are not part of the picture.
+  await page.addStyleTag({ content: '*,*:before,*:after{transition:none!important;animation:none!important}.feedback{display:none!important}' });
+  await page.waitForTimeout(300);
+  const clip = await page.evaluate(([heading, until]) => {
+    const box = document.querySelector(`section[aria-labelledby="${heading}"]`).getBoundingClientRect(), pad = 28;
+    const end = until ? document.querySelector(until).getBoundingClientRect().top - 6 : box.bottom + pad;
+    return { x: box.left - pad, y: box.top - pad, width: box.width + pad * 2, height: end - box.top + pad };
+  }, [heading, until]);
+  await page.screenshot({ path: file, clip }); await page.close();
+  return dataURL(file);
+}
+
+const popup = await popupShot(path.join(work, 'popup.png'), { tone: 'done', status: 'Subtitles ready', detail: '1,081 lines · Saved in this browser', total: 1081, translated: 1081, complete: true });
+// Up to the API providers: their names in a store image would be a list of brands (keyword spam).
+const translators = await settingsShot(path.join(work, 'translators.png'), 'translatorHeading', { until: '#kind-api' });
+const look = await settingsShot(path.join(work, 'look.png'), 'subtitlesHeading', { prepare: page => page.selectOption('#translationColor', { index: 1 }) });
+
+// Art direction: quiet and typographic. One flat paper colour, ink-dark type, the product's green as
+// the only accent, the product's own pages and subtitle boxes as the pictures. No gradients, no photos.
+const icon = `data:image/svg+xml;base64,${(await readFile(path.join(root, 'extension/icon.svg'))).toString('base64')}`;
+const INK = '#141414', PAPER = '#f4f2ed', ACCENT = '#13a865', MUTED = '#a3a09a', BODY = '#55524c';
 const css = `
 *{box-sizing:border-box}
-body{margin:0;overflow:hidden;font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;overflow:hidden;font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;background:${PAPER};color:${INK}}
 .abs{position:absolute}
-h1{margin:0;font-weight:700;letter-spacing:-.035em;line-height:1.04}
-h1 .dim{opacity:.48}
-.brand{display:flex;align-items:center;gap:16px;font-size:38px;font-weight:700;letter-spacing:-.02em}
-.brand img{display:block;width:56px;height:56px}
-.subs{position:absolute;left:0;right:0;display:flex;flex-direction:column;align-items:center;font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
-.subs span{display:block;width:max-content;max-width:94%;line-height:1.22;border-radius:.22em;padding:.1em .5em .14em;color:#fff;font-weight:600;letter-spacing:.005em;background:#161616;text-shadow:none}
+h1{margin:0;font-weight:800;letter-spacing:-.045em;line-height:.98}
+.subs{position:absolute;left:0;right:0;display:flex;flex-direction:column;align-items:center;font-family:"Segoe UI Variable Text","Segoe UI",sans-serif}
+.subs span{display:block;width:max-content;max-width:94%;line-height:1.22;border-radius:.22em;padding:.1em .5em .14em;color:#fff;font-weight:600;background:#161616}
 .subs .o{color:rgba(255,255,255,.9);background:#3b3b3b;margin-top:.3em}
-.keys b.on{background:#13a865;border-color:#0f8a52;box-shadow:0 10px 0 #0f8a52;color:#fff}
-.popup{position:absolute;overflow:hidden;border-radius:16px;box-shadow:0 30px 70px -20px rgba(0,0,0,.55),0 0 0 1px rgba(0,0,0,.08)}
-.popup img{display:block;width:100%}
+.shot{display:block;border-radius:16px;box-shadow:0 40px 80px -30px rgba(20,20,20,.35),0 0 0 1px rgba(20,20,20,.08)}
 .keys{display:flex;gap:36px}
 .keys div{display:flex;flex-direction:column;align-items:center;gap:22px;font-size:34px;font-weight:600;color:#444}
-.keys b{display:grid;place-items:center;width:168px;height:160px;border-radius:26px;background:#fff;border:2px solid #d9d9d9;box-shadow:0 10px 0 #d9d9d9;font-size:76px;font-weight:600;color:#111}`;
-// The body has the image's size: headless Chrome keeps windows at least ~500 px wide, so the viewport is not the image.
-const page = (body, width, height) => `<!doctype html><html><head><meta charset="utf-8"><title>Smart Subtitles</title><style>${css}body{position:relative;width:${width}px;height:${height}px}</style></head><body>${body}</body></html>`;
-const brand = color => `<div class="brand" style="color:${color}"><img src="${icon}" alt="">Smart Subtitles</div>`;
-const subs = (bottom, translation, original, size, originalSize) => `<div class="subs" style="bottom:${bottom}px"><span style="font-size:${size}px">${translation}</span><span class="o" style="font-size:${originalSize}px">${original}</span></div>`;
-// Store images name no site: a list of brands in metadata counts as keyword spam (rejected 2026-12-07).
-const works = 'Right over the player. No account, no server.';
-
-// Centred compositions: the name small at the top, one big two-tone headline, then the thing itself.
-// Art direction: quiet and typographic. One flat paper colour, ink-dark type, the product's
-// green as the only accent, and the product's own subtitle boxes as the picture. No gradients,
-// no photos, no colour for its own sake.
-const INK = '#141414', PAPER = '#f4f2ed', ACCENT = '#13a865';
+.keys b{display:grid;place-items:center;width:168px;height:160px;border-radius:26px;background:#fff;border:2px solid #d9d9d9;box-shadow:0 10px 0 #d9d9d9;font-size:76px;font-weight:600;color:#111}
+.keys b.on{background:${ACCENT};border-color:#0f8a52;box-shadow:0 10px 0 #0f8a52;color:#fff}`;
 const mark = size => `<img src="${icon}" alt="" style="display:block;width:${size}px;height:${size}px">`;
-const wordmark = (size = 40) => `<div style="display:flex;align-items:center;gap:${size * .45}px;font-size:${size}px;font-weight:700;letter-spacing:-.02em;color:${INK}">${mark(size * 1.5)}Smart Subtitles</div>`;
-const canvas = () => `<div class="abs" style="inset:0;background:${PAPER}"></div>`;
-const hero = (size, lines) => `<h1 style="font-size:${size}px;font-weight:800;letter-spacing:-.045em;line-height:.98">${lines}</h1>`;
+const wordmark = (size = 40) => `<div style="display:flex;align-items:center;gap:${size * .45}px;font-size:${size}px;font-weight:700;letter-spacing:-.02em">${mark(size * 1.5)}Smart Subtitles</div>`;
+const hero = (size, lines) => `<h1 style="font-size:${size}px">${lines}</h1>`;
 const center = (top, html) => `<div class="abs" style="left:0;right:0;top:${top}px;display:flex;justify-content:center;text-align:center">${html}</div>`;
-const shots = {
-  // The product in one look: your language above the English.
-  'screenshot-1.png': [1280, 800, `${canvas()}
-${center(40, wordmark())}
-${center(150, `<div style="color:${INK}">${hero(112, `Your language on top.<br><span style="color:#a3a09a">English underneath.</span>`)}</div>`)}
-${subs(122, 'Mejor no vayamos esta noche.', 'Let’s not go there tonight.', 68, 52)}
-<div class="abs" style="left:0;right:0;bottom:44px;text-align:center;font-size:24px;color:#77746e">${works}</div>`],
-  // Shadowing: the keys, the one that repeats in green.
-  'screenshot-2.png': [1280, 800, `${canvas()}
-${center(40, wordmark())}
-${center(150, `<div style="color:${INK}">${hero(112, `Practise one line<br><span style="color:${ACCENT}">at a time.</span>`)}</div>`)}
-<div class="abs keys" style="left:0;right:0;top:428px;justify-content:center"><div><b>A</b>Previous</div><div><b class="on">S</b>Again</div><div><b>D</b>Next</div></div>
-<div class="abs" style="left:0;right:0;top:704px;text-align:center;font-size:32px;color:#55524c">Pause after each line, then <b style="color:${INK}">Space</b> for the next.</div>`],
-};
-for (const [file, [width, height, body]] of Object.entries(shots)) {
-  const html = path.join(work, file.replace('.png', '.html'));
-  await writeFile(html, page(body, width, height));
-  shot(html, file, width, height);
-}
+const subs = (bottom, translation, original, size, originalSize) => `<div class="subs" style="bottom:${bottom}px"><span style="font-size:${size}px">${translation}</span><span class="o" style="font-size:${originalSize}px">${original}</span></div>`;
+// The headline on the left, a real page on the right, the pair centred.
+const pair = (headline, text, image, width) => `<div class="abs" style="inset:0;display:flex;align-items:center;justify-content:center;gap:72px;padding:0 60px">
+<div style="width:520px;flex:none">${wordmark(34)}<div style="margin-top:34px">${headline}</div>
+<div style="margin-top:30px;font-size:29px;line-height:1.4;color:${BODY}">${text}</div></div>
+<img class="shot" src="${image}" alt="" style="width:${width}px;flex:none"></div>`;
 
-// The popup as it opens from the toolbar, and the small tile. Copied to docs/store/assets too.
-const promoPopup = await popup('es', { tone: 'done', status: 'Subtitles ready', detail: 'Saved in this browser', total: 1081, translated: 1081, complete: true }, 402, 3);
-const promos = {
-  // The headline and the real popup side by side, the pair centred.
-  'promo-1280x800.png': [1280, 800, `${canvas()}
-<div class="abs" style="inset:0;display:flex;align-items:center;justify-content:center;gap:80px">
-<div style="width:580px;color:${INK}">${wordmark(46)}
-<div style="margin-top:36px">${hero(116, `Everything<br><span style="color:${ACCENT}">in one click.</span>`)}</div>
-<div style="margin-top:36px;font-size:32px;line-height:1.4;color:#55524c">Chrome for free, your ChatGPT plan or your own API key.</div></div>
-<div class="popup" style="position:relative;width:420px;flex:none;box-shadow:0 40px 80px -30px rgba(20,20,20,.35),0 0 0 1px rgba(20,20,20,.08)"><img src="${promoPopup}" alt=""></div></div>`],
-  // Small in the store's grid: the mark itself, very large and cropped by the corner, and the
-  // name big beside it. Two elements, one colour.
-  'promo-440x280.png': [440, 280, `${canvas()}
-<img class="abs" src="${icon}" alt="" style="right:-48px;bottom:-54px;width:240px;height:240px">
-<div class="abs" style="left:30px;top:32px;font-weight:800;font-size:57px;letter-spacing:-.05em;line-height:.92;color:${INK}">Smart<br>Subtitles</div>`],
+const images = {
+  // The product in one look: your language above the English.
+  'screenshot-1.png': [1280, 800, `${center(40, wordmark())}
+${center(150, hero(112, `Your language on top.<br><span style="color:${MUTED}">English underneath.</span>`))}
+${subs(122, 'Mejor no vayamos esta noche.', 'Let’s not go there tonight.', 68, 52)}
+<div class="abs" style="left:0;right:0;bottom:44px;text-align:center;font-size:24px;color:#77746e">Right over the player. No account, no server.</div>`],
+  // The popup: everything a viewer changes while watching.
+  'screenshot-2.png': [1280, 800, pair(hero(96, `Everything<br><span style="color:${ACCENT}">in one click.</span>`), 'Language, translator, size and speed, right from the toolbar.', popup, 400)],
+  // The translators: free in Chrome, or what the viewer already pays for.
+  'screenshot-3.png': [1280, 800, pair(hero(72, `Free in Chrome.<br><span style="color:${ACCENT}">Or your own AI.</span>`), 'Chrome translates on your computer. Or use your ChatGPT plan or your own API key.', translators, 560)],
+  // The look: colours, background, hidden translation.
+  'screenshot-4.png': [1280, 800, pair(hero(84, `Subtitles<br><span style="color:${ACCENT}">your way.</span>`), 'Size, colours and background. Hide the translation to test your listening.', look, 560)],
+  // Shadowing: the keys, the one that repeats in green.
+  'screenshot-5.png': [1280, 800, `${center(40, wordmark())}
+${center(150, hero(112, `Practise one line<br><span style="color:${ACCENT}">at a time.</span>`))}
+<div class="abs keys" style="left:0;right:0;top:428px;justify-content:center"><div><b>A</b>Previous</div><div><b class="on">S</b>Again</div><div><b>D</b>Next</div></div>
+<div class="abs" style="left:0;right:0;top:704px;text-align:center;font-size:32px;color:${BODY}">Pause after each line, then <b style="color:${INK}">Space</b> for the next.</div>`],
+  // The marquee: the headline and the real popup.
+  'promo-1280x800.png': [1280, 800, pair(hero(116, `Everything<br><span style="color:${ACCENT}">in one click.</span>`), 'Chrome for free, your ChatGPT plan or your own API key.', popup, 420)],
+  // Small in the store's grid: the mark, very large and cropped by the corner, and the name beside it.
+  'promo-440x280.png': [440, 280, `<img class="abs" src="${icon}" alt="" style="right:-48px;bottom:-54px;width:240px;height:240px">
+<div class="abs" style="left:30px;top:32px;font-weight:800;font-size:57px;letter-spacing:-.05em;line-height:.92">Smart<br>Subtitles</div>`],
 };
-for (const [file, [width, height, body]] of Object.entries(promos)) {
-  const html = path.join(work, file.replace('.png', '.html'));
-  await writeFile(html, page(body, width, height));
-  shot(html, file, width, height);
-  await copyFile(path.join(out, file), path.join(root, 'docs/store/assets', file));
+const page = await context.newPage();
+for (const [file, [width, height, body]] of Object.entries(images)) {
+  await page.setViewportSize({ width, height });
+  await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${css}body{position:relative;width:${width}px;height:${height}px}</style></head><body>${body}</body></html>`);
+  await page.waitForTimeout(150);
+  // Rendered at 2× for sharp text; scaled to the store's exact size below.
+  await page.screenshot({ path: path.join(work, file) });
 }
+await page.close();
+// Exact pixel sizes: a page at scale 1 draws the 2× image down to the store's size.
+const one = await chromium.launch({ channel: 'chromium', headless: true });
+const flat = await one.newPage({ deviceScaleFactor: 1 });
+for (const [file, [width, height]] of Object.entries(images)) {
+  await flat.setViewportSize({ width, height });
+  await flat.setContent(`<body style="margin:0"><img src="${await dataURL(path.join(work, file))}" style="display:block;width:${width}px;height:${height}px"></body>`);
+  await flat.waitForTimeout(100);
+  await flat.screenshot({ path: path.join(out, file) });
+  if (file.startsWith('promo-')) await copyFile(path.join(out, file), path.join(root, 'docs/store/assets', file));
+}
+await one.close(); await context.close();
 console.log(`Store images written to ${out}`);
