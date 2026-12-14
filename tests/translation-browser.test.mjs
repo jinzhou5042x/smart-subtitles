@@ -159,3 +159,15 @@ test('lyrics left in English are not taken for an untranslated line', async () =
   assert.equal(parseModelSegments(reply, lines, 'es').length, 2);
 });
 
+
+test('a line of only names stays as written without counting as untranslated; the prompt says which names stay', async () => {
+  const { parseModelSegments, subtitleInstructions } = await import('../extension/translation.js');
+  const lines = [{ id: 'a', text: 'Instagram, TikTok, YouTube, Snapchat.' }, { id: 'b', text: 'Where are you going tonight?' }, { id: 'c', text: 'Ask Dr. Patel and Jace Chen tomorrow.' }];
+  const reply = JSON.stringify({ segments: [{ id: 'a', text: 'Instagram, TikTok, YouTube, Snapchat.' }, { id: 'b', text: '你今晚要去哪儿？' }, { id: 'c', text: '明天问问 Patel 医生和 Jace Chen。' }] });
+  assert.equal(parseModelSegments(reply, lines, 'zh-CN').length, 3);
+  // A sentence with ordinary words copied is still caught.
+  const copied = JSON.stringify({ segments: [{ id: 'a', text: 'Instagram, TikTok, YouTube, Snapchat.' }, { id: 'b', text: 'Where are you going tonight?' }, { id: 'c', text: '明天问问 Patel 医生。' }] });
+  assert.throws(() => parseModelSegments(copied, lines, 'zh-CN'), e => e.diagnostic.copied === 1);
+  for (const rule of ["people's names", 'brands', 'apps', '@handles', 'acronyms', 'katakana', 'countries, well-known cities', 'very famous people', 'titles before a name'])
+    assert.ok(subtitleInstructions.includes(rule), rule);
+});
