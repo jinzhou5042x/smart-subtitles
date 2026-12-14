@@ -421,7 +421,6 @@
     if (!chrome.runtime?.id) { clearInterval(timer); overlay.remove(); document.getElementById('smart-subtitles-native-captions')?.remove(); return; }
     if (!settings) { void loadSettings(); return; }
     samePage();
-    reportWatched();
     if (Date.now() - lastScan > 750) {
       lastScan = Date.now();
       samePage();
@@ -438,6 +437,8 @@
       if (video && !contentStarted && !site.adBreak() && !video.paused && video.currentTime > 0.5) contentStarted = Date.now();
     }
     applySpeed(); render();
+    // After render: it reads the place this tick, so a pause reports where the viewer stopped.
+    reportWatched();
     // Translation starts where the viewer is and goes on during ads.
     // Original only: nothing is translated (nor paid for) until the translation is shown again.
     if (settings.enabled && settings.display !== 'original' && video && selected && !session.error && !clearing) {
