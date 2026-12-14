@@ -393,6 +393,18 @@ test('a long silence, a new speaker or a run-on line also ends a sentence, and a
   assert.ok(cues[2].text.endsWith('word,'), 'a run-on line is cut after its comma');
 });
 
+test('in a silence a sentence ends shortly after its last word, not when YouTube takes its caption down', () => {
+  // As YouTube sends them: each caption stays up until the next speech, 8 s later here.
+  const text = JSON.stringify({ events: [
+    { tStartMs: 0, dDurationMs: 10000, wWinId: 1, segs: timedWords('I think that is all for today.', 2000) },
+    { tStartMs: 10000, dDurationMs: 2000, wWinId: 1, segs: timedWords('Welcome back.', 1000) },
+  ] });
+  const cues = C.parseSubtitles(parse(text, true));
+  assert.equal(cues[0].text, 'I think that is all for today.');
+  assert.ok(cues[0].end <= 2.8, `the line ends at ${cues[0].end}, not at 10`);
+  assert.equal(cues[1].start, 10);
+});
+
 test('native loading waits until the CC button stops changing as the page loads', async () => {
   const f = await captureFixture({ native: true, nativeTrack: { languageCode: 'en-US' } });
   f.turnCaptionsOff(); // The viewer's preference applies a moment after load.

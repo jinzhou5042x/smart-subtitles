@@ -11,6 +11,10 @@
 // - After the episode, the same stream can hold other videos with their own subtitles starting at
 //   0 (a preview of the next episode, a featurette), each with its own asset path. The episode is
 //   the asset with the most time; the others are neither the title nor ads.
+// - Measured 2026-12-13: right after dash.mpd the page also fetches the episode without ads
+//   (…/<n>_fallback.mpd: the episode's parts back to back from 0, same length). The <video> plays
+//   dash.mpd (its duration is dash.mpd's, ads included), so the fallback is never the timeline:
+//   taken as one, every line after the pre-roll came 134 s early and mid-roll ads were not known.
 // - HBO Max's clock counts the episode and those extras: at element time 119.3 s the episode was at
 //   81.26 s and the player showed -1:26:28 left of 5269.556 s (episode 4844.631 s + 93.927 + 330.997).
 // - Setting video.currentTime is safe here: the player's clock, captions and ad markers follow.
@@ -19,7 +23,7 @@
 // players/hbomax.js, and keeps every subtitle file but the episode's joined track out of the
 // track choice. It never changes the player's requests or subtitle choice.
 (function (scope) {
-  const MANIFEST = /\.mpd(?:[?#]|$)/i;
+  const MANIFEST = /(?<!_fallback)\.mpd(?:[?#]|$)/i, FALLBACK = /_fallback\.mpd(?:[?#]|$)/i;
   const english = set => set.getAttribute('contentType') === 'text' && /^(?:en|eng)(?:[-_]|$)/i.test(set.getAttribute('lang') || '');
   let api = null;
 
@@ -48,9 +52,10 @@
 
   const adapter = {
     // The episode's manifest is the longest one on its page: another one loaded there later (a
-    // short video of an ad) never replaces it.
+    // short video of an ad) never replaces it, and the episode's ad-free fallback is never read.
     manifest(xml, url, page, context) {
       api = context;
+      if (FALLBACK.test(url)) return true;
       const found = timeline(xml, url, context), known = context.timeline(page);
       if (found && !(known && known.duration > found.duration)) context.timeline(page, found);
       return false;

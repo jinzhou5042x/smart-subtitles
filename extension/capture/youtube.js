@@ -12,10 +12,13 @@
   const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // Automatic captions break lines anywhere ("…marking the / biggest US bank collapse in nearly 2 /
   // years."). A translator given fragments moves words between lines or merges them, so the words are
-  // joined into sentences, each shown from its first word until the next sentence (or shortly after
-  // its last word's caption). A new speaker (>>), a long silence or a very long sentence also ends one.
+  // joined into sentences, each shown from its first word until the next sentence, or at most
+  // LAST_WORD s after its last word starts: the words carry only their start, and YouTube keeps a
+  // caption up until the next speech, so a line taken to its caption's end stayed through a whole
+  // silence (measured 2026-12-13: 219 of 220 lines ran into the next). A new speaker (>>), a long
+  // silence or a very long sentence also ends one.
   const SENTENCE_END = /[.?!…]["'”’)\]]*$/, ABBREVIATION = /^(?:mr|mrs|ms|dr|st|jr|sr|vs|etc|e\.g|i\.e)\.$|^(?:[a-z]\.){2,}$/i;
-  const MAX_WORDS = 32, SILENCE = 2.5;
+  const MAX_WORDS = 32, SILENCE = 2.5, LAST_WORD = 1;
   function wordsOf(cue) {
     const words = (cue.words || []).filter(w => Number.isFinite(w.t));
     // One time for the whole line (manual-style or XML captions): spread its words over the line.
@@ -42,7 +45,7 @@
     flush();
     return groups.map((words, i) => {
       const start = words[0].t, last = words.at(-1), next = groups[i + 1]?.[0].t ?? Infinity;
-      const end = Math.min(next, Math.max(last.end, last.t + 0.3));
+      const end = Math.min(next, Math.max(last.t + 0.3, Math.min(last.end, last.t + LAST_WORD)));
       return { start, end: Math.max(end, Math.min(next, start + 0.3)), text: words.map(w => w.text).join(' ') };
     }).filter(cue => cue.end > cue.start);
   }

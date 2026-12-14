@@ -39,6 +39,11 @@ ${ad(769.351, 75.075)}
 ${part(844.426, 450116, 2, 731313, 731313)}
 ${preview(1294.542, 93927)}
 </MPD>`;
+// The episode without ads, fetched by the page right after dash.mpd (measured 2026-12-13).
+const fallback = `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT1181.429S">
+${part(0, 731313, 1, 0)}
+${part(731.313, 450116, 2, 731313, 731313)}
+</MPD>`;
 // A short video's manifest (20 s), as another player on the page could load.
 const short = `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT20S">${part(0, 20000, 1, 0)}</MPD>`;
 const vtt = (...cues) => `WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:0\n\n${cues.map(([a, b, words]) => `${a} --> ${b} position:50%\n${words}`).join('\n\n')}\n\n\n`;
@@ -64,7 +69,7 @@ async function fixture() {
     postMessage(data) { messages.push(data); for (const fn of listeners.get('message') || []) fn({ source: window, origin, data }); },
     async fetch(value) {
       const url = String(value); requests.push(url);
-      const path = new URL(url).pathname, body = path.endsWith('.mpd') ? (path.includes('pause-ad') ? short : stitched) : files[path] ?? '';
+      const path = new URL(url).pathname, body = path.endsWith('.mpd') ? (path.includes('pause-ad') ? short : path.endsWith('_fallback.mpd') ? fallback : stitched) : files[path] ?? '';
       const result = new Response(body, { status: body ? 200 : 404, headers: { 'content-type': path.endsWith('.mpd') ? 'application/dash+xml' : 'text/vtt' } });
       Object.defineProperty(result, 'url', { value: url }); return result;
     },
@@ -154,4 +159,14 @@ test('HBO Max capture: a shorter manifest loaded later on the page does not repl
   f.window.postMessage({ type: 'smart-subtitles-hbomax-hello' });
   const timeline = f.messages.findLast(m => m.type === 'smart-subtitles-hbomax-timeline');
   assert.equal(timeline.duration.toFixed(3), '1181.429');
+});
+
+test('HBO Max capture: the ad-free fallback manifest never replaces the stitched one', async () => {
+  const f = await fixture();
+  await f.window.fetch(manifestURL); await f.settle();
+  await f.window.fetch(`${cdn}/r/dash/episode/384206_fallback.mpd?ctx=x`); await f.settle();
+  f.window.postMessage({ type: 'smart-subtitles-hbomax-hello' });
+  const timeline = f.messages.findLast(m => m.type === 'smart-subtitles-hbomax-timeline');
+  assert.equal(timeline.periods.map(p => p.start.toFixed(3)).join(), '38.038,844.426');
+  assert.equal(timeline.ads.length, 2);
 });
