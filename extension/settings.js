@@ -482,7 +482,7 @@ async function refreshCache() {
   try {
     await refreshFolder();
     const stats = await call({ type: 'cacheStats' });
-    $('cacheBytes').textContent = stats.count ? `${stats.count.toLocaleString()} lines · ${megabytes(stats.bytes)}` : 'None yet';
+    $('cacheBytes').textContent = stats.count ? `${stats.videos ? `${stats.videos.toLocaleString()} ${stats.videos === 1 ? 'video' : 'videos'} · ` : ''}${stats.count.toLocaleString()} lines · ${megabytes(stats.bytes)}` : 'None yet';
     $('clear').disabled = !stats.count && !folderHandle;
   } catch { $('cacheBytes').textContent = 'Could not be read'; }
 }

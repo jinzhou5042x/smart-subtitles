@@ -95,10 +95,10 @@
 
   <section aria-labelledby="databaseHeading">
     <h2 id="databaseHeading">Saved translations</h2>
-    <p class="intro">Opening a video again reuses its saved translations instead of translating it again.</p>
+    <p class="intro">Opening a video again reuses its saved translations instead of translating it again. When this browser holds 100,000 lines, the videos least likely to be watched again go first: Shorts, then videos you watched to the end.</p>
     <div class="group">
       <div class="item"><p class="label"><span>Saved in</span><span class="sub" id="cacheFolderStatus">Checking…</span></p><span class="item-actions"><button id="browserStorage" type="button" class="link" hidden>Save in this browser instead</button><button id="reconnectFolder" type="button" class="primary" hidden>Reconnect</button><button id="chooseFolder" type="button" class="secondary">Choose folder…</button></span></div>
-      <div class="item"><p class="label"><span>Saved lines</span><span class="sub" id="cacheBytes">Checking…</span></p><button id="clear" type="button" class="secondary" aria-haspopup="dialog">Clear…</button></div>
+      <div class="item"><p class="label"><span>Saved here</span><span class="sub" id="cacheBytes">Checking…</span></p><button id="clear" type="button" class="secondary" aria-haspopup="dialog">Clear…</button></div>
     </div>
     <p class="hint below">A folder keeps the original subtitles and translations as files outside the browser, so they survive clearing it. Files are named by a code, not by the video’s title.</p>
     <p id="databaseResult" class="feedback" role="status" aria-live="polite"></p>

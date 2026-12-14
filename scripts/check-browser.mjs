@@ -438,6 +438,41 @@ try {
     const kept = await (await (await dir.getFileHandle('keep-unrelated.txt')).getFile()).text();
     if (kept !== 'Keep this file') throw new Error('Clearing translations changed an unrelated file');
   });
+  // The test video's page reports how far it got (every 30 s while playing, on a pause, on leaving).
+  await setPlayback(1200, true); await page.waitForTimeout(1000);
+  const watched = await settings.evaluate(async () => {
+    const db = await new Promise(resolve => { const r = indexedDB.open('smart-subtitles'); r.onsuccess = () => resolve(r.result); });
+    const all = await new Promise(resolve => { const r = db.transaction('tracks').objectStore('tracks').getAll(); r.onsuccess = () => resolve(r.result); });
+    db.close(); return all.map(({ kind, length, furthest, paid }) => ({ kind, length, furthest, paid }));
+  });
+  assert.ok(watched.some(t => t.kind === 'video' && t.furthest >= 1199 && t.length === 1800 && t.paid), JSON.stringify(watched) + ' ' + 'the page reports its place and length for the clean-up order');
+  // A full cache loses whole videos, those least likely to be watched again first: here a Short, then
+  // a finished video made by the free translator; an unfinished paid one and lines from before
+  // tracks were recorded stay once the cache is back under its target.
+  // The test video in another tab may still be saving lines: its track is kept out of the order and
+  // the limits are set from what the database holds just before.
+  const cleaned = await settings.evaluate(async () => {
+    const { writeCache, trackWatched, cleanUp, clearCache } = await import('./cache.js');
+    await clearCache();
+    const lines = (name, n) => Array.from({ length: n }, (_, i) => `${name}-${i}`), save = (keys, track) => writeCache(keys, keys.map(key => ({ sourceIds: [key], text: 'Saved', start: 0, end: 1 })), track);
+    const key = c => c.repeat(64);
+    await save(lines('legacy', 20));
+    await save(lines('short', 30), { key: key('a'), paid: true }); await trackWatched(key('a'), { kind: 'short', length: 40, at: 40 });
+    await save(lines('finished', 30), { key: key('b'), paid: false }); await trackWatched(key('b'), { kind: 'video', length: 2700, at: 2650 });
+    await save(lines('midway', 30), { key: key('c'), paid: true }); await trackWatched(key('c'), { kind: 'video', length: 2700, at: 900 });
+    const db = await new Promise(resolve => { const r = indexedDB.open('smart-subtitles'); r.onsuccess = () => resolve(r.result); });
+    const read = (store, work) => new Promise(resolve => { const r = work(db.transaction(store).objectStore(store)); r.onsuccess = () => resolve(r.result); });
+    const mine = new Set(['a', 'b', 'c'].map(key)), keep = new Set((await read('tracks', s => s.getAllKeys())).filter(k => !mine.has(k)));
+    const total = await read('lines', s => s.count());
+    // 70 out: the Short (30), the finished video (30), then 10 of the oldest lines from before tracks.
+    const result = await cleanUp({ limit: total - 1, target: total - 70, now: Date.now() + 30 * 86400_000, keep });
+    const tracks = (await read('tracks', s => s.getAllKeys())).filter(k => mine.has(k)).map(k => k[0]);
+    const legacy = await Promise.all(['legacy-0', 'legacy-19'].map(k => read('lines', s => s.get(k)).then(Boolean)));
+    const midway = await read('lines', s => s.index('track').count(key('c')));
+    db.close(); await clearCache();
+    return { removed: result.removed, tracks, legacy, midway };
+  });
+  assert.deepEqual(cleaned, { removed: 70, tracks: ['c'], legacy: [false, true], midway: 30 }, 'the Short and the finished free video go first, whole, then the oldest lines from before tracks');
   await settings.locator('[data-provider=builtin]').click(); await settings.locator('#use').click();
   await settings.getByText('Now using Chrome.').waitFor();
   await popup.reload(); await popup.locator('#provider').waitFor();

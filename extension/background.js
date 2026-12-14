@@ -3,7 +3,7 @@ import './sites.js';
 import { readSubtitleResource } from './network.js';
 import { DEFAULTS, PROVIDERS, COLOR_NAMES, BACKING_NAMES, endpoint, effortFor } from './translators.js';
 import { validateWindow, validateSegments, cacheKeys, translateRemote } from './translation.js';
-import { readCache, cacheStats, restoreTrack, saveTrackLines, clearTrack, clearTrackCache, checkTrackStorage } from './cache.js';
+import { readCache, cacheStats, restoreTrack, saveTrackLines, clearTrack, clearTrackCache, checkTrackStorage, trackWatched } from './cache.js';
 import { chatgpt, beginLogin, finishLogin, clearLoginRule, loginStatus, cancelLogin, focusLogin } from './chatgpt-connection.js';
 import { ProfileStore, createVault, browserKey } from './profiles.js';
 
@@ -285,6 +285,12 @@ const HANDLERS = {
   clearVideo: ['page', clearVideo],
   translateWindow: ['page', translateWindow],
   saveBuiltin: ['page', translateWindow],
+  // How far the viewer got in a video whose translations are saved: for the cache's clean-up order.
+  trackWatched: ['page', async ({ trackKey, kind, length, at }) => {
+    const seconds = value => Number.isFinite(value) && value >= 0 && value < 86400 ? value : 0;
+    if (!/^[a-f0-9]{64}$/.test(trackKey || '') || !['short', 'video'].includes(kind)) throw new Error('Invalid track');
+    await trackWatched(trackKey, { kind, length: seconds(length), at: seconds(at) }); return {};
+  }],
 };
 const REFUSED = { ui: 'Settings page only', page: 'Player only', callback: 'Unexpected sign-in callback.' };
 chrome.runtime.onMessage.addListener((message, sender, respond) => {

@@ -1,13 +1,27 @@
 import { cacheIdentity, cacheKeys, legacyCacheKeys, sourceCues, hash } from './translation.js';
 // Only the extension origin stores translations. No SQLite or local daemon.
-const CACHE_LIMIT = 100_000;
+//
+// Lines are saved one by one ('lines', by cache key), each tagged with its track: one video for one
+// translator, model and language ('tracks', by trackKey). Nothing is removed while the browser holds
+// at most LIMIT lines (about 50 MB); past it, whole tracks go until TARGET is left, those least
+// likely to be watched again first (owner, 2026-12-13): Shorts; videos watched to the end (free
+// translator, then paid); lines saved before tracks were recorded (oldest first); videos left
+// midway (free, then paid). Least recently watched first within each; anything watched in the last
+// PROTECT days only once nothing else is left, and the tracks being written now never. A track
+// records no title or address: its kind, length, furthest place, last watch and whether a paid
+// translator made it. The viewer's own folder is never cleaned.
+export const LIMIT = 100_000, TARGET = 80_000, PROTECT = 7 * 86400_000;
 let database;
 function open() {
   return database ||= new Promise((resolve, reject) => {
-    const request = indexedDB.open('smart-subtitles', 2);
+    const request = indexedDB.open('smart-subtitles', 3);
     request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains('lines')) request.result.createObjectStore('lines', { keyPath: 'key' }).createIndex('saved', 'saved');
-      if (!request.result.objectStoreNames.contains('state')) request.result.createObjectStore('state');
+      const db = request.result, tx = request.transaction;
+      const lines = db.objectStoreNames.contains('lines') ? tx.objectStore('lines') : db.createObjectStore('lines', { keyPath: 'key' });
+      if (!lines.indexNames.contains('saved')) lines.createIndex('saved', 'saved');
+      if (!lines.indexNames.contains('track')) lines.createIndex('track', 'track');
+      if (!db.objectStoreNames.contains('state')) db.createObjectStore('state');
+      if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'key' });
     };
     request.onsuccess = () => resolve(request.result); request.onerror = () => { database = null; reject(request.error); };
   });
@@ -16,30 +30,77 @@ async function transaction(mode, work, name = 'lines') {
   const db = await open();
   return new Promise((resolve, reject) => { const tx = db.transaction(name, mode); const result = work(tx.objectStore(name)); tx.oncomplete = () => resolve(result); tx.onerror = tx.onabort = () => reject(tx.error || new Error('Cache transaction failed')); });
 }
+const request = r => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
 export async function readCache(keys) {
   const values = new Array(keys.length);
   await transaction('readonly', store => keys.forEach((key, i) => { const r = store.get(key); r.onsuccess = () => { values[i] = r.result?.segment; }; }));
   return values;
 }
-export async function writeCache(keys, segments) {
-  await transaction('readwrite', store => keys.forEach((key, i) => store.put({ key, segment: segments[i], saved: Date.now() })));
-  await transaction('readwrite', store => {
-    const count = store.count(); count.onsuccess = () => {
-      let remove = count.result - CACHE_LIMIT; if (remove <= 0) return;
-      const cursor = store.index('saved').openCursor(); cursor.onsuccess = () => { if (cursor.result && remove-- > 0) { cursor.result.delete(); cursor.result.continue(); } };
-    };
-  });
+
+// ---- Tracks ----
+const finished = t => t.length > 0 && t.length - t.furthest <= Math.min(300, t.length * 0.1);
+// Which group a track is removed in (lower first); the lines saved before tracks are group 3.5.
+export const groupOf = (t, now) => (now - t.seen < PROTECT ? 10 : 0) + (t.kind === 'short' ? 1 : finished(t) ? (t.paid ? 3 : 2) : (t.paid ? 5 : 4));
+// The order whole tracks are removed in: by group, then least recently watched.
+export const cleanupOrder = (tracks, now, keep = new Set()) => tracks.filter(t => !keep.has(t.key))
+  .map(t => ({ ...t, group: groupOf(t, now) })).sort((a, b) => a.group - b.group || a.seen - b.seen);
+// A track is created or updated: written lines mark it watched now and paid if a paid translator
+// made them; the page reports its kind, length and the viewer's place (only for a track with lines).
+// A report for a track without lines yet (the page reports before the first lines are saved) waits
+// here for them.
+const early = new Map();
+async function noteTrack(key, change, create = true) {
+  await transaction('readwrite', async store => {
+    const found = await request(store.get(key));
+    if (!found && !create) { early.set(key, { ...early.get(key), ...change, furthest: Math.max(early.get(key)?.furthest || 0, change.furthest || 0) }); if (early.size > 20) early.delete(early.keys().next().value); return; }
+    const waiting = early.get(key); early.delete(key);
+    const old = found || { key, kind: 'video', length: 0, furthest: 0, seen: 0, paid: false, ...waiting };
+    store.put({ ...old, ...change, furthest: Math.max(old.furthest, change.furthest || 0), paid: old.paid || !!change.paid, seen: Date.now() });
+  }, 'tracks');
+}
+export async function trackWatched(key, { kind, length, at }) {
+  await noteTrack(key, { ...(kind ? { kind } : {}), ...(length > 0 ? { length } : {}), furthest: at > 0 ? at : 0 }, false);
+}
+export async function writeCache(keys, segments, track = null) {
+  if (track) await noteTrack(track.key, { paid: track.paid });
+  await transaction('readwrite', store => keys.forEach((key, i) => store.put({ key, segment: segments[i], saved: Date.now(), ...(track ? { track: track.key } : {}) })));
+  if (await transaction('readonly', store => request(store.count())) > LIMIT) await cleanUp({ keep: new Set(track ? [track.key] : []) });
+}
+// Whole tracks out, in cleanupOrder, until `target` lines are left; the lines from before tracks
+// were recorded go oldest first, after the finished tracks.
+// Called from writeCache, inside the writes' queue: it does not queue itself.
+export async function cleanUp({ limit = LIMIT, target = TARGET, now = Date.now(), keep = new Set() } = {}) {
+  let total = await transaction('readonly', store => request(store.count()));
+  if (total <= limit) return { removed: 0 };
+  const tracks = await transaction('readonly', store => request(store.getAll()), 'tracks');
+  const order = cleanupOrder(tracks, now, keep);
+  const steps = [...order.filter(t => t.group < 3.5), { legacy: true }, ...order.filter(t => t.group > 3.5)];
+  let removed = 0;
+  for (const step of steps) {
+    if (total <= target) break;
+    let count = 0;
+    if (step.legacy) {
+      // Walked oldest first, untagged lines only (counting them would race other tabs' writes).
+      let left = total - target;
+      await transaction('readwrite', store => { const cursor = store.index('saved').openCursor(); cursor.onsuccess = () => { const c = cursor.result; if (!c || left <= 0) return; if (!c.value.track) { c.delete(); left--; count++; } c.continue(); }; });
+    } else {
+      await transaction('readwrite', store => { const cursor = store.index('track').openCursor(IDBKeyRange.only(step.key)); cursor.onsuccess = () => { const c = cursor.result; if (c) { c.delete(); count++; c.continue(); } }; });
+      await transaction('readwrite', store => store.delete(step.key), 'tracks');
+    }
+    total -= count; removed += count;
+  }
+  return { removed };
 }
 export async function cacheStats() {
-  let count = 0;
-  await transaction('readonly', store => { const request = store.count(); request.onsuccess = () => { count = request.result; }; });
+  const count = await transaction('readonly', store => request(store.count()));
+  const videos = await transaction('readonly', store => request(store.count()), 'tracks');
   const estimate = await navigator.storage.estimate().catch(() => ({}));
-  return { count, limit: CACHE_LIMIT, bytes: estimate.usage || 0 };
+  return { count, videos, limit: LIMIT, bytes: estimate.usage || 0 };
 }
 export async function deleteCache(keys) {
   await transaction('readwrite', store => keys.forEach(key => store.delete(key)));
 }
-export const clearCache = () => transaction('readwrite', store => store.clear());
+export const clearCache = async () => { await transaction('readwrite', store => store.clear()); await transaction('readwrite', store => store.clear(), 'tracks'); };
 
 // Directory handles are structured-cloned in the extension origin, never Chrome JSON storage.
 export async function cacheFolder() {
@@ -110,7 +171,7 @@ export async function restoreTrack(request, settings, profile, signal) {
   const found = restored.flatMap((value, i) => value ? [i] : []);
   await inOrder(async () => {
     signal?.throwIfAborted();
-    if (found.length) await writeCache(found.map(i => keys[i]), found.map(i => restored[i]));
+    if (found.length) await writeCache(found.map(i => keys[i]), found.map(i => restored[i]), { key: trackKey, paid: settings.provider !== 'builtin' });
     if (!dir) return;
     const current = record(await readFile(dir, `translation-${trackKey}.json`), identity);
     for (const i of found) current.lines[keys[i]] = restored[i].text;
@@ -126,10 +187,10 @@ export async function restoreTrack(request, settings, profile, signal) {
 export async function saveTrackLines(request, settings, profile, keys, segments, signal) {
   // Preserve a successful result even if its disk mirror cannot be written. A retry can restore it.
   await inOrder(async () => {
-    signal?.throwIfAborted(); await writeCache(keys, segments);
+    const identity = request.sourceHash ? cacheIdentity(request.sourceHash, settings, profile) : null, trackKey = identity && await hash(identity);
+    signal?.throwIfAborted(); await writeCache(keys, segments, trackKey ? { key: trackKey, paid: settings.provider !== 'builtin' } : null);
     const dir = await directory(); if (!dir) return;
-    if (!request.sourceHash) throw problem('Reload the video page so its subtitles can be saved.');
-    const identity = cacheIdentity(request.sourceHash, settings, profile), trackKey = await hash(identity);
+    if (!identity) throw problem('Reload the video page so its subtitles can be saved.');
     const current = record(await readFile(dir, `translation-${trackKey}.json`), identity);
     keys.forEach((key, i) => { current.lines[key] = segments[i].text; });
     signal?.throwIfAborted(); await writeFile(dir, `translation-${trackKey}.json`, current);
@@ -152,7 +213,7 @@ export async function clearTrack(request, settings, profile, signal) {
     const saved = await readCache(keys), dir = await directory();
     const file = dir ? await readFile(dir, `translation-${trackKey}.json`).catch(() => null) : null;
     const cleared = keys.filter((key, i) => saved[i] || file?.lines?.[key]).length;
-    await deleteCache([...keys, ...legacy]);
+    await deleteCache([...keys, ...legacy]); await transaction('readwrite', store => store.delete(trackKey), 'tracks');
     if (file) try { await dir.removeEntry(`translation-${trackKey}.json`); } catch (error) { if (error.name !== 'NotFoundError') throw folderError(); }
     return { cleared };
   });

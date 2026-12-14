@@ -118,6 +118,7 @@
     }
   }
   function newPage() {
+    reportWatched(true);
     toCapture('stop'); toCapture('resume');
     capture = {}; captureError = ''; contentStarted = 0; lastAt = NaN; judged = new WeakMap(); noticed = { status: '', until: 0 }; probe = globalThis.SubtitleProbe.createProbe();
     tracks = []; selected = null; imported = null; source = 'Waiting for the episode subtitles'; session.use([]);
@@ -126,6 +127,22 @@
   }
   const samePage = () => { if (page !== site.episodeKey()) { page = site.episodeKey(); newPage(); } };
 
+  // How far the viewer got, for the cache's clean-up order (cache.js): every 30 s while playing, on
+  // a pause and when leaving the video. The title's length: the track's own (stitched sites) or the element's,
+  // whichever is plausible (not shorter than the subtitles, not 30 min longer: an element with ads
+  // in it is longer), else the last line's end.
+  // Also once on each pause: a tab closed afterwards may not get its last message out.
+  let reportedAt = 0, reportedPause = false;
+  function reportWatched(force = false) {
+    const trackKey = session.cacheInfo?.trackKey, end = session.cues.at(-1)?.end || 0;
+    const paused = !!video?.paused, due = paused ? !reportedPause : Date.now() - reportedAt >= 30000;
+    if (!paused) reportedPause = false;
+    if (!trackKey || !Number.isFinite(lastAt) || !(force || (video && due))) return;
+    reportedAt = Date.now(); reportedPause = paused;
+    const plausible = value => Number.isFinite(value) && value >= end && value <= end + 1800;
+    const length = Math.min(...[selected?.duration, video?.duration].filter(plausible), Infinity);
+    void send({ type: 'trackWatched', trackKey, kind: session.cacheInfo.kind, length: Number.isFinite(length) ? length : end, at: lastAt }).catch(() => {});
+  }
   let restoringEpoch = '', clearing = false, judged = new WeakMap();
   async function restoreSavedTrack() {
     const epoch = session.epoch; restoringEpoch = epoch;
@@ -134,7 +151,8 @@
       const result = await send({ type: 'restoreTrack', provider: settings.provider, target: settings.target,
         request: { session: location.origin + page, epoch, title: document.title, cues: session.cues } });
       if (epoch !== session.epoch) return;
-      session.sourceHash = result.sourceHash; session.cacheInfo = result.info; session.apply(result.segments);
+      // Its kind is fixed here: when the page reports for the last time the address is the next one.
+      session.sourceHash = result.sourceHash; session.cacheInfo = { ...result.info, kind: site.id === 'youtube' && location.pathname.startsWith('/shorts/') ? 'short' : 'video' }; session.apply(result.segments);
       session.episode = { status: session.complete ? 'done' : 'ready', cached: session.complete };
     } catch (error) {
       if (epoch !== session.epoch) return;
@@ -403,6 +421,7 @@
     if (!chrome.runtime?.id) { clearInterval(timer); overlay.remove(); document.getElementById('smart-subtitles-native-captions')?.remove(); return; }
     if (!settings) { void loadSettings(); return; }
     samePage();
+    reportWatched();
     if (Date.now() - lastScan > 750) {
       lastScan = Date.now();
       samePage();
@@ -534,7 +553,7 @@
     lastInput = Date.now();
     if (settings?.enabled && settings.display !== 'original') void session.builtin?.unlock(settings.target);
   }, true);
-  window.addEventListener('pagehide', () => session.cancel());
+  window.addEventListener('pagehide', () => { reportWatched(true); session.cancel(); });
   // Stopped after its retries by something that passes (no connection, a server error): it goes on
   // by itself when the connection is back or the viewer seeks, without Retry. What only the
   // viewer can fix (a key, a sign-in, a quota) still waits for them.
