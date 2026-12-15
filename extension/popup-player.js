@@ -31,7 +31,7 @@ export async function playerMessage(tabs, message, tab, scripting) {
     catch (error) {
       // Preserve the actual failure locally; never label all failures as denied site access.
       console.warn('Subtitle connection recovery failed:', error);
-      const state = connectionIssue('Reload the page to connect Smart Subtitles.');
+      const state = connectionIssue('Reload the page to connect Quill Subtitles.');
       failures.set(key, state); return state;
     }
     finally { reconnecting.delete(key); }

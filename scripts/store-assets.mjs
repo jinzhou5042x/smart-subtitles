@@ -81,7 +81,7 @@ h1{margin:0;font-weight:800;letter-spacing:-.045em;line-height:.98}
 .keys b{display:grid;place-items:center;width:168px;height:160px;border-radius:26px;background:#fff;border:2px solid #d9d9d9;box-shadow:0 10px 0 #d9d9d9;font-size:76px;font-weight:600;color:#111}
 .keys b.on{background:${ACCENT};border-color:#0f8a52;box-shadow:0 10px 0 #0f8a52;color:#fff}`;
 const mark = size => `<img src="${icon}" alt="" style="display:block;width:${size}px;height:${size}px">`;
-const wordmark = (size = 40) => `<div style="display:flex;align-items:center;gap:${size * .45}px;font-size:${size}px;font-weight:700;letter-spacing:-.02em">${mark(size * 1.5)}Smart Subtitles</div>`;
+const wordmark = (size = 40) => `<div style="display:flex;align-items:center;gap:${size * .45}px;font-size:${size}px;font-weight:700;letter-spacing:-.02em">${mark(size * 1.5)}Quill Subtitles</div>`;
 const hero = (size, lines) => `<h1 style="font-size:${size}px">${lines}</h1>`;
 const center = (top, html) => `<div class="abs" style="left:0;right:0;top:${top}px;display:flex;justify-content:center;text-align:center">${html}</div>`;
 const subs = (bottom, translation, original, size, originalSize) => `<div class="subs" style="bottom:${bottom}px"><span style="font-size:${size}px">${translation}</span><span class="o" style="font-size:${originalSize}px">${original}</span></div>`;
@@ -112,7 +112,7 @@ ${center(150, hero(112, `Practise one line<br><span style="color:${ACCENT}">at a
   'promo-1280x800.png': [1280, 800, pair(hero(116, `Everything<br><span style="color:${ACCENT}">in one click.</span>`), 'Chrome for free, your ChatGPT plan or your own API key.', popup, 420)],
   // Small in the store's grid: the mark, very large and cropped by the corner, and the name beside it.
   'promo-440x280.png': [440, 280, `<img class="abs" src="${icon}" alt="" style="right:-48px;bottom:-54px;width:240px;height:240px">
-<div class="abs" style="left:30px;top:32px;font-weight:800;font-size:57px;letter-spacing:-.05em;line-height:.92">Smart<br>Subtitles</div>`],
+<div class="abs" style="left:30px;top:32px;font-weight:800;font-size:57px;letter-spacing:-.05em;line-height:.92">Quill<br>Subtitles</div>`],
 };
 const page = await context.newPage();
 for (const [file, [width, height, body]] of Object.entries(images)) {

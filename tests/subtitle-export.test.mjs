@@ -80,7 +80,7 @@ test('partial TXT keeps every original and marks missing translations; an empty 
     { start: 0, end: 1, text: 'One.', translation: 'Un.' },
     { start: 2, end: 3, text: 'Two.' },
   ] }, { includeTranslation: true });
-  assert.equal(result.filename, 'Smart Subtitles - en-fr.txt');
+  assert.equal(result.filename, 'Quill Subtitles - en-fr.txt');
   assert.equal(result.translated, 1); assert.equal(result.total, 2);
   assert.match(result.text, /Two\.\r\n\[Not translated yet\]/);
   assert.throws(() => bilingualText({ cues: [] }), /No subtitles to export yet/);

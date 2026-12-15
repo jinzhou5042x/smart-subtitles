@@ -49,7 +49,7 @@ test('ChatGPT requests use the global fetch receiver required by Chrome workers'
 test('ChatGPT uses its issued client ID, PKCE, verified identity and direct Responses inference', async () => {
   const f = fixture(), query = await f.login();
   assert.equal(query.get('client_id'), 'dynamic_agent_client'); assert.equal(query.get('redirect_uri'), CALLBACK);
-  assert.equal(query.get('agent_name_hint'), 'Smart Subtitles'); assert.ok(query.get('scope').includes(PLAN_SCOPE));
+  assert.equal(query.get('agent_name_hint'), 'Quill Subtitles'); assert.ok(query.get('scope').includes(PLAN_SCOPE));
   const exchange = new URLSearchParams(f.calls.find(c => c.url.endsWith('/oauth/token')).init.body);
   assert.equal(exchange.get('client_id'), 'oaiapp_fixture'); assert.equal(exchange.get('redirect_uri'), CALLBACK);
   assert.equal(exchange.get('client_secret'), null);

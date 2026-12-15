@@ -215,7 +215,7 @@ try {
   assert.equal(await connected.locator('#usageLimit').isVisible(), true);
   assert.equal(inferenceCount, 2);
   await mkdir('dist/checks', { recursive: true }); await connected.screenshot({ path: 'dist/checks/chatgpt-settings.png', fullPage: true });
-  await connected.locator('#signout').click(); await connected.locator('#signout').click(); await connected.getByText('Signed out of Smart Subtitles. Now using Chrome.', { exact: true }).waitFor();
+  await connected.locator('#signout').click(); await connected.locator('#signout').click(); await connected.getByText('Signed out of Quill Subtitles. Now using Chrome.', { exact: true }).waitFor();
   await connected.locator('#signin', { hasText: /^Sign in again$/ }).waitFor();
   assert.equal(await connected.locator('[data-provider=builtin]').getAttribute('data-active'), 'true');
   // An unexpectedly closed offscreen document must recover without trapping the UI.

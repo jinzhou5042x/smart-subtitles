@@ -94,7 +94,7 @@
   function problemNotice(info) {
     if (!info.action || session.complete) { noticed = { status: '', until: 0 }; return ''; }
     if (info.status !== noticed.status) noticed = { status: info.status, until: Date.now() + 10000 };
-    if (Date.now() < noticed.until) return `${info.status} · open Smart Subtitles from Chrome’s toolbar (🧩 if it is not pinned)`;
+    if (Date.now() < noticed.until) return `${info.status} · open Quill Subtitles from Chrome’s toolbar (🧩 if it is not pinned)`;
     return session.error ? info.status : '';
   }
 

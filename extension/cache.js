@@ -116,7 +116,7 @@ export async function setCacheFolder(handle) {
 // Whole tracks: restored at once by their content hash, saved to the viewer's folder when one is chosen.
 
 const problem = message => Object.assign(new Error(message), { needsUser: true, code: 'subtitle_database' });
-const folderError = () => problem('Smart Subtitles cannot open your subtitle folder. Reconnect it in Settings, or choose another.');
+const folderError = () => problem('Quill Subtitles cannot open your subtitle folder. Reconnect it in Settings, or choose another.');
 const damaged = () => problem('A file in your subtitle folder is damaged. Choose another folder in Settings, or save in this browser instead.');
 let writes = Promise.resolve();
 function inOrder(work) { const next = writes.then(work); writes = next.catch(() => {}); return next; }

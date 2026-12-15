@@ -42,7 +42,7 @@ jobs:
               ? (await github.rest.git.getTag({ ...context.repo, tag_sha: ref.object.sha })).data.message
               : (await github.rest.git.getCommit({ ...context.repo, commit_sha: ref.object.sha })).data.message;
             const body = `${notes.trim()}\n\nThis ZIP is the same extension package for Windows, macOS and Linux, for store upload or developer-mode installation. This GitHub release does not update the Chrome Web Store listing.\n\n[User guide](https://github.com/jinzhou5042x/smart-subtitles#readme)`;
-            const {data: release} = await github.rest.repos.createRelease({...context.repo, tag_name: tag, name: `Smart Subtitles ${version}`, body, draft: true});
+            const {data: release} = await github.rest.repos.createRelease({...context.repo, tag_name: tag, name: `Quill Subtitles ${version}`, body, draft: true});
             await github.rest.repos.uploadReleaseAsset({...context.repo, release_id: release.id, name, data});
             await github.rest.repos.uploadReleaseAsset({...context.repo, release_id: release.id, name: name + '.sha256.txt', data: Buffer.from(crypto.createHash('sha256').update(data).digest('hex') + '  ' + name + '\n')});
             await github.rest.repos.updateRelease({...context.repo, release_id: release.id, draft: false, make_latest: 'true'});

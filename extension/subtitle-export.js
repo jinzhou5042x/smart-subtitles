@@ -26,7 +26,7 @@ function paragraphs(cues) {
 export function bilingualText({ title = '', target = '', cues = [] }, { includeTimestamps = false, includeTranslation = false } = {}) {
   if (!cues.length) throw new Error('No subtitles to export yet. Play a video and wait for its subtitles.');
   // The tab title without the notification count YouTube puts first or the site name after it.
-  const heading = title.trim().replace(/^\(\d+\+?\)\s*/, '').replace(/\s+[-|–—]\s+(YouTube|Netflix|HBO Max|Max|Peacock|Hulu|Disney\+|Apple TV\+?|Paramount\+)$/i, '').trim() || 'Smart Subtitles';
+  const heading = title.trim().replace(/^\(\d+\+?\)\s*/, '').replace(/\s+[-|–—]\s+(YouTube|Netflix|HBO Max|Max|Peacock|Hulu|Disney\+|Apple TV\+?|Paramount\+)$/i, '').trim() || 'Quill Subtitles';
   const translated = cues.filter(cue => cue.translation?.trim()).length;
   const timestamp = seconds => {
     const ms = Math.max(0, Math.round(seconds * 1000)), pad = (value, width = 2) => String(value).padStart(width, '0');
@@ -40,5 +40,5 @@ export function bilingualText({ title = '', target = '', cues = [] }, { includeT
   ].join('\n'));
   const text = (blocks.join('\n\n') + '\n').replace(/\r\n?|\n/g, '\r\n');
   const name = Array.from(heading.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 140).join('');
-  return { filename: `${name || 'Smart Subtitles'} - en${includeTranslation ? '-' + target : ''}.txt`, text, translated, total: cues.length, includeTranslation };
+  return { filename: `${name || 'Quill Subtitles'} - en${includeTranslation ? '-' + target : ''}.txt`, text, translated, total: cues.length, includeTranslation };
 }

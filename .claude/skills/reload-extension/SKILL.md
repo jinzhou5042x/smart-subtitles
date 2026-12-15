@@ -1,6 +1,6 @@
 ---
 name: reload-extension
-description: Build a new version of Smart Subtitles into dist/extension and get it running in the owner's Chrome without chrome://extensions. Use after a code change, before live testing, or when asked to reload the extension.
+description: Build a new version of Quill Subtitles into dist/extension and get it running in the owner's Chrome without chrome://extensions. Use after a code change, before live testing, or when asked to reload the extension.
 ---
 
 # Reload the extension
@@ -17,7 +17,7 @@ one running. `dev-build.json` is written last, so a half-written build is never 
    The old page's scripts stop at a reload (the overlay goes away), so refresh the test tab once the 30 s are up,
    or when the overlay is missing, then read again.
 4. If the version is still old after 45 s and a refresh, the running build predates self-reload, or Chrome
-   refused the new build (an error on chrome://extensions). Ask the owner to click reload on Smart Subtitles
+   refused the new build (an error on chrome://extensions). Ask the owner to click reload on Quill Subtitles
    there once; automation cannot open chrome://extensions.
 
 Only your own test tab is refreshed. The owner's other tabs keep playing; their subtitles return when they

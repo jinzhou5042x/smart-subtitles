@@ -109,7 +109,7 @@ export class ChatGPTClient {
     const challenge = encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(attempt.verifier))));
     if (this.#pending !== attempt) throw fail('Sign-in cancelled.');
     const query = new URLSearchParams({ client_id: accountId || 'dynamic_agent_client', ext_agent_host_id: this.hostId, response_type: 'code', redirect_uri: CALLBACK, scope: SCOPES, resource: RESOURCE, state: attempt.state, nonce: attempt.nonce, code_challenge_method: 'S256', code_challenge: challenge });
-    if (!account) query.set('agent_name_hint', 'Smart Subtitles');
+    if (!account) query.set('agent_name_hint', 'Quill Subtitles');
     if (account?.email) query.set('login_hint', account.email);
     // Do not put an ID token into a browser URL/history. OpenAI supports login_hint alone.
     // A returning sign-in silently reuses the previous grant. Ask again whenever that grant was not
@@ -217,7 +217,7 @@ export class ChatGPTClient {
         }
       } catch {}
     }
-    return { revoked, message: revoked ? 'Signed out of Smart Subtitles.' : 'Signed out here. OpenAI did not confirm it; you can also disconnect Smart Subtitles on chatgpt.com in your usage settings.' };
+    return { revoked, message: revoked ? 'Signed out of Quill Subtitles.' : 'Signed out here. OpenAI did not confirm it; you can also disconnect Quill Subtitles on chatgpt.com in your usage settings.' };
   }
   async translate({ request, target }, signal) {
     const id = this.active, account = this.accounts.get(id), token = await this.access(id);
