@@ -12,7 +12,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # GitHub's macOS runners sometimes take over 15 minutes to start (2026-12-14: macos-latest cancelled
+    # with no step run, several times). The job's limit counts that wait; each step has its own limit.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,15 +23,25 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+        timeout-minutes: 5
       - run: npm audit --audit-level=high
+        timeout-minutes: 3
       - run: npm test
+        timeout-minutes: 10
       - run: npm run build
+        timeout-minutes: 3
       - run: npx playwright install --with-deps chromium
+        timeout-minutes: 10
       - run: npm run check:browser
+        timeout-minutes: 12
       - run: npm run check:layout
+        timeout-minutes: 8
       - run: npm run check:overlay
+        timeout-minutes: 8
       - run: npm run check:youtube
+        timeout-minutes: 8
       - run: npm run package
+        timeout-minutes: 3
       - name: Check that the extension scripts parse
         shell: bash
         run: for f in extension/*.js; do node --check "$f" 2>/dev/null || node --input-type=module --check < "$f"; done

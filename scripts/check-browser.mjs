@@ -9,11 +9,27 @@ import { buildExtension } from './extension-build.mjs';
 const extension = path.resolve('dist/checks/player-extension');
 await buildExtension(extension);
 const calls = [], errors = [];
-let releaseFirst, firstAborted = false, inflight = 0, mostAtOnce = 0;
-async function waitForCall(count) {
-  const deadline = Date.now() + 15000;
+// For a failure message: each request's first line, its size and when it came (s since the first).
+// Pictures of the popup and settings, for a person to look at (nothing reads them). Not on Windows:
+// Chromium there sometimes crashes drawing a large page (renderer access violation on GitHub's
+// runners, 2026-12-14, the full-page settings screenshot; see check:chatgpt in the workflow).
+async function keepScreenshots(popup, settings) {
+  if (process.platform === 'win32') return;
+  await popup.locator('body').screenshot({ path: 'dist/checks/popup.png' });
+  await settings.screenshot({ path: 'dist/checks/settings.png', fullPage: true });
+}
+const callList = () => calls.map(c => `${c.cues[0].text}×${c.cues.length}@${((c.at - calls[0].at) / 1000).toFixed(1)}`).join(', ');
+let releaseFirst, releasedAt = 0, firstAborted = false, inflight = 0, mostAtOnce = 0;
+// The first request is held to check what happens while every slot is out. The extension gives a
+// paid request 25 s (background.js), then retries it: the hold ends after 20 s at the latest (a slow
+// runner takes longer over the checks below), and they judge only what came while it held.
+const HOLD = 20000;
+const held = () => calls.filter(c => !releasedAt || c.at < releasedAt);
+// describe(): what the page says, for the failure message.
+async function waitForCall(count, describe = async () => '') {
+  const deadline = Date.now() + 45000; // a slow CI runner (macOS) takes a while to open the page
   while (calls.length < count && Date.now() < deadline) await delay(50);
-  assert.ok(calls.length >= count, `Expected at least ${count} model requests`);
+  if (calls.length < count) assert.fail(`Expected at least ${count} model requests, got ${calls.length}: ${await describe().catch(error => error.message)}`);
 }
 const vtt = 'WEBVTT\n\n' + Array.from({ length: 600 }, (_, i) => {
   const timestamp = s => `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}.000`;
@@ -28,13 +44,13 @@ const server = http.createServer(async (req, res) => {
     const body = JSON.parse(Buffer.concat(chunks)), prompt = JSON.parse(body.messages.at(-1).content);
     // Connect in settings sends one test line; only subtitle requests are counted and held.
     const connectionTest = prompt.cues.length === 1 && prompt.cues[0].id === 'test';
-    if (!connectionTest) calls.push(prompt);
+    if (!connectionTest) calls.push({ ...prompt, at: Date.now() });
     inflight++; mostAtOnce = Math.max(mostAtOnce, inflight); res.on('close', () => { inflight--; });
     // A little latency, as a real translator has, so requests out at once overlap.
     if (!connectionTest) await new Promise(resolve => setTimeout(resolve, 40));
     if (!connectionTest && calls.length === 1) {
       res.on('close', () => { if (!res.writableEnded) firstAborted = true; });
-      await new Promise(resolve => { releaseFirst = resolve; });
+      await new Promise(resolve => { releaseFirst = () => { releasedAt ||= Date.now(); resolve(); }; setTimeout(releaseFirst, HOLD); });
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ segments: prompt.cues.map(c => ({ id: c.id, text: `Translated ${c.text}` })) }) } }], usage: { prompt_tokens: 30, completion_tokens: 20 } }));
@@ -48,6 +64,8 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 await writeFile(path.join(extension, 'browser-test-clock.js'), `globalThis.__testPlayback = { time: 900, paused: false, seeking: false }; Object.defineProperties(HTMLMediaElement.prototype, { duration: { configurable: true, get: () => 1800 }, currentTime: { configurable: true, get: () => globalThis.__testPlayback.time, set: time => { globalThis.__testPlayback.time = time; } }, paused: { configurable: true, get: () => globalThis.__testPlayback.paused }, seeking: { configurable: true, get: () => globalThis.__testPlayback.seeking }, play: { configurable: true, value: async () => { globalThis.__testPlayback.paused = false; } }, pause: { configurable: true, value: () => { globalThis.__testPlayback.paused = true; } } });`);
 const context = await chromium.launchPersistentContext('', { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
+// A loaded CI runner (macOS, Windows) is several times slower than a desktop.
+context.setDefaultTimeout(60000);
 context.on('console', message => {
   if (/Content Security Policy/i.test(message.text())) errors.push(message.text());
 });
@@ -84,7 +102,7 @@ try {
     const tabs = await chrome.tabs.query({ url: 'http://127.0.0.1/*' });
     return chrome.tabs.sendMessage(tabs[0].id, { type: 'snapshot' });
   });
-  await waitForCall(1);
+  await waitForCall(1, async () => JSON.stringify(await page.evaluate(() => ({ ...document.querySelector('#smart-subtitles')?.dataset }))));
   // Translation starts at the viewer's place: a video opened halfway through starts there.
   // The test clock opens the demo at 900 s (browser-test-clock.js), on line 300.
   assert.equal(calls[0].cues[0].text, 'Dialogue 300', 'starts at the line on screen');
@@ -92,7 +110,7 @@ try {
   await setPlayback(5, true, true); await page.waitForTimeout(500);
   // The only slot is held: the line on screen after the seek goes as one request more.
   assert.equal(calls[1]?.cues[0].text, 'Dialogue 500', 'the line on screen after a seek is sent at once');
-  const seekCalls = calls.length; assert.ok(seekCalls <= 3, `one request more per seek at most (${seekCalls})`);
+  const seekCalls = held().length; assert.ok(seekCalls <= 3, `one request more per seek at most (${seekCalls}: ${callList()})`);
   assert.equal(firstAborted, false, 'a seek must not abort the current API request');
   assert.equal((await snapshot()).translation.working, true);
   // Export is a snapshot: unfinished translations keep every original, without spending quota.
@@ -108,7 +126,7 @@ try {
   const partialText = partialBytes.toString('utf8');
   assert.equal(partialText, '\uFEFF' + Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`).join(' ') + '\r\n');
   assert.ok(partialText.indexOf('Dialogue 0 ') < partialText.indexOf('Dialogue 599\r\n'));
-  assert.equal(calls.length, seekCalls, 'exporting does not request translations');
+  assert.equal(held().length, seekCalls, `exporting does not request translations (${callList()})`);
   await partialPopup.close();
   // Settings persist independently and never restart an in-flight translation.
   assert.equal(await settings.locator('#exportTimestamps').isChecked(), false);
@@ -116,10 +134,12 @@ try {
   await settings.locator('#exportTranslation').check();
   await settings.waitForFunction(() => document.querySelector('#exportResult').textContent.includes('The translation: included'));
   await settings.reload();
-  assert.equal(await settings.locator('#exportTranslation').isChecked(), true);
+  // The page fills its controls once the saved settings have been read (slow on a loaded computer).
+  await settings.waitForFunction(() => document.querySelector('#exportTranslation').checked, null, { timeout: 15000 });
   assert.equal(await settings.locator('#exportTimestamps').isChecked(), false);
-  assert.equal(calls.length, seekCalls);
+  assert.equal(held().length, seekCalls, `no requests while the only slot is held (${callList()})`);
   assert.equal(firstAborted, false);
+  if (releasedAt) console.log(`Slow runner: the held request was let go after ${HOLD / 1000} s, before the checks around it ended; requests after it were not judged.`);
   await settings.selectOption('#concurrency', '4'); await settings.locator('#targetResult', { hasText: 'Up to 4 requests at once.' }).waitFor();
   releaseFirst();
   // A paid translator goes 10 minutes ahead of where the viewer is: at 0:05 to 10:05, at 10:00
@@ -130,7 +150,7 @@ try {
     for (let last = -2, since = Date.now(), end = Date.now() + 60000; Date.now() < end; await delay(200)) {
       const now = await count(); if (now !== last) { last = now; since = Date.now(); } else if (now >= 0 && Date.now() - since >= 1000) return;
     }
-    throw new Error('translation did not settle');
+    throw new Error(`translation did not settle: ${JSON.stringify(await page.evaluate(() => { const d = document.querySelector('#smart-subtitles')?.dataset || {}; return { running: d.running, translated: d.translated, status: d.status, detail: d.detail, failure: d.failure, error: d.error, at: d.at }; }))}`);
   };
   const through = async (paused, ...times) => { for (const time of times) { await setPlayback(time, paused); await page.waitForFunction(t => document.querySelector('#smart-subtitles')?.dataset.at === String(t), time); await settled(); } };
   await setPlayback(5, true); await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.at === '5'); await settled();
@@ -196,8 +216,7 @@ try {
     await popup.waitForFunction(() => !document.querySelector('#export').disabled);
   }
   await popup.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('Downloading'));
-  await popup.locator('body').screenshot({ path: 'dist/checks/popup.png' });
-  await settings.screenshot({ path: 'dist/checks/settings.png', fullPage: true });
+  await keepScreenshots(popup, settings);
   // Translate this video again: the button only asks, in the card (Cancel keeps everything); the
   // confirmation clears its saved lines and the whole track is translated once more, from the first line.
   await popup.waitForFunction(() => !document.querySelector('#retranslate').disabled);
@@ -477,8 +496,7 @@ try {
   await settings.getByText('Now using Chrome.').waitFor();
   await popup.reload(); await popup.locator('#provider').waitFor();
   assert.equal(await popup.locator('#provider').inputValue(), 'builtin');
-  await popup.locator('body').screenshot({ path: 'dist/checks/popup.png' });
-  await settings.screenshot({ path: 'dist/checks/settings.png', fullPage: true });
+  await keepScreenshots(popup, settings);
   assert.deepEqual(errors, []);
   if (process.env.CHECK_TRACE) (await import("node:fs")).writeFileSync(process.env.CHECK_TRACE, calls.map(p => `${p.cues[0].text.split(" ")[1]}:${p.cues.length}`).join(" "));
   console.log(`Extension passed: direct API, sequential 30-minute track, seeks during an active request, paused playback, cache after reload and worker restart, playback speed, shadowing, popup and settings (${calls.length} bounded model requests, at most ${mostAtOnce} at once; lines per request: ${Object.entries(calls.reduce((h, p) => (h[p.cues.length] = (h[p.cues.length] || 0) + 1, h), {})).map(([n, c]) => `${n}×${c}`).join(" ")}).`);
