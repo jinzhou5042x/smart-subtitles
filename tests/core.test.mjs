@@ -59,7 +59,8 @@ test('only subtitles clearly in another language are rejected; undecided text fa
   assert.equal(C.sourceLanguage(cues(["So you leave your couch for Ben and not for me, huh?", "What are you guys up to today?"])), 'en');
   assert.equal(C.sourceLanguage(cues(['¿Así que dejas tu sofá por Ben y no por mí?', '¿Qué van a hacer hoy? Eso es muy raro.'])), 'other');
   assert.equal(C.sourceLanguage(cues(['Je ne sais pas ce que tu veux dire.', 'Il est très fatigué, mais nous sommes là.'])), 'other');
-  assert.equal(C.sourceLanguage(cues(['我不知道你在说什么。', '他很累，但是我们在这里。'])), 'other');
+  assert.equal(C.sourceLanguage(cues(['我不知道你在说什么。', '他很累，但是我们在这里。'])), 'zh');
+  assert.equal(C.sourceLanguage(cues(['今夜はどこに行くの？', 'ありがとうございます。'])), 'other', 'Japanese has kana besides Han');
   assert.equal(C.sourceLanguage(cues(['♪ Oh, oh, oh ♪', '[upbeat music]', 'Markie!', 'Pumpkin!'])), 'unknown');
 });
 test('a bare carriage return inside a cue is a line break (Apple TV)', () => {

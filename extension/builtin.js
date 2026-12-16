@@ -2,6 +2,10 @@
 // A real button supplies user activation if Chrome needs to download a language pack.
 (function (scope) {
   const targetCode = code => ({ 'zh-CN': 'zh', 'zh-TW': 'zh-Hant' }[code] || code);
+  // A language pair as one key: the target alone from English (what was stored before Chinese subtitles), else
+  // 'zh>fr'. `this.target` and `packs` hold such keys.
+  const pairOf = (target, source = 'en') => source && source !== 'en' ? `${source}>${target}` : target;
+  const optionsOf = key => { const [source, target] = key.includes('>') ? key.split('>') : ['en', key]; return { sourceLanguage: source, targetLanguage: targetCode(target) }; };
   // A translator stays tied to the signal it was created with: when that signal aborts later (a time limit,
   // a cancelled request), every translation through it fails (live 2026-12-13: "TimeoutError" from the 4th
   // Short on, 10 s after creation). So the limit and the request's abort apply to creating it only.
@@ -14,12 +18,13 @@
   }
   class BuiltinTranslator {
     constructor() { this.target = ''; this.instance = null; this.button = null; this.pending = null; this.generation = 0; this.packs = new Set(); }
-    async translate(cues, target, signal) {
+    async translate(cues, target, signal, source = 'en') {
+      target = pairOf(target, source);
       if (typeof scope.Translator === 'undefined') throw Object.assign(new Error('Chrome’s translator is not available here. Update Chrome on a computer, or choose another translator in Settings.'), { needsUser: true });
       if (this.target !== target) { this.close(); this.target = target; }
       const generation = this.generation;
       const check = () => { signal?.throwIfAborted(); if (generation !== this.generation) throw new DOMException('Translation changed', 'AbortError'); };
-      const options = { sourceLanguage: 'en', targetLanguage: targetCode(target) };
+      const options = optionsOf(target);
       if (!this.instance) {
         const availability = await scope.Translator.availability(options);
         check();
@@ -41,7 +46,12 @@
         catch (error) {
           // Not our own cancel: this translator may be broken; the retry makes a new one.
           if (!signal?.aborted && generation === this.generation && this.instance) { this.instance.destroy(); this.instance = null; }
-          throw error;
+          // Chrome's message repeats its prefix ("Failed to execute 'translate' on 'Translator': …" four times, seen
+          // 2026-12-15): the viewer gets one plain sentence instead.
+          if (!signal?.aborted && (error?.name === 'TimeoutError' || /timed out/i.test(error?.message || ''))) throw Object.assign(new Error('Chrome’s translator did not answer for 30 s. Trying again; if it keeps happening, restart Chrome.'), { code: 'builtin_timeout' });
+          // (A DOMException's message cannot be changed: a new Error carries the plain text.)
+          const plain = String(error?.message || '').replace(/^(?:Failed to execute '\w+' on '\w+': )+/, '');
+          throw signal?.aborted || !error?.message || plain === error.message ? error : Object.assign(new Error(plain), { name: error.name, code: error.code });
         }
         check();
         if (!text?.trim()) throw new Error('Browser returned an empty translation. Retry or choose another translator.');
@@ -52,7 +62,8 @@
     // A paid translator's stand-in for the lines the viewer is waiting on (owner, 2026-12-13: "use chrome
     // translator to translate the first line"): only if Chrome already has the language (no download, no
     // button), each line handed to `each` as soon as it is done, and any failure is silent.
-    async quick(cues, target, signal, each) {
+    async quick(cues, target, signal, each, source = 'en') {
+      target = pairOf(target, source);
       try {
         // quickNote: why the last stand-in did or did not show (diagnostics; no subtitle text).
         if (typeof scope.Translator === 'undefined') { this.quickNote = 'no Translator API'; return; }
@@ -60,7 +71,7 @@
         const generation = this.generation;
         if (!this.instance) {
           if (this.quickMissing?.target === target && Date.now() - this.quickMissing.at < 60000) return;
-          const options = { sourceLanguage: 'en', targetLanguage: targetCode(target) };
+          const options = optionsOf(target);
           this.quickCreating ||= (async () => {
             const availability = await scope.Translator.availability(options);
             if (availability !== 'available') { this.quickMissing = { target, at: Date.now() }; this.quickNote = `language ${availability}${this.packs.has(target) ? ' here, on disk: unlocked by a click' : ''}`; return null; }
@@ -91,10 +102,11 @@
     // viewer's first click or key on this site (Play, a title) unlocks it here, without a download. A language
     // never downloaded is left alone: that still takes the button.
     onDisk(target) { if (!this.packs.has(target)) { this.packs.add(target); this.onPack?.(target); } }
-    async unlock(target) {
+    async unlock(target, source = 'en') {
+      target = pairOf(target, source);
       if (typeof scope.Translator === 'undefined' || !this.packs.has(target) || this.unlocking || this.unlocked === target || this.pending) return;
       if (this.instance && this.target === target) return;
-      const options = { sourceLanguage: 'en', targetLanguage: targetCode(target) };
+      const options = optionsOf(target);
       this.unlocking = true;
       try {
         const availability = await scope.Translator.availability(options);
@@ -115,7 +127,7 @@
       const host = document.createElement('div'); host.style.cssText = 'position:fixed;z-index:2147483647;transform:translate(-50%,-100%);';
       const shadow = host.attachShadow({ mode: 'closed' }), button = document.createElement('button');
       // Say what the click does: Chrome needs a click of the viewer's to download a language.
-      const language = scope.SubtitleLanguages?.match?.(this.target)?.name || 'your language';
+      const language = scope.SubtitleLanguages?.match?.(this.target.split('>').at(-1))?.name || 'your language';
       const ready = `Start ${language} subtitles`;
       button.textContent = ready; button.title = 'Chrome downloads this language once (it needs a click from you), then subtitles start.';
       button.style.cssText = 'font:600 15px system-ui;padding:12px 20px;border:0;border-radius:8px;background:#0b7a4a;color:white;cursor:pointer;box-shadow:0 2px 12px #0008'; shadow.append(button);

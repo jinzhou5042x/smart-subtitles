@@ -5,7 +5,7 @@
 //   declared  the player's own data named this file as a subtitle track (playback metadata, a
 //             manifest, a <track>), as opposed to a response that merely looked like subtitles
 //   duration  the length of the track's complete playlist in seconds, 0 for a single file
-//   detected  'en', 'other' or 'unknown', judged from the text (labels are often missing or wrong)
+//   detected  'en', 'zh', 'other' or 'unknown', judged from the text (labels are often missing or wrong)
 (function (scope) {
   const C = scope.SubtitleCore;
   const labeledEnglish = track => /^en(?:[-_]|$)/i.test(track.language || '');
@@ -35,25 +35,27 @@
     const cues = [...new Map([...textTrack.cues].map(c => C.cue(c.startTime, c.endTime, c.text || '')).filter(c => c.text && c.end > c.start && c.end - c.start <= 120).map(c => [c.id, c])).values()].sort((a, b) => a.start - b.start);
     return { name: 'text track', language: textTrack.language || '', detected: C.sourceLanguage(cues), declared: true, cues, duration: 0, timeOrigin: 0, fingerprint: C.hash(JSON.stringify(cues)) };
   }
-  // Why each track is or is not usable; `titleSeconds(track)` comes from the player adapter.
-  function assess(tracks, titleSeconds) {
+  // Why each track is or is not usable; `titleSeconds(track)` comes from the player adapter. `source`: the site's
+  // subtitle language (sites.js): Chinese text counts only where Chinese is the source, English only elsewhere.
+  const wrongLanguage = (track, source) => track.detected === 'other' || (track.detected === 'zh') !== (source === 'zh');
+  function assess(tracks, titleSeconds, source = 'en') {
     return tracks.map(track => {
       const seconds = Number(titleSeconds(track)) || 0;
       const completeDuration = track.declared && track.duration >= seconds * 0.95 && track.duration <= seconds + 30;
-      const reason = !track.cues.length ? 'empty' : track.detected === 'other' ? 'another language' : !seconds ? 'title length unknown' : !(completeDuration || C.coversTitle(track.cues, seconds)) ? 'does not cover the title' : '';
+      const reason = !track.cues.length ? 'empty' : wrongLanguage(track, source) ? 'another language' : !seconds ? 'title length unknown' : !(completeDuration || C.coversTitle(track.cues, seconds)) ? 'does not cover the title' : '';
       return { track, seconds, usable: !reason, reason };
     });
   }
   // The title's English subtitles: declared tracks first, manual ahead of automatic, then English
   // by text, English by label, and finally the fullest track (usually SDH).
-  function choose(tracks, titleSeconds) {
+  function choose(tracks, titleSeconds, source = 'en') {
     const rank = t => [Number(t.declared), Number(!t.automatic), Number(t.detected === 'en'), Number(labeledEnglish(t)), t.cues.length];
-    return assess(tracks, titleSeconds).filter(a => a.usable).map(a => a.track)
+    return assess(tracks, titleSeconds, source).filter(a => a.usable).map(a => a.track)
       .sort((a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (y[i] !== x[i]) return y[i] - x[i]; return 0; })[0] || null;
   }
   // The same judgement as a list for diagnostics.
-  function describe(tracks, titleSeconds, selected) {
-    return assess(tracks, titleSeconds).map(({ track, seconds, usable, reason }) => ({ name: track.name, language: track.language, detected: track.detected, declared: track.declared, automatic: track.automatic === true, lines: track.cues.length, ends: track.cues.at(-1)?.end, titleSeconds: seconds, usable, reason, selected: !!selected && selected.fingerprint === track.fingerprint }));
+  function describe(tracks, titleSeconds, selected, source = 'en') {
+    return assess(tracks, titleSeconds, source).map(({ track, seconds, usable, reason }) => ({ name: track.name, language: track.language, detected: track.detected, declared: track.declared, automatic: track.automatic === true, lines: track.cues.length, ends: track.cues.at(-1)?.end, titleSeconds: seconds, usable, reason, selected: !!selected && selected.fingerprint === track.fingerprint }));
   }
   scope.SubtitleTracks = { parse, fromTextTrack, assess, choose, describe };
 })(globalThis);

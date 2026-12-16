@@ -1,6 +1,6 @@
 // Official Sign in with ChatGPT / Responses flow. Credentials live only in this worker's memory.
 import { createLocalJWKSet, jwtVerify } from 'jose';
-import { subtitleInstructions, subtitlePrompt, parseModelSegments } from './translation.js';
+import { instructionsFor, subtitlePrompt, parseModelSegments } from './translation.js';
 import { PROVIDERS } from './translators.js';
 import { PRIVATE_REQUEST, readJSON } from './network.js';
 
@@ -228,14 +228,14 @@ export class ChatGPTClient {
     const effort = effortFor(listed, account.effort);
     let response;
     try {
-      response = await this.fetcher(`${RESOURCE}/responses`, { ...PRIVATE_REQUEST, method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.access}` }, body: JSON.stringify({ model: account.model, instructions: subtitleInstructions, input: [{ role: 'user', content: subtitlePrompt(request, target) }], store: false, stream: true, ...(effort ? { reasoning: { effort } } : {}) }) });
+      response = await this.fetcher(`${RESOURCE}/responses`, { ...PRIVATE_REQUEST, method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.access}` }, body: JSON.stringify({ model: account.model, instructions: instructionsFor(request.source), input: [{ role: 'user', content: subtitlePrompt(request, target) }], store: false, stream: true, ...(effort ? { reasoning: { effort } } : {}) }) });
     } catch (e) { if (signal?.aborted) throw e; throw transient('Could not reach OpenAI. Retry when your connection is ready.'); }
     if (!response.ok) { let data; try { data = await readJSON(response); } catch {} throw this.denied(id, apiError(response.status, data, 'ChatGPT translation failed')); }
-    return readResponsesStream(response, request.cues, signal, target);
+    return readResponsesStream(response, request.cues, signal, target, request.source);
   }
 }
 
-export async function readResponsesStream(response, cues, signal, target = '') {
+export async function readResponsesStream(response, cues, signal, target = '', source = 'en') {
   if (!response.body) throw transient('OpenAI returned no response stream.');
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let buffer = '', text = '', total = 0, usage, completed = false;
@@ -264,6 +264,6 @@ export async function readResponsesStream(response, cues, signal, target = '') {
     }
     buffer += decoder.decode(); if (buffer.trim()) event(buffer);
     if (!completed) throw transient('ChatGPT’s reply was interrupted.');
-    return { segments: parseModelSegments(text, cues, target), usage };
+    return { segments: parseModelSegments(text, cues, target, source), usage };
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }

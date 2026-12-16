@@ -14,10 +14,11 @@ const isPage = sender => !!sender.tab && !!globalThis.SubtitleSites.identify(sen
 const isUI = sender => ['popup.html', 'settings.html'].some(file => pathOf(sender.url) === chrome.runtime.getURL(file));
 const clientOf = sender => `tab-${sender.tab.id}-${sender.frameId || 0}`;
 // The language to translate into until the viewer chooses one: the browser's own language, else the
-// first other language the viewer reads (navigator.languages), else Spanish. English is the source.
+// first other language the viewer reads (navigator.languages), else Spanish. English is a source on most sites, so
+// English is never the default (a viewer who wants English for a Chinese video chooses it).
 function defaultTarget() {
   const L = globalThis.SubtitleLanguages;
-  for (const tag of [chrome.i18n?.getUILanguage?.(), ...(navigator.languages || [])]) { const language = L.match(tag); if (language && !/^en/i.test(tag)) return language.code; }
+  for (const tag of [chrome.i18n?.getUILanguage?.(), ...(navigator.languages || [])]) { const language = L.match(tag); if (language && !/^en\b/i.test(tag)) return language.code; }
   return 'es';
 }
 async function settings() {
@@ -244,7 +245,9 @@ const HANDLERS = {
   // Languages Chrome's translator has on disk (it reports them per site; builtin.js unlocks one with a click).
   languagePacks: ['page', async () => (await chrome.storage.local.get('languagePacks')).languagePacks || []],
   languagePack: ['page', ({ target }) => {
-    if (!globalThis.SubtitleLanguages.get(target)) throw new Error('Unsupported language');
+    // A pack from English is named by its target ('fr'); from another language by both ('zh>fr', builtin.js).
+    const [from, to] = String(target).includes('>') ? String(target).split('>') : ['en', target];
+    if (!['en', 'zh'].includes(from) || !globalThis.SubtitleLanguages.get(to)) throw new Error('Unsupported language');
     const next = packWrites.then(async () => {
       const { languagePacks = [] } = await chrome.storage.local.get('languagePacks');
       if (!languagePacks.includes(target)) await chrome.storage.local.set({ languagePacks: [...languagePacks, target] });

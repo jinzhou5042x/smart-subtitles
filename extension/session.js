@@ -75,7 +75,8 @@
     // itself when the language changes.
     reset() { this.cancel(); this.clear(); }
     // A line without text cannot be translated, and the background refuses a batch holding one.
-    use(cues) { this.reset(); this.cues = cues.filter(cue => cue.text?.trim()); }
+    // source: the subtitles' language ('en', or 'zh' on Bilibili), sent with each request.
+    use(cues, source = 'en') { this.reset(); this.source = source; this.cues = cues.filter(cue => cue.text?.trim()); }
     retry() { this.forgetFailure(); this.retryAt = 0; }
     get translated() { return this.lines.size; }
     apply(segments) { for (const segment of segments || []) for (const id of segment.sourceIds) this.lines.set(id, segment); this.settle(); }
@@ -132,14 +133,14 @@
       const first = this.cues.indexOf(window[0]), last = this.cues.indexOf(window.at(-1));
       const context = [...this.cues.slice(Math.max(0, first - BEFORE), first), ...this.cues.slice(last + 1, last + 1 + AFTER)].map(c => ({ ...c, ...(this.lines.has(c.id) ? { translation: this.lines.get(c.id).text } : {}) }));
       const epoch = this.epoch, selection = { provider: this.selection.provider, target: this.selection.target }, stale = () => epoch !== this.epoch;
-      const request = { session, title, epoch, cues: window, context, ...(this.sourceHash ? { sourceHash: this.sourceHash } : {}) };
+      const request = { session, title, epoch, cues: window, context, ...(this.sourceHash ? { sourceHash: this.sourceHash } : {}), ...(this.source && this.source !== 'en' ? { source: this.source } : {}) };
       const controller = new AbortController(), started = this.now();
       this.controller = controller; this.controllers.add(controller); this.running++; this.episode = { status: 'running' };
       for (const cue of window) this.reserved.add(cue.id);
       // A paid translator takes seconds: until it answers, the lines waited on show Chrome's own translation
       // when Chrome already has the language (never saved, never counted as translated).
       if (waited && selection.provider !== 'builtin' && this.builtin?.quick) void this.builtin.quick(window, selection.target, controller.signal,
-        segment => { if (!stale() && !this.lines.has(segment.sourceIds[0])) this.quick.set(segment.sourceIds[0], segment); });
+        segment => { if (!stale() && !this.lines.has(segment.sourceIds[0])) this.quick.set(segment.sourceIds[0], segment); }, this.source);
       // Bounded to this active request, never a permanent background keep-alive.
       const heartbeat = setInterval(() => { this.send({ type: 'ping' }).catch(() => {}); }, 10000);
       try {
@@ -147,7 +148,7 @@
         if (stale()) return;
         this.apply(result.segments);
         if (selection.provider === 'builtin' && result.missing?.length) {
-          const segments = await this.builtin.translate(result.missing, selection.target, controller.signal);
+          const segments = await this.builtin.translate(result.missing, selection.target, controller.signal, this.source);
           if (stale()) return;
           await this.send({ type: 'saveBuiltin', request: { ...request, cues: result.missing }, segments, ...selection });
           if (stale()) return; this.apply(segments);
@@ -187,7 +188,10 @@
         // with no attempt, and RETRY_PAUSES[-1] made the wait NaN, which stopped translation for good.)
         if (!this.attempts || !this.interrupted || this.now() >= this.retryAt) this.attempts++;
         // What only the viewer can fix (a key, a sign-in, a quota, a language pack) waits for them.
-        if (!e.needsUser && this.attempts <= RETRY_PAUSES.length) { this.interrupted = e.message; this.retryAt = Math.max(this.retryAt, this.now() + RETRY_PAUSES[this.attempts - 1]); }
+        // Chrome's own translator costs nothing and runs on this computer: it is tried again every minute for as
+        // long as it fails (a paid translator stops after the bounded retries).
+        const free = selection.provider === 'builtin';
+        if (!e.needsUser && (free || this.attempts <= RETRY_PAUSES.length)) { this.interrupted = e.message; this.retryAt = Math.max(this.retryAt, this.now() + RETRY_PAUSES[Math.min(this.attempts, RETRY_PAUSES.length) - 1]); }
         else { this.interrupted = ''; this.error = e.message; this.needsUser = !!e.needsUser; }
       } finally {
         clearInterval(heartbeat);

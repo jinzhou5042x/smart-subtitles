@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Quill Subtitles",
-  "version": "1.13.53",
+  "version": "1.14.1",
   "description": "Bilingual subtitles for streaming video: your language above the English line, translated by Chrome, your AI plan or your API key.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -42,6 +42,7 @@
     "https://*.primevideo.com/*",
     "https://primevideo.com/*",
     "https://www.amazon.com/gp/video/*",
+    "https://www.bilibili.com/*",
     "http://127.0.0.1/*",
     "https://*.dssott.com/*",
     "https://*.dssedge.com/*",
@@ -83,6 +84,7 @@
         "https://*.primevideo.com/*",
         "https://primevideo.com/*",
         "https://www.amazon.com/gp/video/*",
+        "https://www.bilibili.com/*",
         "http://127.0.0.1/*"
       ],
       "js": [
@@ -94,6 +96,7 @@
         "capture/appletv.js",
         "capture/paramount.js",
         "capture/primevideo.js",
+        "capture/bilibili.js",
         "capture.js"
       ],
       "run_at": "document_start",
@@ -123,6 +126,7 @@
         "https://*.primevideo.com/*",
         "https://primevideo.com/*",
         "https://www.amazon.com/gp/video/*",
+        "https://www.bilibili.com/*",
         "http://127.0.0.1/*"
       ],
       "js": [
@@ -139,6 +143,7 @@
         "players/appletv.js",
         "players/paramount.js",
         "players/primevideo.js",
+        "players/bilibili.js",
         "tracks.js",
         "languages.js",
         "builtin.js",

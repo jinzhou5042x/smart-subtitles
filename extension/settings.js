@@ -385,7 +385,7 @@ $('concurrency').onchange = () => run(async () => {
   preferences = await call({ type: 'saveSettings', settings: { concurrency: Number($('concurrency').value) } });
   return preferences.concurrency === 1 ? 'One request at a time.' : `Up to ${preferences.concurrency} requests at once.`;
 }, { out: $('targetResult') });
-const DISPLAY = { both: ['Your language above the English line.', 'Showing the translation above the original.'], translation: ['English shows only until a line is translated.', 'Showing the translation only.'],
+const DISPLAY = { both: ['Your language above the original line.', 'Showing the translation above the original.'], translation: ['The original shows only until a line is translated.', 'Showing the translation only.'],
   original: ['Nothing is translated while this is chosen.', 'Showing the original only. Nothing is translated meanwhile.'] };
 $('display').onchange = () => run(async () => {
   preferences = await call({ type: 'saveSettings', settings: { display: $('display').value } });

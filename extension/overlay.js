@@ -97,7 +97,7 @@
     const badge = document.createElement('div'); badge.className = 'badge'; badge.setAttribute('role', 'status');
     // dir=auto with unicode-bidi:plaintext lays out right-to-left translations (Arabic, Hebrew, Persian) correctly.
     const translatedLine = document.createElement('div'); translatedLine.className = 'line'; translatedLine.dir = 'auto';
-    const originalLine = document.createElement('div'); originalLine.className = 'line original'; originalLine.dir = 'ltr'; originalLine.lang = 'en';
+    const originalLine = document.createElement('div'); originalLine.className = 'line original'; originalLine.dir = 'ltr'; originalLine.lang = 'en'; originalLine.style.fontFamily = fontFor('en');
     wrap.append(badge, translatedLine, originalLine); shadow.append(style, wrap);
     const clamp = value => Math.max(0, Math.min(0.85, Number(value) || 0));
     let drag = null, position = 0, last = null, suppressClick = 0;
@@ -203,7 +203,7 @@
       }
     }
     // view: { parent, rect (the picture), size (setting), translated, original, lang (of the
-    //   translation), notice, lift (px the player's controls cover at the bottom) }
+    //   translation), source (the original's language, 'en' when left out), notice, lift (px the player's controls cover at the bottom) }
     function draw(view) {
       last = view;
       const { parent, rect } = view, scale = rect.height / REFERENCE_HEIGHT;
@@ -220,7 +220,7 @@
       wrap.style.paddingBottom = `${below}px`;
       Object.assign(host.style, { display: 'block', left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px' });
       if (translatedLine.lang !== (view.lang || '')) { translatedLine.lang = view.lang || ''; translatedLine.style.fontFamily = fontFor(view.lang); fitted = ''; }
-      originalLine.style.fontFamily = fontFor('en');
+      if (originalLine.lang !== (view.source || 'en')) { originalLine.lang = view.source || 'en'; originalLine.style.fontFamily = fontFor(originalLine.lang); fitted = ''; }
       show(translatedLine, rows(view.translated)); show(originalLine, rows(view.original));
       // Room above the lines' bottom edge, less a margin at the top and the notice above them.
       fit(size, rect.width, rect.height - below - Math.max(8, rect.height * 0.03) - (view.notice ? size * 1.6 : 0));

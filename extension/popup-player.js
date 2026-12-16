@@ -39,9 +39,14 @@ export async function playerMessage(tabs, message, tab, scripting) {
 }
 
 // What the popup's card shows for the active tab: the page's own report when there is one.
+// Where it works: the sites with English subtitles only (owner, 2026-12-16: the card does not name Bilibili).
+const worksWith = () => {
+  const S = globalThis.SubtitleSites, names = S.services.filter(s => !s.development && (s.source || 'en') === 'en').map(s => s.name);
+  return `Works with English subtitles on ${new Intl.ListFormat('en', { type: 'conjunction' }).format(names)}.`;
+};
 export function playerState(tab, info, enabled) {
   if (!enabled) return { tone: 'off', status: 'Bilingual subtitles are off', detail: '', action: 'turnOn' };
   if (info) return info;
-  if (!globalThis.SubtitleSites.identify(tab?.url)) return { status: 'Open a video to start', detail: `Works with English subtitles on ${new Intl.ListFormat('en', { type: 'conjunction' }).format(globalThis.SubtitleSites.names)}.` };
+  if (!globalThis.SubtitleSites.identify(tab?.url)) return { status: 'Open a video to start', detail: worksWith() };
   return { status: 'Connecting to the video…', detail: '' };
 }

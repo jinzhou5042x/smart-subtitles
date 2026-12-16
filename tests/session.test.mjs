@@ -403,3 +403,11 @@ test('seeks in a row never put more than one request beyond the requests at once
     assert.equal(most, 2);
   } finally { while (hold.length) hold.shift()(); }
 });
+test('Chrome\'s own translator is tried again every minute for as long as it fails (it costs nothing)', async () => {
+  let clock = 0, fails = 0;
+  const builtin = { close() {}, translate: async () => { fails++; throw Object.assign(new Error('Chrome’s translator did not answer for 30 s.'), { code: 'builtin_timeout' }); } };
+  const session = new TranslationSession({ now: () => clock, builtin, send: async m => m.type === 'translateWindow' ? { segments: [], missing: m.request.cues } : {} });
+  session.use(cues); session.configure({ provider: 'builtin', target: 'zh-CN', enabled: true });
+  for (let i = 0; i < 8; i++) { await session.run({ ...where, position: 0, at: 0 }); clock += 61000; }
+  assert.equal(fails, 8); assert.equal(session.error, '', 'never stops on its own'); assert.match(session.interrupted, /did not answer/);
+});

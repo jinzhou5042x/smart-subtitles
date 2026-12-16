@@ -8,6 +8,7 @@
 //
 // A service:
 //   id, name        `name` is shown to users; the adapter is players/<id>.js
+//   source          the language of its subtitles: 'en' when left out, 'zh' (Bilibili)
 //   hosts           its sites, as registrable domains (subdomains included, https only)
 //   sample          a playback URL, for the contract tests
 //   watch(url)      is this URL a playback page; left out: every page of the service
@@ -24,6 +25,7 @@
   const PARAMOUNT = /^\/(?:[a-z]{2}\/)?(?:shows|movies)\/(?:[\w-]+\/)?video\/([\w-]+)(?:\/[\w-]*)?\/?$/;
   const SUBTITLE_FILE = /\.(m3u8|vtt|webvtt|ttml2?|dfxp|srt)$/i;
   const AMAZON = 'www.amazon.com', AMAZON_VIDEO = '/gp/video/';
+  const BILIBILI = /^\/video\/(BV[0-9A-Za-z]{10})\/?$/;
   const services = [
     // Episodes play on /watch/<id>. Autoplay of the next episode moves to a new path.
     { id: 'hulu', name: 'Hulu', hosts: ['hulu.com'], sample: 'https://www.hulu.com/watch/abc',
@@ -81,6 +83,15 @@
       watch: () => !!playing(),
       key: () => playing(),
       captureAdapter: 'capture/primevideo.js' },
+    // Bilibili plays a video on /video/<BV id>/, its parts on ?p=<n>; another video (a recommendation, the next part)
+    // moves to its own address without a reload. Only www.bilibili.com. Its subtitles are Chinese (owner, 2026-12-16:
+    // viewers from abroad watching Chinese videos), listed in the player's data (capture/bilibili.js).
+    { id: 'bilibili', name: 'Bilibili', hosts: ['bilibili.com'], source: 'zh', sample: 'https://www.bilibili.com/video/BV1Sr7V6YEnG/',
+      patterns: ['https://www.bilibili.com/*'],
+      owns: url => url.protocol === 'https:' && url.hostname === 'www.bilibili.com',
+      watch: url => BILIBILI.test(url.pathname),
+      key: url => { const id = BILIBILI.exec(url.pathname)?.[1]; return id ? `${id}-${Math.max(1, Number.parseInt(url.searchParams.get('p'), 10) || 1)}` : url.pathname; },
+      captureAdapter: 'capture/bilibili.js' },
     { id: 'demo', name: 'Video', development: true, adapter: false, sample: 'http://127.0.0.1:43127/demo',
       patterns: ['http://127.0.0.1/*'], owns: url => url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.pathname === '/demo' },
   ].map(service => Object.freeze({
@@ -101,6 +112,8 @@
     captureScripts: ['sites.js', ...services.flatMap(service => service.captureAdapter ? [service.captureAdapter] : []), 'capture.js'],
     pageScripts: ['sites.js', 'core.js', 'ttml.js', 'site.js', ...adapters, 'tracks.js', 'languages.js', 'builtin.js', 'session.js', 'overlay.js', 'probe.js', 'content.js'],
     service,
+    // The language of the service's subtitles: 'en', or 'zh' on Bilibili.
+    source: value => service(value)?.source || 'en',
     identify: value => service(value)?.id || null,
     watching(value) { const url = parse(value), found = service(value); return !!found && (!found.watch || found.watch(url)); },
     pageKey(value) { const url = parse(value), found = service(value); return url ? (found?.key ? found.key(url) : url.pathname) : ''; },

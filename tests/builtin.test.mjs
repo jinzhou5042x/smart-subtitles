@@ -92,3 +92,15 @@ test('a language on disk but "downloadable" on this site is unlocked by the view
   await n.client.quick(cues, 'es', null, () => {}); assert.deepEqual(noted, ['es']);
   assert.deepEqual(packs, []);
 });
+test('a line Chrome does not answer in time gives one plain sentence, not Chrome\'s repeated prefix', async () => {
+  const prefix = "Failed to execute 'translate' on 'Translator': ";
+  let mode = 'timeout';
+  const h = harness({ availability: async () => 'available', create: async () => ({ destroy() {}, translate: async () => {
+    if (mode === 'timeout') throw new DOMException(prefix.repeat(4) + 'signal timed out.', 'TimeoutError');
+    throw new DOMException(prefix.repeat(2) + 'Other failure.', 'OperationError');
+  } }) });
+  await assert.rejects(h.client.translate(cues, 'es'), e => e.code === 'builtin_timeout' && /did not answer for 30 s/.test(e.message) && !/Failed to execute/.test(e.message));
+  assert.equal(h.client.instance, null, 'a translator that timed out is replaced');
+  mode = 'other';
+  await assert.rejects(h.client.translate(cues, 'es'), e => e.message === 'Other failure.' && e.name === 'OperationError');
+});

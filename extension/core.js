@@ -17,7 +17,12 @@
   // anything in square brackets except YouTube's bleeped word "[ __ ]"; a short *aside*; a short parenthesis without ? or !
   // at the start or end of a line (in the middle it is usually speech: "I'll come (if you want) later.").
   // A line left with no letters or digits, or with only a speaker's name ("MAN:"), goes too; lyrics with words stay.
+  // Chinese captions write them in full-width brackets (【音乐】, （笑声）) or, in Bilibili's automatic captions, as
+  // "♪ 音乐 ♪": a whole line of a few characters between notes is a label, a longer one is sung.
+  const CHINESE_SOUND = /^[\s♪♫]*[【（(〔][^】）)〕\n]{1,8}[】）)〕][\s♪♫]*$|^\s*[♪♫]+\s*\p{Script=Han}{1,4}\s*[♪♫]+\s*$/u;
   function withoutSounds(text) {
+    if (!/[[(*♪【（〔]/.test(text)) return text;
+    if (/[【（〔]|[♪♫]\s*\p{Script=Han}/u.test(text)) text = text.split('\n').filter(line => !CHINESE_SOUND.test(line)).join('\n');
     if (!/[[(*♪]/.test(text)) return text;
     const lines = text.split('\n').map(line => {
       const rest = line
@@ -119,22 +124,24 @@
     words('che non sono il di una per con questo è ma cosa sei come anche ho ci')
   ];
   function analyse(cues) {
-    let letters = 0, latin = 0, total = 0, english = 0;
+    let letters = 0, latin = 0, han = 0, total = 0, english = 0;
     const other = OTHER_WORDS.map(() => 0);
     for (const c of cues.slice(0, 600)) {
       const text = c.text.toLowerCase().replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/’/g, "'");
-      for (const ch of text) if (/\p{L}/u.test(ch)) { letters++; if (/\p{Script=Latin}/u.test(ch)) latin++; }
+      for (const ch of text) if (/\p{L}/u.test(ch)) { letters++; if (/\p{Script=Latin}/u.test(ch)) latin++; else if (/\p{Script=Han}/u.test(ch)) han++; }
       for (const word of text.match(/[\p{L}']+/gu) || []) {
         total++; if (ENGLISH_WORDS.has(word)) english++;
         OTHER_WORDS.forEach((set, i) => { if (set.has(word)) other[i]++; });
       }
     }
-    return { english: total ? english / total : 0, other: total ? Math.max(...other) / total : 0, nonLatin: letters ? 1 - latin / letters : 0 };
+    return { english: total ? english / total : 0, other: total ? Math.max(...other) / total : 0, nonLatin: letters ? 1 - latin / letters : 0, han: letters ? han / letters : 0 };
   }
-  // 'en', 'other' (clearly another language) or 'unknown' (treated as English).
+  // 'en', 'zh' (Chinese: mostly Han characters; Japanese has kana besides), 'other' (clearly another language) or
+  // 'unknown' (treated as English).
   function sourceLanguage(cues) {
-    const { english, other, nonLatin } = analyse(cues);
+    const { english, other, nonLatin, han } = analyse(cues);
     if (english >= 0.15 && english >= other) return 'en';
+    if (han > 0.8) return 'zh';
     if (other >= 0.15 || nonLatin > 0.5) return 'other';
     return 'unknown';
   }

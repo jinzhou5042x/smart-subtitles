@@ -178,7 +178,8 @@
       // the resume asks again at once instead of after the 2 s backoff (a Shorts swipe lost 2.4 s here).
       if (controller.signal.aborted) {
         requested.delete(key);
-        if (!stopped && page === here()) setTimeout(() => void fetchSubtitle(url, page, language, listed, declared), 0);
+        // (It called fetchSubtitle with names this function does not have: a cancelled track threw instead.)
+        if (!stopped && page === here()) setTimeout(() => void fetchSegments(key, urls, page, language, duration, label, init), 0);
         return;
       }
       const count = (failures.get(key)?.count || 0) + 1;

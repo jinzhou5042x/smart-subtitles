@@ -11,7 +11,7 @@ a{color:#0b7a4a}
 </style></head><body><main>
 <h1>Quill Subtitles</h1>
 <nav aria-label="Project links"><a href="https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno">Install from Chrome Web Store</a> · <a href="https://github.com/jinzhou5042x/smart-subtitles#readme">User guide</a></nav>
-<p>Install the extension, open YouTube, Netflix, HBO Max, Apple TV, Paramount+, Peacock, Hulu or Disney+ with English subtitles, and choose your language. On Windows, macOS and Linux, everything runs in desktop Chrome; no separate app or ZIP is needed. Chrome's own translator needs no account. If a green <strong>Start … subtitles</strong> button appears on the video, click it; Chrome downloads that language once. To use your ChatGPT plan, open <strong>Settings</strong> (the gear in the popup), choose <strong>ChatGPT</strong> and click <strong>Continue with ChatGPT</strong> and sign in on OpenAI's page.</p>
+<p>Install the extension, open YouTube, Netflix, HBO Max, Apple TV, Paramount+, Prime Video, Peacock, Hulu or Disney+ with English subtitles, or Bilibili with Chinese subtitles, and choose your language. On Windows, macOS and Linux, everything runs in desktop Chrome; no separate app or ZIP is needed. Chrome's own translator needs no account. If a green <strong>Start … subtitles</strong> button appears on the video, click it; Chrome downloads that language once. To use your ChatGPT plan, open <strong>Settings</strong> (the gear in the popup), choose <strong>ChatGPT</strong> and click <strong>Continue with ChatGPT</strong> and sign in on OpenAI's page.</p>
 <p class="note">Terms of Use and Privacy Policy · Effective December 12, 2026</p>
 
 <div class="box"><strong>Independent and unofficial.</strong> Quill Subtitles is not affiliated with, endorsed by, sponsored by or approved by any streaming service, including YouTube/Google, Netflix, Warner Bros. Discovery (HBO Max), Apple, Paramount, NBCUniversal (Peacock), Hulu, LLC and The Walt Disney Company, or any of their affiliates. The names of streaming services are trademarks of their owners and are used here only to say which websites this tool works with.</div>
@@ -22,7 +22,7 @@ a{color:#0b7a4a}
 <p>By installing or using Quill Subtitles (the browser extension, "the Software"), you agree to these terms. If you do not agree, do not use the Software.</p>
 
 <h3>1. What the Software does</h3>
-<p>The Software works on the streaming websites listed in its description (the "supported services"; at this version YouTube, Netflix, HBO Max, Apple TV, Paramount+, Peacock, Hulu and Disney+, and more may be added). It reads the English subtitles that a supported service's web player already provides to your browser, translates them with the translator you choose (Chrome's built-in translator, your ChatGPT plan, a cloud API or your local model), and shows the translation over the video. It does not download, record, copy or redistribute video, and it does not circumvent any copy protection.</p>
+<p>The Software works on the streaming websites listed in its description (the "supported services"; at this version YouTube, Netflix, HBO Max, Apple TV, Paramount+, Prime Video, Peacock, Hulu, Disney+ and Bilibili, and more may be added). It reads the subtitles (English, or Chinese on Bilibili) that a supported service's web player already provides to your browser, translates them with the translator you choose (Chrome's built-in translator, your ChatGPT plan, a cloud API or your local model), and shows the translation over the video. It does not download, record, copy or redistribute video, and it does not circumvent any copy protection.</p>
 
 <h3>2. Personal, non-commercial use</h3>
 <p>The Software is intended for your personal, non-commercial use only, to help you understand content you are already entitled to watch.</p>
@@ -54,7 +54,7 @@ a{color:#0b7a4a}
 
 <h3>Data the Software uses</h3>
 <ul>
-<li><strong>English subtitle text and timing, and the video title when available</strong>, read from supported players to translate and display captions.</li>
+<li><strong>Subtitle text and timing (English, or Chinese on Bilibili), and the video title when available</strong>, read from supported players to translate and display captions.</li>
 <li><strong>Your settings and API server configuration</strong>, saved in this browser profile's local extension storage, without syncing to other browsers. API keys are saved in the same local extension storage, encrypted with AES-GCM under a non-extractable key that Chrome keeps in the extension's IndexedDB, and readable only by the extension's own pages and worker, never by websites or content scripts. A key is sent only to the server it was entered for. Encryption protects a copied profile folder; it does not protect against software already running under your account on this computer.</li>
 <li><strong>The address of the video page</strong> (its path, which identifies the episode), used to keep each episode's subtitles and translations apart. It is stored only inside hashed cache identifiers and is never sent to a translator or to the developers.</li>
 <li><strong>Cached translations</strong>, stored in the extension's IndexedDB, with subtitle identifiers and timing. Cache identifiers are hashes of the video session, source cue, target language and translator settings.</li>
