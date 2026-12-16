@@ -12,9 +12,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
-    # GitHub's macOS runners sometimes take over 15 minutes to start (2026-12-14: macos-latest cancelled
-    # with no step run, several times). The job's limit counts that wait; each step has its own limit.
-    timeout-minutes: 60
+    # GitHub sometimes has no Apple-silicon Mac to give (2026-12-14/15: macos-latest cancelled after 15 min
+    # with no step run, "The job was not acquired by Runner of type hosted even after multiple attempts",
+    # "capacity constraints"). That job does not fail the run; macos-15-intel still tests macOS every time.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
