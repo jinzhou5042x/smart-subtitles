@@ -1,6 +1,6 @@
 import { $, call as request, fillLanguages, bindRange, showRange } from './ui.js';
 import { PROVIDERS, KINDS, billing } from './translators.js';
-import { playerMessage, playerState } from './popup-player.js';
+import { playerMessage, playerState, siteOff } from './popup-player.js';
 import { bilingualText } from './subtitle-export.js';
 const call = message => request(message, 'Extension unavailable');
 const player = message => playerMessage(chrome.tabs, message, undefined, chrome.scripting);
@@ -39,9 +39,9 @@ function draw(state) {
   $('track').hidden = progress === null;
   if (progress !== null) { $('fill').style.width = `${Math.round(progress * 100)}%`; $('track').setAttribute('aria-valuemax', state.total); $('track').setAttribute('aria-valuenow', state.translated); }
   const signIn = current.provider === 'chatgpt' && (state.signIn || !providerReady);
-  const label = { retry: 'Retry', database: 'Open folder settings', settings: signIn ? 'Open settings to sign in' : 'Open settings', turnOn: 'Turn on' }[state.action];
+  const label = { retry: 'Retry', database: 'Open folder settings', settings: signIn ? 'Open settings to sign in' : 'Open settings', turnOn: 'Turn on', turnOnSite: 'Turn on for this site' }[state.action];
   $('action').hidden = !label; if (label && !$('action').disabled) $('action').textContent = label;
-  $('action').dataset.action = state.action || '';
+  $('action').dataset.action = state.action || ''; $('action').dataset.site = state.site || '';
   $('usage').hidden = state.action !== 'usage';
 }
 // A translator that cannot work yet comes first: nothing translates without it. Setting it up is
@@ -65,7 +65,8 @@ async function refresh() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     info = await player({ type: 'diagnostics' });
     // Each button says why it cannot be used, if it cannot.
-    const found = info?.total ? '' : 'Available once this video’s subtitles are found.';
+    // On a site turned off in Settings → Sites the subtitles are read for the download only.
+    const found = info?.total || (current.enabled && siteOff(tab, current.offSites)) ? '' : 'Available once this video’s subtitles are found.';
     const reasons = {
       export: found,
       retranslate: found || (!current.enabled ? 'Turn subtitles on first.' : current.display === 'original' ? 'Nothing is translated while Settings → Subtitles → Show is the original only.' : ''),
@@ -76,8 +77,8 @@ async function refresh() {
       const why = $(id).disabled ? reasons[id] : '';
       $(`${id}Why`).textContent = why; $(id).title = $(id).getAttribute('aria-label') + (why ? ` · ${why}` : '');
     }
-    if (current.enabled && !providerReady && !info?.complete && current.display !== 'original') return draw(setupState());
-    draw(playerState(tab, info, current.enabled));
+    if (current.enabled && !siteOff(tab, current.offSites) && !providerReady && !info?.complete && current.display !== 'original') return draw(setupState());
+    draw(playerState(tab, info, current.enabled, current.offSites));
   } catch { $('export').disabled = true; $('retranslate').disabled = true; draw(playerState(null, null, true)); }
 }
 async function save(changes, done) {
@@ -131,6 +132,7 @@ try {
     if (action === 'database') { await openSettings('database'); return; }
     if (action === 'settings') { await openSettings(current.provider); return; }
     if (action === 'turnOn') { await save({ enabled: true }); return; }
+    if (action === 'turnOnSite') { const site = $('action').dataset.site; await save({ offSites: (current.offSites || []).filter(id => id !== site) }, () => 'On for this site. Reload the video if subtitles do not start.'); return; }
     $('action').disabled = true; $('action').textContent = 'Retrying…';
     const started = Date.now();
     try { await player({ type: 'retry' }); toast('Trying again.'); }
@@ -147,6 +149,7 @@ try {
     try {
       const data = await player({ type: 'exportSubtitles' });
       if (!data || data.connectionIssue) throw new Error('Reload the video page, then try again.');
+      if (data.error) throw new Error(data.error);
       const result = bilingualText(data, { includeTimestamps: current.exportTimestamps, includeTranslation: current.exportTranslation });
       // UTF-8 BOM keeps non-Latin translations readable in Windows text editors.
       const url = URL.createObjectURL(new Blob(['﻿', result.text], { type: 'text/plain;charset=utf-8' }));

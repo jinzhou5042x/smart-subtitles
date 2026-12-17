@@ -33,6 +33,21 @@
   // The subtitles' language: the chosen track's, else what the site has ('zh' on Bilibili). Subtitles already in
   // the viewer's language (Chinese subtitles, Chinese (Simplified) chosen) are shown as they are: nothing to translate.
   const NAMES = { en: 'English', zh: 'Chinese' };
+  // A site turned off in Settings → Sites is left alone, as with the switch off.
+  const forSite = s => s && { ...s, enabled: !!s.enabled && !(s.offSites || []).includes(site.id) };
+  const siteOff = () => (settings?.offSites || []).includes(site.id);
+  async function readForDownload() {
+    toCapture('active', { enabled: true }); toCapture('replay');
+    try {
+      for (let waited = 0; waited < 10000 && !session.cues.length; waited += 250) {
+        if (['login', 'noSubtitles'].includes(capture.state)) break;
+        await new Promise(r => setTimeout(r, 250));
+        samePage(); if (video || site.contentVideo()) { video ||= site.contentVideo(); acquire(); }
+      }
+    } finally { if (!settings.enabled) toCapture('active', { enabled: false }); }
+    if (session.cues.length) return;
+    throw new Error(capture.state === 'login' ? `Sign in to ${site.name} for its subtitles.` : capture.state === 'noSubtitles' ? 'This video has no subtitles to download.' : 'Could not read this video’s subtitles. Play it, then try again.');
+  }
   const siteSource = () => globalThis.SubtitleSites.source(location.href);
   const sourceOf = () => selected ? (selected.detected === 'zh' ? 'zh' : 'en') : globalThis.SubtitleSites.source(location.href);
   const sourceName = () => NAMES[sourceOf()];
@@ -274,12 +289,13 @@
     return parts.length === count && parts.every(part => SPEAKER.test(part)) ? parts.join('\n') : translation;
   }
   function lines(cues) {
-    const show = display(), translated = [], original = [];
+    // The player's own subtitles turned off (Bilibili's 字幕 switch): no original line, the translation only.
+    const show = display(), translated = [], original = [], noOriginal = site.nativeCaptionsOff();
     for (const cue of cues) {
       const translation = show === 'original' ? '' : speakers(cue.text, (session.lines.get(cue.id) || session.quick.get(cue.id))?.text || '');
       const same = translation && translation.replace(/\W+/g, '').toLowerCase() === cue.text.replace(/\W+/g, '').toLowerCase();
       if (translation && !same && !translated.includes(translation)) translated.push(translation);
-      if (show !== 'translation' || !translation || same) original.push(cue.text);
+      if (!noOriginal && (show !== 'translation' || !translation || same)) original.push(cue.text);
     }
     // A blank line between cues: each is a part of its own on the row (overlay.js rows()).
     return { translated: translated.join('\n\n'), original: original.join('\n\n') };
@@ -405,7 +421,7 @@
     if (action === 'pause') {
       take(e);
       const on = !settings.pauseAfterLine;
-      send({ type: 'setPauseAfterLine', on }).then(next => { settings = next; say(`Pause after each line: ${on ? 'on' : 'off'}`); }, error => say(error.message));
+      send({ type: 'setPauseAfterLine', on }).then(next => { settings = forSite(next); say(`Pause after each line: ${on ? 'on' : 'off'}`); }, error => say(error.message));
       return;
     }
     if (clockOffset === null || !session.cues.length) { if (action) { take(e); say('Subtitles are syncing with the video; try again in a moment'); } return; }
@@ -431,7 +447,7 @@
     if (loadingSettings || Date.now() < nextSettingsAttempt) return;
     loadingSettings = true;
     try {
-      settings = await send({ type: 'settings' }); session.configure(settings); session.error = ''; tick();
+      settings = forSite(await send({ type: 'settings' })); session.configure(settings); session.error = ''; tick();
       toCapture('active', { enabled: settings.enabled });
       toCapture('replay');
     } catch (e) { session.error = e.message; nextSettingsAttempt = Date.now() + 2000; }
@@ -487,7 +503,7 @@
 
   chrome.runtime.onMessage.addListener((m, sender, respond) => {
     if (m.type === 'settingsChanged') {
-      settings = speedSending.includes(m.settings.playbackRate) ? { ...m.settings, playbackRate: settings.playbackRate } : m.settings; session.configure(settings);
+      settings = forSite(speedSending.includes(m.settings.playbackRate) ? { ...m.settings, playbackRate: settings.playbackRate } : m.settings); session.configure(settings);
       toCapture('active', { enabled: settings.enabled });
       // Another language or translator has its own record; a finished setup can try again.
       if (m.resetTranslations) session.reset();
@@ -502,9 +518,14 @@
     } else if (m.type === 'exportSubtitles') {
       if (sender.id !== chrome.runtime.id || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('popup.html')) return;
       samePage();
-      respond({ title: document.title, target: settings?.target || '', cues: session.cues.map(cue => ({
+      const answer = () => respond({ title: document.title, target: settings?.target || '', cues: session.cues.map(cue => ({
         start: cue.start, end: cue.end, text: cue.text, translation: session.lines.get(cue.id)?.text || '',
       })) });
+      if (session.cues.length || !siteOff()) { answer(); return; }
+      // A site turned off in Settings → Sites (owner, 2026-12-16: "download subtitles 也要生效"): its subtitles are read
+      // once for the download, never translated or shown, and reading stops again after.
+      void readForDownload().then(answer, error => respond({ error: error.message }));
+      return true;
     } else if (m.type === 'clearVideo') {
       if (sender.id !== chrome.runtime.id || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('popup.html')) return;
       samePage();

@@ -1,5 +1,5 @@
 import { $, call, settingsWrites, fillLanguages, bindRange, showRange } from './ui.js';
-import { CHATGPT_PERMISSIONS, PROVIDERS, KINDS, COLOR_NAMES, BACKING_NAMES, endpoint, effortsOf, effortFor, effortLabels, EFFORT_NAMES, modelInfo } from './translators.js';
+import { DEFAULTS, CHATGPT_PERMISSIONS, PROVIDERS, KINDS, COLOR_NAMES, BACKING_NAMES, endpoint, effortsOf, effortFor, effortLabels, EFFORT_NAMES, modelInfo } from './translators.js';
 import './sites.js';
 import { withDeadline } from './network.js';
 import { cacheFolder, setCacheFolder } from './cache.js';
@@ -428,6 +428,7 @@ function renderPreview() {
 }
 new ResizeObserver(() => renderPreview()).observe($('preview'));
 function renderSubtitles() {
+  renderSites();
   if (document.activeElement !== $('target')) $('target').value = preferences.target;
   if (document.activeElement !== $('display')) $('display').value = preferences.display || 'both';
   for (const id of ['translationColor', 'originalColor', 'background']) if (document.activeElement !== $(id)) $(id).value = preferences[id] || (id === 'background' ? 'dark' : 'white');
@@ -498,7 +499,28 @@ $('confirmClear').onclick = () => { $('clearDialog').close(); void run(async () 
 // Welcome, on the first install (settings.html#welcome) until the viewer closes it.
 // The most watched first; the rest in the order sites.js lists them.
 const FIRST = ['YouTube', 'Netflix'], sites = [...FIRST.filter(n => globalThis.SubtitleSites.names.includes(n)), ...globalThis.SubtitleSites.names.filter(n => !FIRST.includes(n))];
-$('siteList').textContent = new Intl.ListFormat('en', { type: 'disjunction' }).format(sites);
+// The welcome names the sites on from the start (Bilibili is turned on under Sites).
+const onAtFirst = name => !globalThis.SubtitleSites.services.some(s => s.name === name && DEFAULTS.offSites.includes(s.id));
+$('siteList').textContent = new Intl.ListFormat('en', { type: 'disjunction' }).format(sites.filter(onAtFirst));
+// Sites (owner, 2026-12-16): each service with a switch; one turned off is left alone (Bilibili until turned on).
+const LANGUAGE_NAMES = { en: 'English', zh: 'Chinese' };
+const services = sites.map(name => globalThis.SubtitleSites.services.find(s => s.name === name && !s.development)).filter(Boolean);
+for (const s of services) {
+  const row = document.createElement('div'); row.className = 'item';
+  row.innerHTML = `<label for="site-${s.id}"><span></span><span class="sub"></span></label><span class="switch"><input id="site-${s.id}" type="checkbox" role="switch"><span aria-hidden="true"></span></span>`;
+  row.querySelector('label span').textContent = s.name;
+  row.querySelector('.sub').textContent = `${LANGUAGE_NAMES[s.source || 'en']} subtitles`;
+  row.querySelector('input').onchange = e => run(async () => {
+    const off = new Set(preferences.offSites || []); if (e.target.checked) off.delete(s.id); else off.add(s.id);
+    preferences = await call({ type: 'saveSettings', settings: { offSites: [...off] } }); renderSites();
+    return e.target.checked ? `On for ${s.name}.` : `Off for ${s.name}: its videos are left alone.`;
+  }, { out: $('sitesResult') });
+  $('sites').append(row);
+}
+function renderSites() {
+  const off = preferences.offSites || [];
+  for (const s of services) $(`site-${s.id}`).checked = !off.includes(s.id);
+}
 $('welcomeDone').onclick = () => { $('welcome').hidden = true; history.replaceState(null, '', location.pathname); $('target').focus(); };
 
 // Keep the page in step with the popup and with sign-in finishing in another tab.

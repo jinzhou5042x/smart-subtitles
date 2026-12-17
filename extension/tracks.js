@@ -37,19 +37,22 @@
   }
   // Why each track is or is not usable; `titleSeconds(track)` comes from the player adapter. `source`: the site's
   // subtitle language (sites.js): Chinese text counts only where Chinese is the source, English only elsewhere.
-  const wrongLanguage = (track, source) => track.detected === 'other' || (track.detected === 'zh') !== (source === 'zh');
+  // The source language is detected (owner, 2026-12-16: "source 是 auto"): English or Chinese anywhere, the site's
+  // own subtitle language first; any other language is not read.
+  const wrongLanguage = track => track.detected === 'other';
+  const inSiteLanguage = (track, source) => (track.detected === 'zh') === (source === 'zh');
   function assess(tracks, titleSeconds, source = 'en') {
     return tracks.map(track => {
       const seconds = Number(titleSeconds(track)) || 0;
       const completeDuration = track.declared && track.duration >= seconds * 0.95 && track.duration <= seconds + 30;
-      const reason = !track.cues.length ? 'empty' : wrongLanguage(track, source) ? 'another language' : !seconds ? 'title length unknown' : !(completeDuration || C.coversTitle(track.cues, seconds)) ? 'does not cover the title' : '';
+      const reason = !track.cues.length ? 'empty' : wrongLanguage(track) ? 'another language' : !seconds ? 'title length unknown' : !(completeDuration || C.coversTitle(track.cues, seconds)) ? 'does not cover the title' : '';
       return { track, seconds, usable: !reason, reason };
     });
   }
   // The title's English subtitles: declared tracks first, manual ahead of automatic, then English
   // by text, English by label, and finally the fullest track (usually SDH).
   function choose(tracks, titleSeconds, source = 'en') {
-    const rank = t => [Number(t.declared), Number(!t.automatic), Number(t.detected === 'en'), Number(labeledEnglish(t)), t.cues.length];
+    const rank = t => [Number(inSiteLanguage(t, source)), Number(t.declared), Number(!t.automatic), Number(t.detected === 'en'), Number(labeledEnglish(t)), t.cues.length];
     return assess(tracks, titleSeconds, source).filter(a => a.usable).map(a => a.track)
       .sort((a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (y[i] !== x[i]) return y[i] - x[i]; return 0; })[0] || null;
   }

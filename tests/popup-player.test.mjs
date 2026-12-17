@@ -28,6 +28,14 @@ test('a refreshing or disconnected player is not reported as an unrelated page',
   assert.equal(playerState({ url: 'https://example.com' }, null, true).detail, 'Works with English subtitles on Hulu, Disney+, YouTube, Netflix, Peacock, HBO Max, Apple TV, Paramount+, and Prime Video.');
   assert.equal(playerState(null, null, false).status, 'Bilingual subtitles are off');
 });
+test('a site turned off in Settings says so, with a way to turn it on; other sites are not affected', () => {
+  const bilibili = { url: 'https://www.bilibili.com/video/BV1ab2Cd3Ef4/' }, info = { status: 'Translating', detail: '' };
+  const off = playerState(bilibili, info, true, ['bilibili']);
+  assert.equal(off.status, 'Off on Bilibili'); assert.equal(off.action, 'turnOnSite'); assert.equal(off.site, 'bilibili');
+  assert.equal(playerState(bilibili, info, true, []), info);
+  assert.equal(playerState({ url: 'https://www.youtube.com/watch?v=abcdefghijk' }, info, true, ['bilibili']), info);
+  assert.equal(playerState(bilibili, info, false, ['bilibili']).action, 'turnOn', 'the switch for everything comes first');
+});
 
 test('missing content receivers return a disconnected state and can recover on the next poll', async () => {
   let connected = false;

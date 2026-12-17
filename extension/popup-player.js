@@ -44,8 +44,15 @@ const worksWith = () => {
   const S = globalThis.SubtitleSites, names = S.services.filter(s => !s.development && (s.source || 'en') === 'en').map(s => s.name);
   return `Works with English subtitles on ${new Intl.ListFormat('en', { type: 'conjunction' }).format(names)}.`;
 };
-export function playerState(tab, info, enabled) {
+// The service of the tab, when it is one turned off in Settings → Sites.
+export function siteOff(tab, offSites = []) {
+  const S = globalThis.SubtitleSites, id = S.identify(tab?.url);
+  return id && offSites.includes(id) ? S.services.find(s => s.id === id) : null;
+}
+export function playerState(tab, info, enabled, offSites = []) {
   if (!enabled) return { tone: 'off', status: 'Bilingual subtitles are off', detail: '', action: 'turnOn' };
+  const off = siteOff(tab, offSites);
+  if (off) return { tone: 'off', status: `Off on ${off.name}`, detail: 'Turned off for this site in Settings → Sites.', action: 'turnOnSite', site: off.id };
   if (info) return info;
   if (!globalThis.SubtitleSites.identify(tab?.url)) return { status: 'Open a video to start', detail: worksWith() };
   return { status: 'Connecting to the video…', detail: '' };

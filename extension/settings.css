@@ -210,3 +210,15 @@ dialog .actions{justify-content:flex-end;margin-top:18px}
   .range{max-width:none}
   select.inline{width:100%;max-width:none}
 }
+/* Translate: the sites' subtitle languages → the viewer's language, on one row. */
+.pair{display:flex;align-items:center;gap:8px;min-width:0;max-width:65%}
+.pair .from{color:var(--muted);white-space:nowrap}
+.pair .arrow{color:var(--muted)}
+.pair select.inline{max-width:none;min-width:0}
+@media (max-width:520px){.pair{max-width:none;width:100%}.pair select.inline{flex:1}}
+/* Sites: two switches a row, so the list stays short beside the translators. */
+#sites{display:grid;grid-template-columns:1fr 1fr}
+#sites .item{min-height:44px;padding:7px 14px;border-top:1px solid var(--line)}
+#sites .item:nth-child(-n+2){border-top:0}
+#sites .item:nth-child(odd){border-right:1px solid var(--line)}
+@media (max-width:520px){#sites{grid-template-columns:1fr}#sites .item:nth-child(2){border-top:1px solid var(--line)}#sites .item:nth-child(odd){border-right:0}}

@@ -23,7 +23,7 @@ const files = {
   english1: body([[36.08, 38.18, 'There was an imperial aura over Jinling']]),
 };
 
-async function captureFixture(at = page) {
+async function captureFixture(at = page, active = true) {
   const origin = new URL(at).origin, listeners = new Map(), messages = [], replies = new Map(), requests = [], timers = [];
   const window = {
     addEventListener(name, fn) { const list = listeners.get(name) || []; list.push(fn); listeners.set(name, list); },
@@ -43,6 +43,7 @@ async function captureFixture(at = page) {
   context.globalThis = context;
   for (const file of ['sites.js', 'capture/bilibili.js', 'capture.js']) vm.runInContext(await read(file), context);
   const settle = () => new Promise(resolve => setImmediate(resolve));
+  if (active) context.window.postMessage({ type: 'smart-subtitles-active', enabled: true });
   return {
     messages, requests, location,
     async player(data) { replies.set(playerURL, JSON.stringify(data)); await context.window.fetch(playerURL); for (let i = 0; i < 6; i++) await settle(); },
@@ -83,6 +84,12 @@ test('Bilibili: another part\'s data is kept for it, not used for the part on sc
   assert.equal(f.captured().length, 1); assert.equal(f.captured()[0].page, `${BV}-2`);
 });
 
+test('Bilibili: with the extension off there (Settings → Sites), nothing is read', async () => {
+  const f = await captureFixture(page, false);
+  await f.player(playerData(1, [entry('ai-zh', '中文', 'auto1')]));
+  assert.equal(f.captured().length, 0); assert.ok(!f.requests.some(url => url.includes('auto1')));
+});
+
 test('Bilibili: signed out, or no Chinese subtitles, says so', async () => {
   const f = await captureFixture();
   await f.player(playerData(1, [], true));
@@ -92,15 +99,18 @@ test('Bilibili: signed out, or no Chinese subtitles, says so', async () => {
   assert.deepEqual(g.states(), ['noSubtitles']); assert.equal(g.captured().length, 0);
 });
 
-test('a track counts only in the language of its site\'s subtitles', () => {
+test('the source language is detected: each site’s own language first, English or Chinese anywhere', () => {
   const T = globalThis.SubtitleTracks, vtt = lines => `WEBVTT\n\n${lines.map((text, i) => `00:00:${String(i * 2).padStart(2, '0')}.000 --> 00:00:${String(i * 2 + 1).padStart(2, '0')}.000\n${text}`).join('\n\n')}\n`;
   const chinese = T.parse(vtt(['金陵地区有天子气', '也就是今天的南京', '于是决断金陵山冈地脉']), { declared: true });
   const english = T.parse(vtt(['So you leave your couch for Ben and not for me?', 'What are you guys up to today?', 'I do not know.']), { declared: true });
   const seconds = () => 6;
   assert.equal(T.choose([chinese, english], seconds, 'zh'), chinese);
-  assert.equal(T.choose([chinese, english], seconds, 'en'), english, 'a Chinese track never stands in for English subtitles');
-  assert.equal(T.choose([chinese], seconds, 'en'), null);
-  assert.equal(T.choose([english], seconds, 'zh'), null);
+  assert.equal(T.choose([chinese, english], seconds, 'en'), english, "the site's own language first");
+  // The source is detected: a site's only track in the other known language is read too; any other language is not.
+  assert.equal(T.choose([chinese], seconds, 'en'), chinese);
+  assert.equal(T.choose([english], seconds, 'zh'), english);
+  const spanish = T.parse(vtt(['¿Así que dejas tu sofá por Ben y no por mí?', '¿Qué van a hacer hoy? Eso es muy raro.', 'No sé.']), { declared: true });
+  assert.equal(T.choose([spanish], seconds, 'en'), null);
 });
 
 test('a request from Chinese subtitles says so, gets Chinese instructions, and a copied Chinese line is caught', () => {

@@ -93,6 +93,8 @@ async function saveSettings({ settings: changes = {} }) {
     old = current; const next = { ...current };
     if (typeof changes.enabled === 'boolean') next.enabled = changes.enabled;
     if (changes.target !== undefined) next.target = changes.target;
+    // Sites turned off in Settings → Sites: known services only.
+    if (Array.isArray(changes.offSites)) next.offSites = [...new Set(changes.offSites)].filter(id => globalThis.SubtitleSites.services.some(s => s.id === id && !s.development));
     if (changes.provider !== undefined) next.provider = changes.provider;
     // Size of both lines: 18–100 px on a picture 720 px high (it scales with the picture).
     if (Number.isFinite(changes.fontSize)) next.fontSize = Math.max(18, Math.min(100, Math.round(changes.fontSize)));
@@ -115,7 +117,7 @@ async function saveSettings({ settings: changes = {} }) {
     if ([0, 1, 2, 3, 5].includes(changes.repeatLine)) next.repeatLine = changes.repeatLine;
     return next;
   });
-  return broadcast(next.provider !== old.provider || next.target !== old.target || next.enabled !== old.enabled);
+  return broadcast(next.provider !== old.provider || next.target !== old.target || next.enabled !== old.enabled || String(next.offSites) !== String(old.offSites));
 }
 async function listProfiles() {
   const profiles = await profileStore.all();

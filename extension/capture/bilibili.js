@@ -35,8 +35,9 @@
     for (const s of subtitles) keep(files, s.url, { page, lan: s.lan, name: s.name, automatic: s.automatic }, 64);
     sync();
   }
+  // Nothing is read while the extension is off on Bilibili (Settings → Sites or the switch): the page is left alone.
   function sync() {
-    if (!api) return;
+    if (!api?.active()) return;
     const page = api.here(), part = parts.get(page);
     if (!part) return;
     const file = part.subtitles[0];
@@ -47,7 +48,7 @@
   // request is asked again, at most every 10 s, and read like the player's own.
   let askedAt = 0;
   function recover() {
-    if (!api || parts.has(api.here()) || performance.now() - askedAt < 10000) return;
+    if (!api?.active() || parts.has(api.here()) || performance.now() - askedAt < 10000) return;
     const url = api.lastResource(PLAYER, 0); if (!url) return;
     askedAt = performance.now();
     fetch(url, { credentials: 'include' }).catch(() => {});

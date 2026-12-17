@@ -8,19 +8,20 @@
 
   <section id="welcome" class="welcome" aria-labelledby="welcomeHeading" hidden>
     <h2 id="welcomeHeading">Welcome</h2>
-    <p class="intro">Your language above the original line, on videos with English subtitles (Chinese on Bilibili). Three steps:</p>
+    <p class="intro">Your language above the original line, on videos with English subtitles. Three steps:</p>
     <ol class="steps">
       <li><strong>Choose your language</strong> below, under Translation.</li>
       <li><strong>Pin Quill Subtitles</strong>: click the puzzle piece (🧩) at the top right of Chrome, then the pin beside Quill Subtitles. Its button shows what is happening on each video.</li>
-      <li><strong>Play a video</strong> with subtitles on <span id="siteList"></span>. Subtitles start on their own (the first time with Chrome, click the green button on the video so Chrome can download your language).</li>
+      <li><strong>Play a video</strong> with English subtitles on <span id="siteList"></span>. Subtitles start on their own (the first time with Chrome, click the green button on the video so Chrome can download your language).</li>
     </ol>
     <div class="actions"><button id="welcomeDone" type="button" class="secondary">Got it</button></div>
   </section>
 
-  <section class="main" aria-labelledby="translatorHeading">
+  <div class="main">
+  <section aria-labelledby="translatorHeading">
     <h2 id="translatorHeading">Translation</h2>
     <div class="group">
-      <div class="item"><label for="target">Translate into</label><select id="target" class="inline"></select></div>
+      <div class="item"><label for="target"><span>Translate</span><span class="sub">The subtitles’ language is detected: English or Chinese.</span></label><span class="pair"><span class="from" title="Detected from the subtitles">Auto</span><span class="arrow" aria-hidden="true">→</span><select id="target" class="inline" aria-label="Translate into"></select></span></div>
       <div class="item"><label for="concurrency"><span>Requests at once</span><span class="sub">For ChatGPT and API keys. More is faster; too many can reach the provider’s rate limit.</span></label><select id="concurrency" class="inline"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4 (default)</option><option value="6">6</option><option value="8">8</option></select></div>
     </div>
     <p id="targetResult" class="feedback" role="status" aria-live="polite"></p>
@@ -63,6 +64,14 @@
       <p id="usageLimit" class="feedback-link" hidden><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Manage ChatGPT usage&nbsp;↗</a></p>
     </div>
   </section>
+
+  <section aria-labelledby="sitesHeading">
+    <h2 id="sitesHeading">Sites</h2>
+    <p class="intro">Subtitles start on their own on the sites turned on here. The others are left alone.</p>
+    <div class="group" id="sites"></div>
+    <p id="sitesResult" class="feedback" role="status" aria-live="polite"></p>
+  </section>
+  </div>
 
   <div class="side">
   <section aria-labelledby="subtitlesHeading">

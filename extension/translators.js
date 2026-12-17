@@ -60,7 +60,9 @@ export const effortLabels = (levels, recommended = 'low') => levels.map((level, 
 // Subtitle colors and backings a viewer can choose (Settings → Subtitles); overlay.js has their values.
 export const COLOR_NAMES = { white: 'White', yellow: 'Yellow', cyan: 'Cyan', green: 'Green', gray: 'Gray' };
 export const BACKING_NAMES = { dark: 'Dark', light: 'Light', none: 'None' };
-export const DEFAULTS = { enabled: true, provider: 'builtin', concurrency: 4, display: 'both', blurTranslation: false, translationColor: 'white', originalColor: 'white', background: 'dark', fontSize: 40, subtitleOffset: 0, playbackRate: 1, pauseAfterLine: false, repeatLine: 1, exportTimestamps: false, exportTranslation: false };
+export const DEFAULTS = { enabled: true, provider: 'builtin', concurrency: 4, display: 'both', blurTranslation: false, translationColor: 'white', originalColor: 'white', background: 'dark', fontSize: 40, subtitleOffset: 0, playbackRate: 1, pauseAfterLine: false, repeatLine: 1, exportTimestamps: false, exportTranslation: false,
+  // Sites the extension leaves alone (Settings → Sites): Bilibili until the viewer turns it on (owner, 2026-12-16).
+  offSites: ['bilibili'] };
 export function endpoint(provider, profile = {}) {
   const preset = PROVIDERS[provider]; if (!preset) throw new Error('Unknown translator');
   const url = new URL(profile.baseUrl || preset.baseUrl);

@@ -15,6 +15,7 @@
 //                       follows; ours leave with them. 0 until measured (Copy diagnostics, playerCaptions)
 //   nativeCaptions      CSS selector of the player's own caption display, hidden (never switched off)
 //                       while ours are shown; '' where it has not been measured
+//   nativeCaptionsOff()  the viewer has turned the player's own subtitles off: ours then show no original line
 //   controlBar          CSS selector of the player's controls while they are on screen (none while
 //                       hidden); our lines move up above them. '' where it has not been measured
 //   controlBarElement(video) the same, for controls a selector cannot reach (a shadow root) or that
@@ -81,7 +82,7 @@
   }
 
   const html5 = {
-    id: 'demo', name: 'Video', clockPolicy: 'media-v1', captionLinger: 0, nativeCaptions: '', controlBar: '',
+    id: 'demo', name: 'Video', clockPolicy: 'media-v1', captionLinger: 0, nativeCaptions: '', controlBar: '', nativeCaptionsOff: () => false,
     isWatchPage: () => globalThis.SubtitleSites.watching(location.href),
     episodeKey: () => globalThis.SubtitleSites.pageKey(location.href),
     contentVideo: largestVideo,
@@ -168,7 +169,7 @@
   const adapters = [], register = adapter => adapters.push(Object.setPrototypeOf(adapter, html5));
   const current = () => adapters.find(a => globalThis.SubtitleSites.identify(location.href) === a.id) || html5;
   const site = Object.defineProperties({}, Object.fromEntries(['name', 'id', 'clockPolicy', 'captionLinger', 'nativeCaptions'].map(key => [key, { get: () => current()[key], enumerable: true }])));
-  for (const method of ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'controlsHeight', 'pictureClip', 'adBreak', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState', 'pause', 'play', 'seek']) site[method] = (...args) => current()[method](...args);
+  for (const method of ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'controlsHeight', 'pictureClip', 'adBreak', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState', 'pause', 'play', 'seek', 'nativeCaptionsOff']) site[method] = (...args) => current()[method](...args);
   // Only playback pages have a title on screen.
   const contentVideo = site.contentVideo; site.contentVideo = () => site.isWatchPage() ? contentVideo() : undefined;
   scope.SubtitlePlayers = { register, html5, shown, deepFind, largestVideo, adWatcher, stitchedPlayer };
