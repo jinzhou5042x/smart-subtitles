@@ -34,7 +34,8 @@ test('a site turned off in Settings says so, with a way to turn it on; other sit
   assert.equal(off.status, 'Off on Bilibili'); assert.equal(off.action, 'turnOnSite'); assert.equal(off.site, 'bilibili');
   assert.equal(playerState(bilibili, info, true, []), info);
   assert.equal(playerState({ url: 'https://www.youtube.com/watch?v=abcdefghijk' }, info, true, ['bilibili']), info);
-  assert.equal(playerState(bilibili, info, false, ['bilibili']).action, 'turnOn', 'the switch for everything comes first');
+  const both = playerState(bilibili, info, false, ['bilibili']);
+  assert.equal(both.action, 'turnOn', 'the switch for everything comes first'); assert.equal(both.site, 'bilibili', 'and turns this site on with it');
 });
 
 test('missing content receivers return a disconnected state and can recover on the next poll', async () => {

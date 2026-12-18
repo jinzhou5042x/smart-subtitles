@@ -131,7 +131,7 @@ try {
     const action = $('action').dataset.action;
     if (action === 'database') { await openSettings('database'); return; }
     if (action === 'settings') { await openSettings(current.provider); return; }
-    if (action === 'turnOn') { await save({ enabled: true }); return; }
+    if (action === 'turnOn') { const site = $('action').dataset.site; await save({ enabled: true, ...(site ? { offSites: (current.offSites || []).filter(id => id !== site) } : {}) }); return; }
     if (action === 'turnOnSite') { const site = $('action').dataset.site; await save({ offSites: (current.offSites || []).filter(id => id !== site) }, () => 'On for this site. Reload the video if subtitles do not start.'); return; }
     $('action').disabled = true; $('action').textContent = 'Retrying…';
     const started = Date.now();

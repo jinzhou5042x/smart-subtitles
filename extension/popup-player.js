@@ -50,8 +50,9 @@ export function siteOff(tab, offSites = []) {
   return id && offSites.includes(id) ? S.services.find(s => s.id === id) : null;
 }
 export function playerState(tab, info, enabled, offSites = []) {
-  if (!enabled) return { tone: 'off', status: 'Bilingual subtitles are off', detail: '', action: 'turnOn' };
   const off = siteOff(tab, offSites);
+  // One click turns on both the switch and this site (owner, 2026-12-16: it took two).
+  if (!enabled) return { tone: 'off', status: 'Bilingual subtitles are off', detail: '', action: 'turnOn', site: off?.id };
   if (off) return { tone: 'off', status: `Off on ${off.name}`, detail: 'Turned off for this site in Settings → Sites.', action: 'turnOnSite', site: off.id };
   if (info) return info;
   if (!globalThis.SubtitleSites.identify(tab?.url)) return { status: 'Open a video to start', detail: worksWith() };

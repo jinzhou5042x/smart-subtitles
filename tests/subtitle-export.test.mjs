@@ -101,3 +101,17 @@ test('the file is named after the title, without the tab count or the site name'
   assert.equal(name('Severance | Apple TV+'), 'Severance - en.txt');
   assert.equal(name('Spider-Man - Far From Home'), 'Spider-Man - Far From Home - en.txt');
 });
+
+test('Chinese subtitles read as paragraphs: split at pauses or sentence ends after about 120 characters, never run on', () => {
+  const clause = i => `第${i}句话里面有一些内容要说`; // 13 characters, no punctuation (Bilibili's automatic subtitles)
+  const cues = Array.from({ length: 60 }, (_, i) => ({ start: i * 2, end: i * 2 + 2, text: clause(i) }));
+  cues[20].end = cues[20].start + 1; // a pause after line 20
+  const { text, filename } = bilingualText({ title: '经济学原理_哔哩哔哩_bilibili', cues });
+  const paragraphs = text.trim().split('\r\n\r\n');
+  assert.equal(filename, '经济学原理 - zh.txt');
+  assert.ok(paragraphs.length >= 3, `${paragraphs.length} paragraphs`);
+  assert.ok(paragraphs[0].endsWith(clause(20)), 'the pause ends the first paragraph');
+  for (const p of paragraphs) assert.ok((p.match(/\p{Script=Han}/gu) || []).length <= 300 + 13);
+  assert.match(paragraphs[0], /内容要说 第1句/, 'lines without punctuation are joined with a space');
+  assert.doesNotMatch(bilingualText({ cues: [{ start: 0, end: 1, text: '你好。' }, { start: 1, end: 2, text: '再见' }] }).text, /。 /, 'no space after punctuation');
+});
