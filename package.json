@@ -7,7 +7,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test --test-timeout=600000 tests/*.test.mjs",
     "build": "node scripts/build.mjs",
     "manifest": "node scripts/manifest.mjs",
     "check:browser": "node scripts/check-browser.mjs",

@@ -23,13 +23,20 @@ function track(rand, name) {
   return cues;
 }
 
+// Closes the scenario that ran last: a request left out by a failed assertion keeps its heartbeat timer, and
+// the test process then never ends.
+let close = () => {};
+
 async function scenario(seed) {
   const rand = random(seed), pick = list => list[Math.floor(rand() * list.length)];
   let clock = 0, serial = 0, cues = track(rand, `t${seed}a`), generation = 0, mode = 'mixed';
   const concurrency = 1 + Math.floor(rand() * 8), provider = pick(['claude', 'google', 'openai']);
   const pending = [], asked = new Map(), inFlight = new Set();
-  let out = 0, most = 0;
-  const session = new TranslationSession({ id: () => String(++serial), now: () => clock, send: m => {
+  let out = 0, most = 0, broken = null;
+  // An assertion that fails in here would pass for a translator failure (the session catches it and tries
+  // again), so it is kept and thrown after the step.
+  const checked = answer => m => { try { return answer(m); } catch (e) { broken ||= e; throw e; } };
+  const session = new TranslationSession({ id: () => String(++serial), now: () => clock, send: checked(m => {
     // The background aborts every request of a cancelled epoch.
     if (m.type === 'cancel') { for (const job of pending.filter(job => job.epoch === m.epoch)) { pending.splice(pending.indexOf(job), 1); job(true); } return Promise.resolve({}); }
     if (m.type !== 'translateWindow') return Promise.resolve({});
@@ -54,7 +61,8 @@ async function scenario(seed) {
       if (roll < 0.95) return reject(Object.assign(new Error('Cancelled'), { code: 'cancelled' }));
       return reject(new Error('Server error 500'));
     }, { epoch: m.request.epoch })));
-  } });
+  }) });
+  close = () => { session.reset(); while (pending.length) pending.shift()(true); };
   session.use(cues); session.configure({ provider, target: 'zh-CN', enabled: true, concurrency });
   let at = rand() < 0.3 ? NaN : rand() * (cues.at(-1).end || 1), position = at;
   for (let step = 0; step < 160; step++) {
@@ -67,6 +75,7 @@ async function scenario(seed) {
     else if (action < 0.94 && session.error) session.retry();
     else if (action < 0.96) { generation++; cues = track(rand, `t${seed}g${generation}`); session.use(cues); }
     await flush();
+    if (broken) throw broken;
     // At most the requests at once, plus one for the line on screen after a seek.
     assert.ok(out <= concurrency + 1, `seed ${seed}: ${out} requests out with ${concurrency} allowed`);
     const valid = new Set(cues.map(c => c.id));
@@ -80,6 +89,7 @@ async function scenario(seed) {
     void session.run({ session: 'v', title: '', position, at });
     while (pending.length) pending.shift()();
     await flush(); clock += 61000;
+    if (broken) throw broken;
     const wanted = cues.filter(c => c.text.trim() && c.end > at - 180 && c.start <= Math.max(position, at) + 600);
     if (!pending.length && wanted.every(c => session.lines.has(c.id) || session.skipped.has(c.id))) break;
   }
@@ -92,7 +102,8 @@ async function scenario(seed) {
   return { most, requests: serial };
 }
 
-test('the translation queue keeps its limits and recovers, over 300 random scenarios', async () => {
+test('the translation queue keeps its limits and recovers, over 300 random scenarios', async t => {
+  t.after(() => close());
   let requests = 0;
   for (let seed = 1; seed <= 300; seed++) requests += (await scenario(seed)).requests;
   assert.ok(requests > 1000, `the scenarios sent ${requests} requests`);
