@@ -25,17 +25,11 @@
     <div class="item"><label for="target">Translate into</label><select id="target" class="inline"></select></div>
     <div class="item"><label for="concurrency"><span>Requests at once</span><span class="sub">Lower it if a provider objects.</span></label><select id="concurrency" class="inline"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4 (default)</option><option value="6">6</option><option value="8">8</option></select></div>
     </div>
-    <p id="targetResult" class="feedback" role="status" aria-live="polite"></p>
-    <div id="kinds" class="split"></div>
-    <div id="apiKinds"></div>
-    <div id="benchmark" class="benchmark" hidden>
-      <h3 class="verdict"><strong></strong> <span></span></h3>
-      <div class="chart"><div class="tip" hidden></div></div>
-      <details><summary>All scores</summary><table><thead><tr><th>Model</th><th>Score</th><th>Episode</th></tr></thead><tbody></tbody></table><p class="method"></p></details>
-    </div>
-
-    <!-- The open provider's setup; settings.js places it under that provider's row. -->
-    <div id="detail" class="detail" hidden>
+    <div class="translators">
+    <div class="list"><div id="kinds"></div><div id="apiKinds"></div></div>
+    <!-- The chosen provider's setup, always beside the list: choosing another one moves nothing. -->
+    <div id="detail" class="detail" role="region" aria-labelledby="detailName">
+      <h3 id="detailName" class="kind-name"></h3>
       <p id="detailBlurb" class="blurb"></p>
       <p id="spendNote" class="blurb"></p>
       <p id="attention" class="attention" hidden></p>
@@ -70,6 +64,12 @@
       <p id="result" class="feedback" role="status" aria-live="polite"></p>
       <p id="usageLimit" class="feedback-link" hidden><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Manage ChatGPT usage&nbsp;↗</a></p>
     </div>
+    </div>
+    <div id="benchmark" class="benchmark" hidden>
+      <h3 class="verdict"><strong></strong> <span></span></h3>
+      <div class="chart"><div class="tip" hidden></div></div>
+      <details><summary>All scores</summary><table><thead><tr><th>Model</th><th>Score</th><th>Episode</th></tr></thead><tbody></tbody></table><p class="method"></p></details>
+    </div>
   </section>
 
   <section aria-labelledby="subtitlesHeading">
@@ -80,17 +80,15 @@
     </figure><div>
     <div class="item"><label for="fontSize">Size</label><div class="range"><button id="fontSizeDown" class="step" type="button" aria-label="Smaller subtitles">−</button><input id="fontSize" type="range" min="18" max="100" step="2"><button id="fontSizeUp" class="step" type="button" aria-label="Larger subtitles">+</button><output id="fontSizeValue" for="fontSize" aria-hidden="true"></output></div></div>
     <div class="item"><label for="subtitleOffset">Position</label><div class="range"><button id="subtitleOffsetDown" class="step" type="button" aria-label="Lower subtitles">−</button><input id="subtitleOffset" type="range" min="0" max="0.85" step="0.05"><button id="subtitleOffsetUp" class="step" type="button" aria-label="Higher subtitles">+</button><output id="subtitleOffsetValue" for="subtitleOffset" aria-hidden="true"></output></div></div>
-    <div class="item"><label for="display"><span>Show</span><span class="sub" id="displayHint"></span></label><select id="display" class="inline"><option value="both">Translation and original</option><option value="translation">Translation only</option><option value="original">Original only</option></select></div>
+    <div class="item"><label for="display">Show</label><select id="display" class="inline"><option value="both">Translation and original</option><option value="translation">Translation only</option><option value="original">Original only (translates nothing)</option></select></div>
     <div class="item"><label for="fontFamily">Font</label><select id="fontFamily" class="inline"></select></div>
     <div class="item"><label for="fontWeight">Weight</label><select id="fontWeight" class="inline"></select></div>
-    <div class="item"><p class="label" id="translationColorName">Translation color</p><div id="translationColor" class="dots" role="radiogroup" aria-labelledby="translationColorName"></div><button id="translationColorMore" type="button" class="more" title="More colors" aria-label="Translation color: more colors" aria-expanded="false" aria-controls="translationColorPalette"></button></div>
-    <div id="translationColorPalette" class="palette" role="group" aria-label="Translation color: more colors" hidden><div class="swatches"></div><div class="any"><span id="translationColorAnyName">Any other color</span><input id="translationColorAny" type="color" aria-labelledby="translationColorAnyName"></div></div>
-    <div class="item"><p class="label" id="originalColorName">Original color</p><div id="originalColor" class="dots" role="radiogroup" aria-labelledby="originalColorName"></div><button id="originalColorMore" type="button" class="more" title="More colors" aria-label="Original color: more colors" aria-expanded="false" aria-controls="originalColorPalette"></button></div>
-    <div id="originalColorPalette" class="palette" role="group" aria-label="Original color: more colors" hidden><div class="swatches"></div><div class="any"><span id="originalColorAnyName">Any other color</span><input id="originalColorAny" type="color" aria-labelledby="originalColorAnyName"></div></div>
+    <div class="item"><p class="label" id="translationColorName">Translation color</p><div id="translationColor" class="dots" role="radiogroup" aria-labelledby="translationColorName"></div><button id="translationColorMore" type="button" class="more" title="More colors" aria-label="Translation color: more colors" aria-expanded="false" aria-controls="translationColorPalette"></button><div id="translationColorPalette" class="palette" role="group" aria-label="Translation color: more colors" hidden><div class="swatches"></div><div class="any"><span id="translationColorAnyName">Any other color</span><input id="translationColorAny" type="color" aria-labelledby="translationColorAnyName"></div></div></div>
+    <div class="item"><p class="label" id="originalColorName">Original color</p><div id="originalColor" class="dots" role="radiogroup" aria-labelledby="originalColorName"></div><button id="originalColorMore" type="button" class="more" title="More colors" aria-label="Original color: more colors" aria-expanded="false" aria-controls="originalColorPalette"></button><div id="originalColorPalette" class="palette" role="group" aria-label="Original color: more colors" hidden><div class="swatches"></div><div class="any"><span id="originalColorAnyName">Any other color</span><input id="originalColorAny" type="color" aria-labelledby="originalColorAnyName"></div></div></div>
     <div class="item"><label for="textEdge">Text edge</label><select id="textEdge" class="inline"></select></div>
     <div class="item"><label for="background">Background</label><select id="background" class="inline"></select></div>
     <div class="item check" id="blurRow"><input id="blurTranslation" type="checkbox" role="switch"><label for="blurTranslation"><span>Hide the translation until I point at it</span><span class="sub">For listening practice. On a video, H shows or hides it too.</span></label></div>
-    <div class="answer"><p id="subtitlesResult" class="feedback" role="status" aria-live="polite"></p><button id="resetLook" type="button" class="link" hidden>Reset look</button></div>
+    <div class="answer"><button id="resetLook" type="button" class="link" hidden>Reset look</button></div>
     </div></div>
   </section>
 
@@ -98,7 +96,6 @@
     <h2 id="sitesHeading">Sites</h2>
     <p class="intro">Subtitles start by themselves on the sites you tick.</p>
     <div id="sites"></div>
-    <p id="sitesResult" class="feedback" role="status" aria-live="polite"></p>
   </section>
 
   <div class="split pair">
@@ -107,7 +104,6 @@
     <p class="intro">What the <svg class="glyph" viewBox="0 0 20 20" role="img" aria-label="download"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg> button in the popup saves. With both off, you get the original as plain paragraphs.</p>
     <div class="item check"><input id="exportTimestamps" type="checkbox" role="switch"><label for="exportTimestamps">Start and end time of each line</label></div>
     <div class="item check"><input id="exportTranslation" type="checkbox" role="switch"><label for="exportTranslation">Translation under each original line</label></div>
-    <p id="exportResult" class="feedback" role="status" aria-live="polite"></p>
   </section>
 
   <section aria-labelledby="databaseHeading">
@@ -115,12 +111,12 @@
     <p class="intro">A video you open again is not translated, or charged for, twice. A folder of your own has no limit and stays when you clear the browser.</p>
     <div class="item"><p class="label"><span>Saved in</span><span class="sub" id="cacheFolderStatus">Checking…</span></p><span class="item-actions"><button id="browserStorage" type="button" class="link" hidden>Save in this browser instead</button><button id="reconnectFolder" type="button" class="primary" hidden>Reconnect</button><button id="chooseFolder" type="button" class="secondary">Choose folder…</button></span></div>
     <div class="item"><p class="label"><span>Saved so far</span><span class="sub" id="cacheBytes">Checking…</span></p><button id="clear" type="button" class="secondary" aria-haspopup="dialog">Clear…</button></div>
-    <p id="databaseResult" class="feedback" role="status" aria-live="polite"></p>
   </section>
   </div>
 </main>
 <footer><a href="https://github.com/jinzhou5042x/smart-subtitles#readme" target="_blank" rel="noopener">User guide</a><a href="legal.html" target="_blank">Terms &amp; privacy</a><a href="https://github.com/jinzhou5042x/smart-subtitles/issues" target="_blank" rel="noopener">Report an issue</a><span id="version" class="version"></span></footer>
 </div>
+<p id="note" class="feedback" role="status" aria-live="polite"></p>
 <dialog id="clearDialog" aria-labelledby="clearTitle" aria-describedby="clearText"><h2 id="clearTitle">Clear saved translations?</h2><p id="clearText"></p><div class="actions"><button id="cancelClear" type="button" class="secondary">Keep</button><button id="confirmClear" type="button" class="primary destructive">Clear</button></div></dialog>
 <script src="overlay.js"></script>
 <script type="module" src="settings.js"></script>

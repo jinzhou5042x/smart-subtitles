@@ -39,8 +39,8 @@ const inspect = () => {
     if (a.contains(b) || b.contains(a)) continue;
     // The strip of sections stays over the page while it scrolls.
     if ([a, b].some(e => { return [e.closest('nav'), e.closest('.top')].some(bar => bar && getComputedStyle(bar).position === 'sticky'); })) continue;
-    // A floating note (the popup's message) lies over the page on purpose.
-    if (getComputedStyle(a).position === 'fixed' || getComputedStyle(b).position === 'fixed') continue;
+    // What floats (a note, the palette, the keys, the popup's question) lies over the page on purpose.
+    const over = e => e.closest('#note,#toast,.palette,.keys dl,.confirm'); if (over(a) !== over(b)) continue;
     // Inline text of one paragraph wraps around its other inline parts: compare line boxes.
     const inline = e => getComputedStyle(e).display === 'inline';
     if (inline(a) && inline(b)) {
@@ -86,8 +86,8 @@ for (const width of [1920, 1400, 1100, 900, 420, 320]) await Promise.all(['light
   const rows = await page.locator('[data-provider]').all();
   for (const [n, row] of rows.entries()) {
     await row.click(); await page.waitForTimeout(150);
-    const open = await page.locator('[aria-expanded=true]').count();
-    if (open > 1) report.push([`settings-${scheme}-${width}`, [`${open} entries open at once after opening entry ${n}`]]);
+    const open = await page.locator('[aria-current].option').count();
+    if (open > 1) report.push([`settings-${scheme}-${width}`, [`${open} entries chosen at once after choosing entry ${n}`]]);
     // Show every optional piece of the detail, as a saved key, errors and hints would.
     await page.evaluate(() => {
       const d = document.getElementById('detail'); if (!d) return;
@@ -108,6 +108,37 @@ for (const scheme of ['light', 'dark']) {
   await check(page, `popup-${scheme}-everything`);
   await page.close();
 }
+// Nothing moves when a control is used: every one on the page is clicked or changed, and all that stands on the page
+// (not what floats over it, nor the chosen translator's own setup) must be where it was.
+const places = () => {
+  const floats = e => { for (let x = e; x && x !== document.body; x = x.parentElement) if (['fixed', 'absolute'].includes(getComputedStyle(x).position) && x.id !== 'smart-subtitles') return true; return false; };
+  globalThis.probes ||= new WeakMap(); globalThis.probed ||= 0;
+  return [...document.querySelectorAll('main,section,h2,h3,p,label,button,select,input,figure,.item,.site,footer,#card')].filter(e => e.offsetParent && !e.closest('#detail,#preview,#smart-subtitles,dialog') && !floats(e))
+    .map(e => { if (!probes.has(e)) probes.set(e, ++probed); const r = e.getBoundingClientRect(); return [probes.get(e), `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${e.className} "${(e.innerText || '').trim().slice(0, 24)}"`, Math.round(r.top + scrollY), Math.round(r.left), Math.round(r.height)]; });
+};
+await Promise.all([['settings', 1440], ['settings', 1100], ['settings', 420], ['popup', 360]].map(async ([name, width], n) => {
+  // A moment apart, so one page's changes are not taken for another's.
+  await new Promise(r => setTimeout(r, n * 60));
+  const page = await context.newPage(), problems = [], waits = 220;
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.setViewportSize({ width, height: 900 });
+  await page.goto(`chrome-extension://${id}/${name}.html`); await page.waitForTimeout(900);
+  // Left out: what opens another window, tab or dialog.
+  const controls = await page.evaluate(() => [...document.querySelectorAll('button,select,input')].filter(e => e.offsetParent && !e.disabled && !e.closest('#detail,.palette') && !e.matches('#chooseFolder,#browserStorage,#clear,#settings,#export,#report')).map((e, i) => { e.dataset.probe = i; return `${e.tagName.toLowerCase()}#${e.id || e.dataset.provider || e.value}`; }));
+  for (const [i, label] of controls.entries()) for (let turn = 0; turn < 2; turn++) {
+    const before = await page.evaluate(places);
+    await page.evaluate(([i, turn]) => {
+      const e = document.querySelector(`[data-probe="${i}"]`);
+      if (e.tagName === 'SELECT') { e.selectedIndex = turn ? 0 : e.options.length - 1; e.dispatchEvent(new Event('change', { bubbles: true })); }
+      else if (e.type === 'range') { e.value = turn ? e.min : e.max; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }
+      else e.click();
+    }, [i, turn]);
+    await page.waitForTimeout(waits);
+    // Compared by element: one may come or go in a place kept for it, but none may move or change its height.
+    const after = new Map((await page.evaluate(places)).map(e => [e[0], e])), moved = before.find(b => after.has(b[0]) && String(b.slice(2)) !== String(after.get(b[0]).slice(2)));
+    if (moved) problems.push(`${label} moved ${moved[1]}: ${moved.slice(2)} → ${after.get(moved[0]).slice(2)}`);
+  }
+  report.push([`${name}-${width}-nothing-moves (${controls.length} controls)`, problems]); await page.close();
+}));
 await context.close();
 let failed = 0;
 for (const [label, problems] of report) if (problems.length) { failed++; console.log(`\n${label}`); for (const p of problems) console.log('  ' + p); }

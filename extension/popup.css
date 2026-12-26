@@ -34,7 +34,8 @@ header .switch{margin-left:6px}
 
 /* Status card: a dot in the tone's colour leads the status; detail, progress and action line up
    with the status's text. */
-.card{margin:0 -16px;padding:14px 16px;border-bottom:1px solid var(--line)}
+/* Tall enough for a status, two rows of detail and an action: what it says changes, its height does not. */
+.card{position:relative;margin:0 -16px;padding:14px 16px;min-height:142px;border-bottom:1px solid var(--line)}
 .card[data-tone=error]{background:var(--danger-soft)}
 #status{display:flex;align-items:baseline;gap:9px;font:500 18px/1.25 var(--read);letter-spacing:-.005em;overflow-wrap:anywhere}
 #status:before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--accent);transform:translateY(-2px)}
@@ -57,9 +58,8 @@ button,.button{display:inline-block;font:inherit;font-size:13px;font-weight:500;
 .secondary:hover:not(:disabled){border-color:var(--fg)}
 button:active:not(:disabled),.button:active{transform:translateY(1px)}
 button:disabled{opacity:.6;cursor:default}
-/* While it asks, the card shows only its status and the question, so the popup stays within 600 px. */
-.card:has(.confirm:not([hidden])) :is(#track,#detail,.card-action){display:none}
-.confirm{margin:10px 0 0 16px;padding-top:10px;border-top:1px solid var(--line)}
+/* The question lies over the card, in its place. */
+.confirm{position:absolute;inset:0;z-index:1;padding:14px 16px 14px 32px;background:var(--surface)}
 .confirm p{font-size:12.5px;line-height:1.5;color:var(--muted)}
 .confirm-actions{display:flex;gap:8px;margin-top:10px}
 
@@ -103,12 +103,13 @@ button.step:disabled{opacity:.35}
 output{flex:none;text-align:right;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 
 /* The keys on the video, folded until asked for. */
-.keys{padding:0 0 6px;font-size:12px;color:var(--muted)}
+/* Open, they lie over the rows above. */
+.keys{position:relative;padding:0 0 6px;font-size:12px;color:var(--muted)}
 .keys summary{display:flex;align-items:center;min-height:40px;cursor:pointer;color:var(--fg);font-size:14px;list-style:none}
 .keys summary::-webkit-details-marker{display:none}
 .keys summary:after{content:"";width:9px;height:6px;margin-left:auto;margin-right:2px;background:url(chevron.svg) no-repeat center/contain;transition:transform .18s}
 .keys[open] summary:after{transform:rotate(180deg)}
-.keys dl{display:grid;gap:7px;margin:0 0 4px}
+.keys dl{position:absolute;z-index:2;bottom:calc(100% - 4px);left:-4px;right:-4px;display:grid;gap:9px;margin:0;padding:14px;border-radius:4px;background:var(--elevated);box-shadow:0 0 0 1px var(--line),var(--popover)}
 .keys dl div{display:grid;grid-template-columns:100px 1fr;gap:8px;align-items:baseline}
 .keys dt{display:flex;gap:3px;white-space:nowrap}.keys dd{margin:0;line-height:1.45}
 kbd{display:inline-block;min-width:19px;padding:0 5px;font:500 10.5px/17px var(--ui);text-align:center;color:var(--fg);background:var(--surface);border-radius:3px;box-shadow:inset 0 0 0 1px var(--mark)}

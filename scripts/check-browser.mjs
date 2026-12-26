@@ -124,38 +124,36 @@ try {
       for (let i = 0; i < 50 && await stored() !== value; i++) await page.waitForTimeout(100); assert.equal(await stored(), value);
       await page.evaluate(key => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { [key]: 'constructor' } }), key); assert.equal(await stored(), value);
     }
+    await page.locator('#subtitlesHeading').click(); await page.locator('#translationColorPalette').waitFor({ state: 'hidden' });   // a click elsewhere puts it away
     await page.locator('#resetLook').click(); await page.locator('#resetLook', { hasText: 'Undo' }).waitFor(); assert.equal(await page.locator('#fontFamily').inputValue(), 'standard');
-    await page.locator('#translationColorPalette [title="Deep blue"]').click(); await page.locator('#subtitlesResult', { hasText: 'hard to read' }).waitFor();
-    const blue = await saved(); await page.locator('#resetLook').click(); await until('white'); await page.locator('#resetLook', { hasText: 'Undo' }).click(); await until(blue);
-    await page.locator('#resetLook', { hasText: 'Reset look' }).click(); await until('white'); await page.locator('#translationColorMore').focus();
+    await page.locator('#translationColorMore').click(); await page.locator('#translationColorPalette [title="Deep blue"]').click(); await page.locator('#note', { hasText: 'hard to read' }).waitFor();
+    const blue = await saved(); await page.locator('#subtitlesHeading').click(); await page.locator('#resetLook').click(); await until('white'); await page.locator('#resetLook', { hasText: 'Undo' }).click(); await until(blue);
+    await page.locator('#resetLook', { hasText: 'Reset look' }).click(); await until('white'); await page.locator('#translationColorMore').click();
     await page.locator('#translationColorPalette .swatches [tabindex="0"]').focus(); await page.keyboard.press('ArrowRight'); assert.equal(await page.evaluate(() => document.activeElement.title), 'Gray, 93% light');
     await page.keyboard.press('Escape'); await page.locator('#translationColorPalette').waitFor({ state: 'hidden' });
     await page.evaluate(() => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { translationColor: 'red;}' } })); assert.equal(await saved(), 'white');
     await page.close();
   }
-  // Each translator's setup opens right under its own line, as wide as it; the clicked line stays under the pointer
-  // and the other column does not move. (Gemini's setup once stood under Claude's line.)
+  // Choosing a translator shows its own setup, beside the list or (narrow) under it, and moves nothing on the page.
   {
     const page = await context.newPage();
     for (const width of [1440, 1200, 900, 400]) {
-      await page.setViewportSize({ width, height: 900 }); await page.goto(`chrome-extension://${id}/settings.html`);
-      const providers = await page.locator('.option').evaluateAll(rows => rows.map(r => r.dataset.provider));
+      await page.setViewportSize({ width, height: 900 }); await page.goto(`chrome-extension://${id}/settings.html`); await page.locator('[aria-current].option').waitFor();
+      const places = () => page.evaluate(() => [...document.querySelectorAll('h2,.option,.item,.site')].filter(e => e.offsetParent).map(e => Math.round(e.getBoundingClientRect().top + scrollY)));
+      const before = await places(), providers = await page.locator('.option').evaluateAll(rows => rows.map(r => r.dataset.provider));
       for (const provider of [...providers, ...providers.toReversed()]) {
-        const row = page.locator(`[data-provider=${provider}]`); if (await row.getAttribute('aria-expanded') === 'true') continue;
-        await row.scrollIntoViewIfNeeded(); const before = await row.boundingBox();
-        const beside = () => page.evaluate(x => [...document.querySelectorAll('.option')].filter(r => Math.abs(r.getBoundingClientRect().x - x) > 1).map(r => r.getBoundingClientRect().top + scrollY), before.x);
-        const others = width >= 1100 && await row.evaluate(r => !!r.closest('#apiKinds .column')?.querySelector('[aria-expanded=true]')) ? await beside() : null;
-        await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
-        const now = await page.evaluate(() => { const box = e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }; }, open = document.querySelectorAll('.option[aria-expanded=true]'); return { open: [...open].map(r => r.dataset.provider), row: box(open[0]), detail: box(document.querySelector('#detail')), scrolled: scrollY }; });
-        const at = `${provider} at ${width}`;
-        assert.deepEqual(now.open, [provider], at);
-        assert.ok(Math.abs(now.detail.x - now.row.x) < 1 && Math.abs(now.detail.right - now.row.right) < 1 && Math.abs(now.detail.y - now.row.bottom) < 1, `Setup under its own line: ${at} ${JSON.stringify(now)}`);
-        if (others) assert.deepEqual(await beside(), others, `The other column stays: ${at}`);
+        const row = page.locator(`[data-provider=${provider}]`), name = await row.locator('.name').innerText();
+        await row.click();
+        assert.deepEqual(await page.evaluate(() => [[...document.querySelectorAll('.option[aria-current]')].map(r => r.dataset.provider), document.querySelector('#detailName').textContent]), [[provider], name], `${provider} at ${width}`);
+        assert.deepEqual(await places(), before, `Nothing moves: ${provider} at ${width}`);
+        const box = await page.locator('#detailName').boundingBox(); assert.ok(box.y >= 0 && box.y < 900, `Its setup is in view: ${provider} at ${width}`);
       }
     }
     await page.close();
   }
-  await settings.selectOption('#concurrency', '1'); await settings.locator('#targetResult', { hasText: 'One request at a time.' }).waitFor();
+  // Asked again and again from here: waitForFunction does not wait for an async answer.
+  const saves = async (key, value) => { let now; for (let i = 0; i < 100; i++) { now = await settings.evaluate(async key => (await chrome.storage.local.get('preferences')).preferences?.[key], key); if (now === value) return; await settings.waitForTimeout(100); } assert.equal(now, value, `${key} is saved`); };
+  await settings.selectOption('#concurrency', '1'); await saves('concurrency', 1);
   const page = await context.newPage(); await page.goto(base + '/demo');
   const setPlayback = (time, paused = false, seeking = false) => worker.evaluate(async playback => { const [tab] = await chrome.tabs.query({ url: 'http://127.0.0.1/*' }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [playback], func: playback => { globalThis.__testPlayback = playback; } }); }, { time, paused, seeking });
   const snapshot = () => settings.evaluate(async () => {
@@ -192,7 +190,7 @@ try {
   assert.equal(await settings.locator('#exportTimestamps').isChecked(), false);
   assert.equal(await settings.locator('#exportTranslation').isChecked(), false);
   await settings.locator('#exportTranslation').check();
-  await settings.waitForFunction(() => document.querySelector('#exportResult').textContent.includes('The translation: included'));
+  await saves('exportTranslation', true);
   await settings.reload();
   // The page fills its controls once the saved settings have been read (slow on a loaded computer).
   await settings.waitForFunction(() => document.querySelector('#exportTranslation').checked, null, { timeout: 15000 });
@@ -200,7 +198,7 @@ try {
   assert.equal(held().length, seekCalls, `no requests while the only slot is held (${callList()})`);
   assert.equal(firstAborted, false);
   if (releasedAt) console.log(`Slow runner: the held request was let go after ${HOLD / 1000} s, before the checks around it ended; requests after it were not judged.`);
-  await settings.selectOption('#concurrency', '4'); await settings.locator('#targetResult', { hasText: 'Up to 4 requests at once.' }).waitFor();
+  await settings.selectOption('#concurrency', '4'); await saves('concurrency', 4);
   releaseFirst();
   // A paid translator goes 10 minutes ahead of where the viewer is: at 0:05 to 10:05, at 10:00
   // to 20:00 (3 minutes back), at 20:00 to the end. The whole track is then translated.
@@ -362,7 +360,7 @@ try {
   await speedKey('r', 1); // saved 1× must still override a different player rate
   await page.keyboard.press('='); await page.keyboard.press('='); await page.keyboard.press('='); await rateIs(1.15);
   // The keys save one after another; a setting saved before the last of them lands would be overwritten by it.
-  await settings.waitForFunction(async () => (await chrome.storage.local.get('preferences')).preferences?.playbackRate === 1.15);
+  await saves('playbackRate', 1.15);
   assert.equal(await saved(2), 2); await rateIs(2); await speedKey('=', 2); await speedKey('-', 1.95);
   assert.equal(await saved(0.5), 0.5); await rateIs(0.5); await speedKey('-', 0.5); await speedKey('=', 0.55);
   await speedKey('r', 1);
@@ -440,7 +438,7 @@ try {
   assert.equal(fileSystemSupport, 'function', 'folder selection is available in the full Settings tab');
   await settings.evaluate(() => { window.showDirectoryPicker = async () => navigator.storage.getDirectory(); });
   await settings.locator('#chooseFolder').click();
-  await settings.getByText('Folder connected. Translations are saved there from now on.', { exact: true }).waitFor();
+  await settings.locator('#cacheFolderStatus', { hasText: 'older' }).waitFor();
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600);
   const diskData = () => settings.evaluate(async () => {
     const { cacheFolder } = await import('./cache.js');
@@ -518,7 +516,7 @@ try {
   await settings.reload(); await settings.getByText('31,100 lines', { exact: false }).waitFor();
   await settings.locator('#clear').click(); await settings.locator('#cancelClear').click();
   assert.equal((await settings.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'cacheStats' })).data)).count, 31100);
-  await settings.locator('#clear').click(); await settings.locator('#confirmClear').click(); await settings.getByText('Saved translations cleared.', { exact: true }).waitFor();
+  await settings.locator('#clear').click(); await settings.locator('#confirmClear').click(); await settings.locator('#cacheBytes', { hasText: 'None yet' }).waitFor();
   await waitForCall(before + 1);
   await settings.evaluate(async () => {
     const { cacheFolder } = await import('./cache.js');
@@ -590,15 +588,15 @@ try {
   await arrowTo(popup, 'provider', 'builtin'); await popup.getByRole('button', { name: 'Set up OpenAI' }).waitFor({ state: 'hidden' });
   await arrowTo(settings, 'target', 'af'); await arrowTo(settings, 'target', 'fr');
   assert.equal((await preferences()).target, targetBefore, 'a language passed over is not saved');
-  await settings.locator('#targetResult', { hasText: 'Translating into French.' }).waitFor(); assert.equal((await preferences()).target, 'fr');
+  await saves('target', 'fr'); assert.equal((await preferences()).target, 'fr');
   // An open list: what is picked in it with the keyboard counts at once, and Escape closes the list alone.
   await settings.bringToFront(); await settings.locator('[data-provider=gemini]').click();
   await settings.locator('#modelChoice').click(); assert.equal(await settings.locator('#modelChoice').evaluate(e => e.matches(':open')), true, 'the list opens');
   await settings.keyboard.press('Escape'); await settings.waitForTimeout(150);
-  assert.deepEqual(await settings.evaluate(() => [document.getElementById('modelChoice').matches(':open'), document.querySelector('[data-provider=gemini]').getAttribute('aria-expanded')]), [false, 'true'], 'Escape closes the list, not the setup');
+  assert.deepEqual(await settings.evaluate(() => [document.getElementById('modelChoice').matches(':open'), document.querySelector('[data-provider=gemini]').getAttribute('aria-current')]), [false, 'true'], 'Escape closes the list alone');
   await settings.locator('#fontWeight').click(); await settings.keyboard.press('ArrowDown'); await settings.keyboard.press('Enter');
   assert.equal(await settings.locator('#fontWeight').getAttribute('data-pending'), null, 'a choice in an open list does not wait');
-  await settings.waitForFunction(async () => (await chrome.storage.local.get('preferences')).preferences.fontWeight === 'bold');
+  await saves('fontWeight', 'bold');
   await settings.selectOption('#fontWeight', 'semibold');
   // Asking to remove one provider never carries over to the next one's button, nor does its Thinking level.
   await settings.evaluate(() => { const r = document.getElementById('remove'); r.closest('.saved').hidden = false; });

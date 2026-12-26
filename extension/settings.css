@@ -3,8 +3,6 @@
    preview is the one sheet of paper on the page.
    Text is at least 4.5:1 on its background, the edges of fields at least 3:1. */
 @import url(quill.css);
-/* settings.js keeps the clicked line in place itself. */
-html{overflow-anchor:none}
 :root{--gutter:clamp(20px,4vw,44px);--page:min(100% - 2*var(--gutter),max(80vw,1100px),1680px);scroll-padding-top:92px}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -58,7 +56,7 @@ body:not([data-ready]) .shell main>:not(#pageError){visibility:hidden;opacity:0}
 
 /* A setting: its name on the left, its control on the right; a strong rule over a group, hairlines between. */
 .item{display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:54px;padding:9px 0;border-top:1px solid var(--line)}
-.item:first-child,.split>.item,.intro+.item,.column>:first-child{border-top-color:var(--rule)!important}
+.item:first-child,.split>.item,.intro+.item,.group>:first-child{border-top-color:var(--rule)!important}
 .item>label,.item .label{display:flex;flex-direction:column;min-width:0;flex:1}
 .item-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
 .item:has(>.item-actions){flex-wrap:wrap;gap:8px 24px}
@@ -87,7 +85,9 @@ input[type=checkbox]:checked:after{content:"";width:9px;height:5px;margin-top:-3
 .more{flex:none;width:26px;height:26px;margin-left:-14px;padding:0;border:1px solid var(--mark);border-radius:50%;background:conic-gradient(#ff6b6b,#ffd84d,#7be08a,#5cc8ff,#a78bfa,#ff7ac6,#ff6b6b)}
 .more[data-on=true]{background:radial-gradient(circle,var(--dot) 0 7.5px,var(--bg) 8px 9px,transparent 9.5px),conic-gradient(#ff6b6b,#ffd84d,#7be08a,#5cc8ff,#a78bfa,#ff7ac6,#ff6b6b);outline:2px solid var(--accent);outline-offset:2px}
 .more:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
-.palette{padding:2px 0 18px}
+.item:has(>.palette){position:relative}
+.palette{position:absolute;z-index:2;top:calc(100% - 4px);right:0;width:min(460px,100%);padding:14px;border-radius:4px;background:var(--elevated);box-shadow:0 0 0 1px var(--line),var(--popover)}
+.item[inert]{opacity:.42}
 .swatches{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px}
 .swatches button{height:30px;padding:0;border:1px solid color-mix(in srgb,var(--fg) 18%,transparent);border-radius:3px;background:var(--dot)}
 .swatches button:hover{outline:2px solid var(--fg);outline-offset:0}
@@ -97,14 +97,14 @@ input[type=checkbox]:checked:after{content:"";width:9px;height:5px;margin-top:-3
 .any input[type=color]{width:120px;height:34px;padding:4px;cursor:pointer}
 .dot[data-color=white]{--dot:#fff}.dot[data-color=yellow]{--dot:#ffe14d}.dot[data-color=cyan]{--dot:#7fe3ff}.dot[data-color=green]{--dot:#9df08a}.dot[data-color=gray]{--dot:#c9ced6}
 
-/* Translators: a line each. The dot marks the one in use; the line opens its setup. */
-.kind{margin-top:36px}
+/* Translators: the list, a line each, and beside it the setup of the one chosen, which has the list's height to itself:
+   choosing another moves nothing. The dot marks the one in use. */
+.translators{display:grid;gap:36px;margin-top:36px}
+.kind+.kind,#apiKinds{margin-top:36px}
 .kind-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;padding-bottom:9px;font:500 21px/1.25 var(--read);letter-spacing:-.005em}
 .kind-blurb{letter-spacing:0}
 .option{display:flex;align-items:flex-start;gap:12px;width:100%;min-height:46px;padding:11px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left}
-.column>:last-child{border-bottom:1px solid var(--line)}
-/* One under the other, two columns share the line between them. */
-.column:not(:last-child)>:last-child{border-bottom:0}
+.group>:last-child{border-bottom:1px solid var(--line)}
 /* The wash reaches a little past the words, so it never starts at a letter's edge. */
 .option:hover{background:var(--hover);box-shadow:-8px 0 var(--hover),8px 0 var(--hover)}
 .option:active{background:var(--pressed);box-shadow:-8px 0 var(--pressed),8px 0 var(--pressed)}
@@ -113,18 +113,20 @@ input[type=checkbox]:checked:after{content:"";width:9px;height:5px;margin-top:-3
 .option[data-active=true] .radio{border:4.5px solid var(--accent)}
 .option .label{flex:1;min-width:0;display:grid;grid-template-columns:minmax(104px,max-content) minmax(0,1fr);gap:12px;align-items:baseline}
 .option .name,.option .sub{white-space:normal}
-.option[data-active=true] .name,.option[aria-expanded=true] .name{font-weight:500}
+.option[data-active=true] .name{font-weight:500}
 .price{flex:none;font-variant-numeric:tabular-nums;color:var(--muted)}
 .price:empty,.state:empty{display:none}
 .state{display:flex;min-height:22px;align-items:center;gap:5px;flex:none;font-size:13px;color:var(--muted)}
 .state svg{width:13px;height:13px}
 .state[data-tone=active]{color:var(--accent-text);font-weight:500}
 .state[data-tone=warn]{color:var(--warn);font-weight:500}
-.chevron{flex:none;width:12px;height:12px;margin-top:5px;color:var(--faint);transform:rotate(-90deg);transition:transform .22s var(--ease)}
-.option[aria-expanded=true] .chevron{transform:none}
+.option[aria-current],.option[aria-current]:hover{background:var(--hover);box-shadow:-8px 0 var(--hover),8px 0 var(--hover)}
+.chevron{flex:none;width:12px;height:12px;margin-top:5px;color:var(--faint)}
+.option[aria-current] .chevron{color:var(--accent)}
 
-.detail{display:flow-root;padding:8px 0 28px 26px;animation:unfold .26s var(--ease)}
-.detail>*{max-width:560px}
+/* Below the list the setup keeps the height of the tallest one. */
+.detail{min-height:560px}
+#detailName{margin-bottom:14px;border-bottom:1px solid var(--rule)}
 .blurb+.blurb:not(:empty){margin-top:6px}
 .blurb,.note{overflow-wrap:anywhere}
 .note{color:var(--muted)}
@@ -190,20 +192,16 @@ button[aria-busy=true]{position:relative;color:transparent!important}
 button[aria-busy=true]:after{content:"";position:absolute;inset:0;margin:auto;width:12px;height:12px;border-radius:50%;border:2px solid var(--bg);border-right-color:transparent;animation:spin .7s linear infinite}
 .secondary[aria-busy=true]:after,.link[aria-busy=true]:after{border-color:var(--fg);border-right-color:transparent}
 
-/* What an action did, right below it. */
+/* What an action did. In a setup it stands at its end; #note lies over the foot of the page. */
 .feedback{margin-top:12px;overflow-wrap:anywhere}
 .feedback:empty{display:none}
-/* The answer to a new language has its line kept, so what is below does not move. */
-#targetResult{display:block;min-height:22px;margin:4px 0 -14px}
+#note{position:fixed;z-index:4;left:50%;bottom:24px;transform:translateX(-50%);width:max-content;max-width:min(520px,100vw - 32px);padding:10px 16px;border-radius:3px;font-size:14px;line-height:1.45;background:var(--elevated);box-shadow:var(--paper-shadow),var(--popover)}
 .feedback[data-tone=busy]{color:var(--muted)}
 .feedback[data-tone=success]{color:var(--success)}
 .feedback[data-tone=error]{color:var(--danger)}
 .feedback-link{margin-top:4px;font-size:13px}
 .secure{margin-top:2px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
-/* Its line is kept, so an answer moves nothing below; the way back to the defaults stands at its end. */
-.answer{display:flex;align-items:baseline;justify-content:space-between;gap:16px;min-height:34px;margin-top:4px}
-.answer .feedback{display:block;margin-top:0}
-.answer .link{flex:none}
+.answer{display:flex;justify-content:flex-end;min-height:34px;margin-top:10px}
 #cacheBytes{font-variant-numeric:tabular-nums}
 
 /* The preview: the overlay's own lines on a picture with light and dark parts, on a sheet of paper with a second
@@ -267,7 +265,6 @@ dialog .actions{justify-content:flex-end;margin-top:24px}
 .eyebrow{display:none}
 
 @keyframes pulse{50%{opacity:.3}}
-@keyframes unfold{from{opacity:0}}
 @keyframes spin{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 /* The system's own high-contrast colors replace backgrounds: what is drawn with them gets an edge. */
@@ -284,10 +281,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}
 @media(min-width:1100px){
   .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 48px;max-width:none}
   .steps li+li{margin-top:0}
-  .column:not(:last-child)>:last-child{border-bottom:1px solid var(--line)}
-  /* As wide as its column: its boxes end where the lines do. */
-  #apiKinds .detail>*{max-width:none}
-  #apiKinds .group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(40px,4vw,88px);align-items:start}
+  .translators{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(48px,4vw,88px)}
+  .detail{position:sticky;top:92px;align-self:start;min-height:0}
 }
 @media(min-width:1320px){
   .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 clamp(48px,4vw,88px);align-items:start}
@@ -316,7 +311,6 @@ dialog .actions{justify-content:flex-end;margin-top:24px}
   .item:has(>.dots)>.label{flex-basis:100%}
   .more{margin-left:-6px}
   .option .label{grid-template-columns:1fr;gap:0}
-  .detail{padding-left:0}
   .field{grid-template-columns:minmax(0,1fr)}
   .field>label{padding:0}
   .field>.hint{grid-column:1}

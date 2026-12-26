@@ -30,24 +30,23 @@ function fillSelect(select, items) {
 }
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
 const svg = path => { const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); icon.setAttribute('viewBox', '0 0 16 16'); icon.setAttribute('aria-hidden', 'true'); icon.innerHTML = `<path d="${path}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`; return icon; };
-// One grouped list per kind, one row per provider; the open row's setup unfolds beneath it.
+// One grouped list per kind, one row per provider; the chosen row's setup stands beside the list.
 const rows = [];
 for (const [kind, { name, blurb }] of Object.entries(KINDS)) {
   const items = providersOf(kind).map(id => {
-    const chevron = svg('M3.5 6L8 10.5 12.5 6'); chevron.classList.add('chevron');
+    const chevron = svg('M6 3.5L10.5 8 6 12.5'); chevron.classList.add('chevron');
     // The dot marks the translator in use; the row itself only opens its setup.
     const row = element('button', { type: 'button', className: 'option' }, element('span', { className: 'radio', ariaHidden: 'true' }), element('span', { className: 'label' }, element('span', { className: 'name' }, PROVIDERS[id].short), element('span', { className: 'sub' })), element('span', { className: 'price' }), element('span', { className: 'state' }), chevron);
-    row.dataset.provider = id; row.setAttribute('aria-controls', 'detail'); row.onclick = () => show(opened === id ? null : id, { focus: true });
+    row.dataset.provider = id; row.setAttribute('aria-controls', 'detail'); row.onclick = () => show(id, { focus: true });
     rows.push(row); return row;
   });
   const heading = element('h3', { className: 'kind-name', id: `kind-${kind}` }, name, element('span', { className: 'kind-blurb' }, blurb));
-  // The keys stand in two columns of their own: a setup opens in its own column, under its own line, and moves nothing beside it.
-  const half = Math.ceil(items.length / 2), columns = kind === 'api' ? [items.slice(0, half), items.slice(half)] : [items];
-  const group = element('div', { className: 'group', role: 'group' }, ...columns.map(column => element('div', { className: 'column' }, ...column))); group.setAttribute('aria-labelledby', heading.id);
+  const group = element('div', { className: 'group', role: 'group' }, ...items); group.setAttribute('aria-labelledby', heading.id);
   $(kind === 'api' ? 'apiKinds' : 'kinds').append(element('div', { className: 'kind' }, heading, group));
 }
 
-// Every action answers where it was taken: busy while it runs, then what happened.
+// A control that shows its own new state says nothing more. A provider's setup answers in its own place; anything else
+// that needs words (a failure, a warning) is a note over the foot of the page, so no answer ever moves what is there.
 // tone: '' (plain), 'busy', 'success' or 'error'.
 function say(text, tone = '', out = $('result')) { out.dataset.tone = text ? tone : ''; out.textContent = text; if (out === $('result') && tone !== 'error') $('usageLimit').hidden = true; }
 const runs = new WeakMap(), clears = new WeakMap(), jobs = new Map();   // jobs: what still runs for each provider
@@ -58,15 +57,15 @@ async function run(action, { button, out = $('result'), busy = '' } = {}) {
   if (button) { hold(button, id); if (out === $('result')) jobs.set(at, { button, id, busy }); }
   try {
     const text = await action();
-    if (mine()) say(text || '', 'success', out);
-    // On a section's own line, what only confirms goes away again.
-    if (out !== $('result')) clears.set(out, setTimeout(() => { if (out.dataset.tone === 'success') say('', '', out); }, 6000));
+    if (mine()) say(text || '', out === $('result') ? 'success' : '', out);
   } catch (e) {
     // Overtaken by a newer change, which says what happened.
     if (e.code === 'cancelled') { if (mine() && out.dataset.tone === 'busy' && jobs.get(at)?.id === id) say('', '', out); }
     else if (mine()) { say(e.message, 'error', out); if (out === $('result')) $('usageLimit').hidden = e.code !== 'subscription_sharing_usage_limit_exceeded'; }
     else if (at) notes[at] = e.message;
   } finally {
+    // The note goes away again, a failure later than a word of advice.
+    if (out !== $('result')) { clearTimeout(clears.get(out)); clears.set(out, setTimeout(() => say('', '', out), out.dataset.tone === 'error' ? 15000 : 6000)); }
     if (jobs.get(at)?.id === id) jobs.delete(at);
     if (button && runs.get(button) === id) {
       release(button);
@@ -135,17 +134,15 @@ const subWithSpend = id => [subOf(id), spendOf(id)].filter(Boolean).join(' · ')
 function render() {
   for (const row of rows) {
     const id = row.dataset.provider, [label, tone] = stateOf(id), state = row.querySelector('.state');
-    row.setAttribute('aria-expanded', String(id === opened));
+    if (id === opened) row.setAttribute('aria-current', 'true'); else row.removeAttribute('aria-current');
     row.dataset.active = String(id === preferences.provider);
     row.querySelector('.sub').textContent = subWithSpend(id); row.querySelector('.sub').title = spendNote(id);
     row.querySelector('.price').textContent = label ? '' : priceOf(id);
     state.dataset.tone = tone; state.replaceChildren(...(tone === 'active' ? [svg('M3.5 8.5l3 3 6-7')] : tone === 'warn' ? [svg('M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8zM8 5v3.4M8 10.9v.1')] : []), label);
   }
   renderChart();
-  $('detail').hidden = !opened;
   if (!opened) return;
-  const row = rows.find(r => r.dataset.provider === opened);
-  if (row.nextElementSibling !== $('detail')) row.after($('detail'));
+  $('detailName').textContent = PROVIDERS[opened].short;
   // What the row has no room for: how Chrome works, who bills, what a free tier means.
   $('detailBlurb').textContent = kindOf(opened) === 'api' ? PROVIDERS[opened].blurb : 'Translates on this computer with Chrome’s built-in translator. The first time, Chrome downloads the language.';
   $('detailBlurb').hidden = kindOf(opened) === 'subscription' || opened === 'custom';
@@ -165,7 +162,7 @@ function render() {
 }
 let settling = null;
 function show(id, { focus = false } = {}) {
-  const changed = opened !== id, row = rows.find(r => r.dataset.provider === (id || opened)), top = row?.getBoundingClientRect().top;
+  const changed = opened !== id;
   if (changed) {
     keepDraft(); say('');
     // The form is shared: a question, a test still running or an answer of the last one does not carry over.
@@ -181,8 +178,8 @@ function show(id, { focus = false } = {}) {
   render(); if (id === 'chatgpt') void refreshAccount();
   // The second click of a double click must not land on a list of the setup that just opened.
   if (focus && changed && id) { $('detail').style.pointerEvents = 'none'; clearTimeout(settling); settling = setTimeout(() => { $('detail').style.pointerEvents = ''; }, 350); }
-  // The line that was clicked stays under the pointer when a setup above it closes.
-  if (focus && row) scrollBy({ top: row.getBoundingClientRect().top - top, behavior: 'instant' });
+  // On a narrow page the setup stands under the list: brought into view.
+  if (focus && $('detail').getBoundingClientRect().top > innerHeight - 200) $('detail').scrollIntoView({ block: 'start' });
   // A key to paste is the next step for a provider without one.
   if (focus && changed && kindOf(id) === 'api' && (!profiles[id]?.keyHint || editingKey) && id !== 'custom') {
     $('key').focus({ preventScroll: true });
@@ -194,11 +191,6 @@ function keepDraft() {
   const draft = { key: $('key').value, model: $('model').value, baseUrl: $('baseUrl').value };
   if (draft.key || draft.model !== (profiles[opened]?.model || PROVIDERS[opened].model || '') || draft.baseUrl !== (profiles[opened]?.baseUrl || PROVIDERS[opened].baseUrl || '')) drafts[opened] = draft; else delete drafts[opened];
 }
-// Esc folds the open provider and returns to its row (what was typed is kept for when it opens again).
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || !opened || document.querySelector('dialog[open]') || e.target.closest?.('select')) return;
-  const row = rows.find(r => r.dataset.provider === opened); show(null); row?.focus();
-});
 $('use').onclick = () => run(async () => {
   const id = opened;
   preferences = await call({ type: 'saveSettings', settings: { provider: id } }); render();
@@ -460,18 +452,14 @@ $('testChatgpt').onclick = () => run(async () => `It works: “Hello.” → “
 onChoose($('target'), () => run(async () => {
   preferences = await call({ type: 'saveSettings', settings: { target: $('target').value } });
   renderPreview();
-  return `Translating into ${$('target').selectedOptions[0].text.split(' — ')[0]}.`;
-}, { out: $('targetResult') }));
+}, { out: $('note') }));
 $('concurrency').onchange = () => run(async () => {
   preferences = await call({ type: 'saveSettings', settings: { concurrency: Number($('concurrency').value) } });
-  return preferences.concurrency === 1 ? 'One request at a time.' : `Up to ${preferences.concurrency} requests at once.`;
-}, { out: $('targetResult') });
-const DISPLAY = { both: ['', 'Showing the translation above the original.'], translation: ['The original shows only until a line is translated.', 'Showing the translation only.'],
-  original: ['Nothing is translated while this is chosen.', 'Showing the original only. Nothing is translated meanwhile.'] };
+}, { out: $('note') });
 $('display').onchange = () => run(async () => {
   preferences = await call({ type: 'saveSettings', settings: { display: $('display').value } });
-  renderSubtitles(); return DISPLAY[preferences.display][1];
-}, { out: $('subtitlesResult') });
+  renderSubtitles();
+}, { out: $('note') });
 // Hide the translation, and the lines' colors: saved at once, shown in the preview.
 // Colors are picked by sight: a dot each, with its name for a screen reader and under the pointer.
 for (const id of ['translationColor', 'originalColor'])
@@ -498,15 +486,16 @@ function renderColor(id) {
 }
 // Every background is dark or none: a dark color is said to be hard to read, not refused.
 const hardToRead = value => { const [r, g, b] = [1, 3, 5].map(i => (parseInt(colorOf(value).slice(i, i + 2), 16) / 255) ** 2.2); return .2126 * r + .7152 * g + .0722 * b < .13; };
-const inColor = value => `in ${describe(value)}.${hardToRead(value) ? ' It may be hard to read on a dark picture.' : ''}`;
+const HARD = 'This color may be hard to read on a dark picture.';
 const openPalette = id => { for (const other of ['translationColor', 'originalColor']) { $(other + 'Palette').hidden = other !== id; $(other + 'More').setAttribute('aria-expanded', String(other === id)); } };
 const saveColor = (id, value) => run(async () => {
   try { preferences = await call({ type: 'saveSettings', settings: { [id]: named(value) } }); } finally { delete lineColors[id]; renderSubtitles(); }
-  return LOOKS[id](preferences[id]);
-}, { out: $('subtitlesResult') });
+  return hardToRead(preferences[id]) ? HARD : '';
+}, { out: $('note') });
 for (const id of ['translationColor', 'originalColor']) {
   const palette = $(id + 'Palette'), grid = palette.querySelector('.swatches'), any = $(id + 'Any');
   grid.append(...SWATCHES.map(([color, name]) => { const swatch = element('button', { type: 'button', value: color, title: name, ariaLabel: name }); swatch.style.setProperty('--dot', color); return swatch; }));
+  document.addEventListener('pointerdown', e => { if (!palette.hidden && !palette.contains(e.target) && !$(id + 'More').contains(e.target)) openPalette(null); });
   $(id + 'More').onclick = () => openPalette(palette.hidden ? id : null);
   grid.onclick = e => { const swatch = e.target.closest('button'); if (swatch) void saveColor(id, swatch.value); };
   // One stop for Tab; the arrow keys walk the palette, Enter or Space picks.
@@ -521,14 +510,10 @@ for (const id of ['translationColor', 'originalColor']) {
 }
 const LISTS = { background: BACKING_NAMES, fontFamily: FONT_NAMES, fontWeight: WEIGHT_NAMES, textEdge: EDGE_NAMES };
 for (const [id, names] of Object.entries(LISTS)) $(id).replaceChildren(...Object.entries(names).map(([value, name]) => choice(name + (value === DEFAULTS[id] ? ' (default)' : ''), value)));
-const LOOKS = { translationColor: v => `Translations ${inColor(v)}`, originalColor: v => `The original ${inColor(v)}`,
-  background: v => v === 'none' ? 'No background behind the lines.' : `${BACKING_NAMES[v]} background behind the lines.`,
-  fontFamily: v => `Font: ${FONT_NAMES[v]}.`, fontWeight: v => `Weight: ${WEIGHT_NAMES[v]}.`, textEdge: v => `Text edge: ${EDGE_NAMES[v].toLowerCase()}.`,
-  blurTranslation: v => v ? 'The translation is blurred until you point at the subtitles.' : 'The translation is always shown.' };
-for (const id of Object.keys(LOOKS)) $(id).onchange = () => run(async () => {
+for (const id of ['translationColor', 'originalColor', 'blurTranslation', ...Object.keys(LISTS)]) $(id).onchange = () => run(async () => {
   const value = id === 'blurTranslation' ? $(id).checked : LISTS[id] ? $(id).value : $(id).querySelector(':checked').value;
-  preferences = await call({ type: 'saveSettings', settings: { [id]: value } }); renderSubtitles(); if (id.endsWith('Color')) renderColor(id); return LOOKS[id](preferences[id]);
-}, { out: $('subtitlesResult') });
+  preferences = await call({ type: 'saveSettings', settings: { [id]: value } }); renderSubtitles(); if (id.endsWith('Color')) renderColor(id);
+}, { out: $('note') });
 // Size, position, font, colors and background back to how they came, with a way back until something else is changed.
 const LOOK_KEYS = ['fontSize', 'subtitleOffset', 'translationColor', 'originalColor', ...Object.keys(LISTS)];
 const lookOf = from => Object.fromEntries(LOOK_KEYS.map(key => [key, from[key] ?? DEFAULTS[key]])), sameLook = (a, b) => LOOK_KEYS.every(key => a[key] === b[key]);
@@ -541,11 +526,10 @@ $('resetLook').onclick = () => run(async () => {
   const undo = lookBefore, before = lookOf(preferences);
   preferences = await call({ type: 'saveSettings', settings: undo || lookOf(DEFAULTS) }); lookBefore = undo ? null : before;
   renderSubtitles(); for (const id of ['translationColor', 'originalColor']) renderColor(id);
-  return undo ? 'Your look is back.' : 'Size, position, font, colors and background are back to the defaults.';
-}, { button: $('resetLook'), out: $('subtitlesResult') });
-bindRange('fontSize', next => { preferences = next; renderReset(); }, e => say(e.message, 'error', $('subtitlesResult')));
-bindRange('subtitleOffset', next => { preferences = next; renderReset(); }, e => say(e.message, 'error', $('subtitlesResult')));
-for (const name of ['fontSize', 'subtitleOffset']) for (const id of [name, name + 'Down', name + 'Up']) $(id).addEventListener(id === name ? 'input' : 'click', () => { say('', '', $('subtitlesResult')); renderPreview(name === 'subtitleOffset' ? Number($(name).value) : undefined); });
+}, { button: $('resetLook'), out: $('note') });
+bindRange('fontSize', next => { preferences = next; renderReset(); }, e => say(e.message, 'error', $('note')));
+bindRange('subtitleOffset', next => { preferences = next; renderReset(); }, e => say(e.message, 'error', $('note')));
+for (const name of ['fontSize', 'subtitleOffset']) for (const id of [name, name + 'Down', name + 'Up']) $(id).addEventListener(id === name ? 'input' : 'click', () => { say('', '', $('note')); renderPreview(name === 'subtitleOffset' ? Number($(name).value) : undefined); });
 // The preview is the overlay itself (overlay.js), drawn on a small picture: the same size rule (pixels
 // on a picture 720 pixels high), fonts, fitting and separators as on the video. The picture contains
 // the overlay (CSS contain), so the overlay's fixed position is relative to it.
@@ -559,7 +543,7 @@ function renderPreview(position = preferences.subtitleOffset || 0) {
   // Dragging the preview's lines moves the subtitles on every video, as dragging them on a video does.
   preview ||= globalThis.SubtitleOverlay.createOverlay({ onMove: subtitleOffset => run(async () => {
     preferences = await call({ type: 'saveSettings', settings: { subtitleOffset } }); renderSubtitles(); return '';
-  }, { out: $('subtitlesResult') }) });
+  }, { out: $('note') }) });
   preview.position = position;
   preview.draw({ parent: screen, rect: { left: 0, top: 0, width: screen.clientWidth, height: screen.clientHeight, right: screen.clientWidth, bottom: screen.clientHeight },
     size, lang: preferences.target || '', lift: 0, veil: !!preferences.blurTranslation,
@@ -577,12 +561,11 @@ function renderSubtitles() {
   for (const id of ['translationColor', 'originalColor']) if (!$(id).contains(document.activeElement)) renderColor(id);
   for (const id of Object.keys(LISTS)) if (document.activeElement !== $(id)) $(id).value = preferences[id] || DEFAULTS[id];
   $('blurTranslation').checked = !!preferences.blurTranslation;
-  // Nothing to hide or color when only the original is shown.
-  $('blurRow').hidden = $('translationColor').closest('.item').hidden = preferences.display === 'original';
-  $('originalColor').closest('.item').hidden = preferences.display === 'translation';
-  for (const id of ['translationColor', 'originalColor']) if ($(id).closest('.item').hidden && !$(id + 'Palette').hidden) openPalette(null);
+  // What the lines shown have no use for keeps its place, dimmed.
+  $('blurRow').inert = $('translationColor').closest('.item').inert = preferences.display === 'original';
+  $('originalColor').closest('.item').inert = preferences.display === 'translation';
+  for (const id of ['translationColor', 'originalColor']) if ($(id).closest('.item').inert && !$(id + 'Palette').hidden) openPalette(null);
   if (document.activeElement !== $('concurrency')) $('concurrency').value = String(preferences.concurrency || 4);
-  $('displayHint').textContent = DISPLAY[preferences.display || 'both'][0];
   renderReset();
   showRange('fontSize', preferences.fontSize); showRange('subtitleOffset', preferences.subtitleOffset || 0);
   renderPreview();
@@ -590,8 +573,7 @@ function renderSubtitles() {
 }
 for (const key of ['exportTimestamps', 'exportTranslation']) $(key).onchange = () => run(async () => {
   preferences = await call({ type: 'saveSettings', settings: { [key]: $(key).checked } });
-  return `${key === 'exportTimestamps' ? 'Times' : 'The translation'}: ${preferences[key] ? 'included' : 'left out'} in text downloads.`;
-}, { out: $('exportResult') });
+}, { out: $('note') });
 
 // Saved translations: in this browser, or in a folder the viewer chose.
 let folderHandle = null, folderConnected = false;
@@ -613,16 +595,16 @@ $('chooseFolder').onclick = () => run(async () => {
   try { handle = await showDirectoryPicker({ id: 'subtitle-database', mode: 'readwrite' }); }
   catch (error) { if (error.name === 'AbortError') return ''; throw error; }
   await setCacheFolder(handle); await call({ type: 'cacheFolderChanged' }); await refreshCache();
-  return had ? 'New folder connected. Translations saved earlier stay in the old folder.' : 'Folder connected. Translations are saved there from now on.';
-}, { button: $('chooseFolder'), out: $('databaseResult'), busy: 'Choosing a folder…' });
+  return had ? 'Translations saved earlier stay in the old folder.' : '';
+}, { button: $('chooseFolder'), out: $('note') });
 $('reconnectFolder').onclick = () => run(async () => {
   if (!folderHandle || await folderHandle.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('Choose Allow in Chrome’s prompt to reconnect the folder.');
-  await call({ type: 'cacheFolderChanged' }); await refreshCache(); return 'Folder reconnected.';
-}, { button: $('reconnectFolder'), out: $('databaseResult'), busy: 'Reconnecting…' });
+  await call({ type: 'cacheFolderChanged' }); await refreshCache();
+}, { button: $('reconnectFolder'), out: $('note') });
 $('browserStorage').onclick = () => run(async () => {
   await setCacheFolder(null); await call({ type: 'cacheFolderChanged' }); await refreshCache();
-  return 'Saving in this browser now. The files in your folder are kept.';
-}, { button: $('browserStorage'), out: $('databaseResult'), busy: 'Switching…' });
+  return 'The files in your folder are kept.';
+}, { button: $('browserStorage'), out: $('note') });
 const megabytes = bytes => bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 1 })} GB` : bytes < 104858 ? 'under 0.1 MB' : `${(bytes / 1048576).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
 async function refreshCache() {
   try {
@@ -639,7 +621,7 @@ $('clear').onclick = () => {
   $('clearDialog').showModal();
 };
 $('cancelClear').onclick = () => $('clearDialog').close();
-$('confirmClear').onclick = () => { $('clearDialog').close(); void run(async () => { await call({ type: 'clearCache' }); await refreshCache(); return 'Saved translations cleared.'; }, { out: $('databaseResult'), busy: 'Clearing…' }).then(() => { if ($('clear').disabled) $('chooseFolder').focus(); }); };
+$('confirmClear').onclick = () => { $('clearDialog').close(); void run(async () => { await call({ type: 'clearCache' }); await refreshCache(); }, { button: $('clear'), out: $('note') }).then(() => { if ($('clear').disabled) $('chooseFolder').focus(); }); };
 
 // Welcome, on the first install (settings.html#welcome): shown that once, gone when the page is reloaded or opened again.
 // The most watched first; the rest in the order sites.js lists them.
@@ -659,8 +641,7 @@ for (const s of services) {
   row.querySelector('input').onchange = e => run(async () => {
     const off = new Set(preferences.offSites || []); if (e.target.checked) off.delete(s.id); else off.add(s.id);
     preferences = await call({ type: 'saveSettings', settings: { offSites: [...off] } }); renderSites();
-    return e.target.checked ? `On for ${s.name}.` : `Off for ${s.name}: its videos are left alone.`;
-  }, { out: $('sitesResult') });
+  }, { out: $('note') });
   $('sites').append(row);
 }
 function renderSites() {
@@ -708,8 +689,8 @@ async function load() {
   if (kindOf(requested) === 'api') { show(requested); invite(requested); }
   // ChatGPT's state can take seconds to come: the page is shown meanwhile.
   if (preferences.provider === 'chatgpt') await refreshAccount(); else void refreshAccount();
-  // Open what was asked for; without a request, the translator in use when it needs the viewer.
-  if (!opened) show(PROVIDERS[requested] ? requested : attention(preferences.provider) ? preferences.provider : null);
+  // What was asked for, else the translator in use.
+  if (!opened) show(PROVIDERS[requested] ? requested : preferences.provider);
   if (kindOf(requested) !== 'api' && opened === requested) invite(requested);
   if (requested === 'database') $('databaseHeading').scrollIntoView({ block: 'start' });
 }

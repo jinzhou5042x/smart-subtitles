@@ -8,8 +8,9 @@ const openSettings = provider => chrome.tabs.create({ url: chrome.runtime.getURL
 const count = n => Number(n || 0).toLocaleString();
 fillLanguages($('target'));
 for (const { name } of Object.values(KINDS)) $('provider').append(Object.assign(document.createElement('optgroup'), { label: name }));
-// The keys list opens below the fold of a full popup: bring it into view.
-$('keys').addEventListener('toggle', () => { if ($('keys').open) $('keys').scrollIntoView({ block: 'nearest' }); });
+// The keys lie over the rows above them: a click elsewhere, or Esc, puts them away.
+document.addEventListener('pointerdown', e => { if (!$('keys').contains(e.target)) $('keys').open = false; });
+$('keys').addEventListener('keydown', e => { if (e.key === 'Escape' && $('keys').open) { e.preventDefault(); $('keys').open = false; } });
 for (const [id, p] of Object.entries(PROVIDERS)) $('provider').children[Object.keys(KINDS).indexOf(p.kind)].append(new Option(p.short, id));
 let current, providerReady = true, ready = {}, exporting = false, clearing = false, info = null, wanted = '';   // wanted: a translator chosen here that is not set up yet
 chrome.storage?.onChanged.addListener((changes, area) => {
@@ -21,8 +22,8 @@ chrome.storage?.onChanged.addListener((changes, area) => {
   Object.assign(current, changed); providerReady = ready[current.provider] !== false; show();
 });
 
-// The answer to a change, in one line under the card: it stays until the next change (or for a few
-// seconds when it only confirms), and a new action replaces it at once.
+// What a control does not show by itself (a failure, a file being prepared), in one line over the foot of the popup, for
+// a few seconds or until the next one.
 let toastTimer;
 function toast(text, tone = '', ms = tone === 'error' ? 8000 : 4000) {
   $('toast').textContent = text; $('toast').dataset.tone = tone;
@@ -126,20 +127,20 @@ function askRetranslate(open) {
 try {
   current = await call({ type: 'settings' }); show();
   $('enabled').onchange = () => save({ enabled: $('enabled').checked });
-  onChoose($('target'), () => save({ target: $('target').value }, () => `Translating into ${$('target').selectedOptions[0].text.split(' — ')[0]}.`));
+  onChoose($('target'), () => save({ target: $('target').value }));
   onChoose($('provider'), async byKey => {
     const provider = $('provider').value; wanted = '';
     if (provider === current.provider) { await refresh(); return; }
     try {
       // A translator that is not set up yet opens its setup (the popup closes); the choice stays as
       // it was until it is ready.
-      if (await call({ type: 'providerReady', provider })) await save({ provider }, () => `Now translating with ${PROVIDERS[provider].short}.`);
+      if (await call({ type: 'providerReady', provider })) await save({ provider });
       else if (byKey) { wanted = provider; await refresh(); }
       else { $('provider').value = current.provider; await openSettings(provider); }
     } catch (error) { $('provider').value = current.provider; toast(error.message, 'error'); }
   });
-  $('pauseAfterLine').onchange = () => save({ pauseAfterLine: $('pauseAfterLine').checked }, s => s.pauseAfterLine ? 'The video pauses after each line. Space or Enter plays the next one.' : 'The video plays on after each line.');
-  $('repeatLine').onchange = () => save({ repeatLine: Number($('repeatLine').value) }, s => ({ 0: 'Each line plays again until you press D (next line) or A (previous line).', 1: 'Each line plays once.' })[s.repeatLine] || `Each line plays ${s.repeatLine} times.`);
+  $('pauseAfterLine').onchange = () => save({ pauseAfterLine: $('pauseAfterLine').checked });
+  $('repeatLine').onchange = () => save({ repeatLine: Number($('repeatLine').value) });
   for (const name of ['fontSize', 'playbackRate']) {
     bindRange(name, next => { current = next; }, e => toast(e.message, 'error'));
     // Moving a slider answers on the video itself; an earlier answer here no longer applies.
