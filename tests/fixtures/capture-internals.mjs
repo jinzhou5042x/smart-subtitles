@@ -31,6 +31,6 @@ export async function captureInternals({ files = {}, page = 'https://www.hulu.co
   const source = (await read('capture.js')).replace(/\}\)\(\);\s*$/, `globalThis.__captureInternals = { ${INTERNALS.join(', ')} };\n})();`);
   if (!source.includes('__captureInternals')) throw new Error('capture.js no longer ends as expected');
   vm.runInContext(source, context, { filename: 'capture.js' });
-  for (const fn of listeners.get('message') || []) fn({ source: window, origin, data: { type: 'smart-subtitles-active', enabled: true } });
+  for (const fn of listeners.get('message') || []) fn({ source: window, origin, data: { type: 'quill-subtitles-active', enabled: true } });
   return { ...context.__captureInternals, window, messages, requests, context };
 }

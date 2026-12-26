@@ -116,7 +116,7 @@
       // Both in ms, both the player's own: they move together except while an ad plays.
       const still = !!last && media - last.media > 150 && segment - last.segment < 20;
       last = { segment, media };
-      window.postMessage({ type: 'smart-subtitles-netflix-clock', page: api.here(), at: performance.now(), movie: p.getMovieId?.(),
+      window.postMessage({ type: 'quill-subtitles-netflix-clock', page: api.here(), at: performance.now(), movie: p.getMovieId?.(),
         segment: segment / 1000, offset: (media - segment) / 1000, video, ad: adPlaying(p) || still, duration: Number.isFinite(duration) ? duration / 1000 : 0 }, location.origin);
     } catch { /* the player is being replaced */ }
   }

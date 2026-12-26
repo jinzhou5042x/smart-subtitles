@@ -6,7 +6,7 @@
 
 Bilingual subtitles for YouTube, Netflix, HBO Max, Apple TV, Paramount+, Prime Video, Peacock, Hulu and Disney+, including Hulu content on Disney+, and for Chinese videos on Bilibili. The original subtitles (English, or Chinese on Bilibili) appear alongside your chosen translation.
 
-[Chrome Web Store](https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno) · [Issues](https://github.com/jinzhou5042x/smart-subtitles/issues) · [Terms & Privacy](https://jinzhou5042x.github.io/smart-subtitles/)
+[Chrome Web Store](https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno) · [Issues](https://github.com/jinzhou5042x/quill-subtitles/issues) · [Terms & Privacy](https://jinzhou5042x.github.io/quill-subtitles/)
 
 ### Start watching
 
@@ -36,7 +36,7 @@ On Prime Video (primevideo.com, and the video pages of amazon.com under amazon.c
 
 On Bilibili (www.bilibili.com/video/…), turned on in **Settings → Sites** (it is off until you turn it on; while off, the popup's download button still saves a video's Chinese subtitles as text), Chinese videos get a translation of their Chinese subtitles into your language, English included: an uploader's own subtitles, or Bilibili's automatic ones, which most videos have. Every part of a multi-part video works. Bilibili shows subtitles only to signed-in viewers, so sign in to Bilibili first (a free account). Bilibili's own 字幕 switch decides the Chinese line: with it off, only the translation shows (useful when the Chinese is burned into the picture). With Chinese (Simplified) as your language, Bilibili's subtitles are shown as they are.
 
-**Settings → Saved translations → Choose folder…** keeps originals and translations in a `smart-subtitles-db` subfolder. SHA-256 identifies the subtitle content, target language, translator, model and server; refreshing or changing signed download URLs does not create a new translation. Saved tracks load in one step; only missing lines are translated. Browser storage keeps up to 100,000 lines, removing whole videos as above; the folder is never cleaned automatically. Folder files contain readable subtitles and translation settings, never account tokens or API keys. If access is lost, reconnect the folder in Settings. Disconnecting or uninstalling keeps these files; **Clear…** removes translations from the browser and connected folder, retaining the originals.
+**Settings → Saved translations → Choose folder…** keeps originals and translations in a `quill-subtitles-db` subfolder. SHA-256 identifies the subtitle content, target language, translator, model and server; refreshing or changing signed download URLs does not create a new translation. Saved tracks load in one step; only missing lines are translated. Browser storage keeps up to 100,000 lines, removing whole videos as above; the folder is never cleaned automatically. Folder files contain readable subtitles and translation settings, never account tokens or API keys. If access is lost, reconnect the folder in Settings. Disconnecting or uninstalling keeps these files; **Clear…** removes translations from the browser and connected folder, retaining the originals.
 
 The download icon at the top of the popup exports the current video's subtitles as UTF-8 TXT, in subtitle order. **By default, it contains only the original text, without timestamps.** Caption fragments are joined into paragraphs: after 100 words, the next sentence ending starts a new paragraph, separated by a blank line. This runs locally without rewriting the original or calling a model. In **Settings → Text download**, independently enable **Start and end time of each line** and **Translation under each original line**; either option retains the subtitle-by-subtitle layout. These choices are saved for future downloads. When translation is included, it uses the selected language and translator; unfinished translations are marked **[Not translated yet]**.
 
@@ -61,13 +61,13 @@ Google Cloud is fast and handled common idioms well in our small test. It does n
 
 ### Is my API key safe?
 
-Yes, for this use. The key is encrypted (AES-256-GCM) before it is saved on your computer, with an encryption key Chrome keeps non-extractable. It is sent over HTTPS only to the provider you chose, never to us (there is no server of ours) and never to the video site; video pages and other extensions cannot read it. Settings show only its last four characters, and **Remove** deletes it. Like any app that keeps a key, it cannot be protected from malware already running on your computer, so set a spending limit with your provider. Details: [How your API key is protected](https://jinzhou5042x.github.io/smart-subtitles/#api-keys).
+Yes, for this use. The key is encrypted (AES-256-GCM) before it is saved on your computer, with an encryption key Chrome keeps non-extractable. It is sent over HTTPS only to the provider you chose, never to us (there is no server of ours) and never to the video site; video pages and other extensions cannot read it. Settings show only its last four characters, and **Remove** deletes it. Like any app that keeps a key, it cannot be protected from malware already running on your computer, so set a spending limit with your provider. Details: [How your API key is protected](https://jinzhou5042x.github.io/quill-subtitles/#api-keys).
 
 ### Translation comparison
 
 We tested the same 36 English cues in Simplified Chinese, three times, without cache. Median time per window of 6–10 cues: **browser 0.098 s**, **Google 0.156 s**, **ChatGPT 3.765 s**. Browser translation made several literal idiom errors. Google handled the selected idioms well. ChatGPT sounded more natural but moved or repeated content between cues. Passing earlier translations as context kept the tested names consistent in the final runs. These are provider timings from one Windows machine, not general accuracy scores or full-player latency.
 
-The ChatGPT timing came from an earlier way of connecting and does **not** measure the current one. [Full comparison, exact outputs and limitations](https://jinzhou5042x.github.io/smart-subtitles/docs/translation-review.html).
+The ChatGPT timing came from an earlier way of connecting and does **not** measure the current one. [Full comparison, exact outputs and limitations](https://jinzhou5042x.github.io/quill-subtitles/docs/translation-review.html).
 
 ### Get a Google API key
 
@@ -114,15 +114,15 @@ Sign-in credentials stay in memory while Chrome runs. After fully quitting Chrom
 
 If subtitles are missing, enable English captions in the video player and reload. If browser translation is unavailable, check that desktop Chrome is updated or choose a cloud provider. When translation pauses, the popup shows why and one button: **Retry**, **Open settings** or **Manage ChatGPT usage**. The same reason appears on the video for a few seconds. Clear saved translations from **Settings → Saved translations → Clear…**.
 
-For other problems, [open an issue](https://github.com/jinzhou5042x/smart-subtitles/issues) with **Copy diagnostics**, browser/OS versions and reproduction steps. Review diagnostics before posting; issues are public. Contributions for translators, player support and translations are welcome.
+For other problems, [open an issue](https://github.com/jinzhou5042x/quill-subtitles/issues) with **Copy diagnostics**, browser/OS versions and reproduction steps. Review diagnostics before posting; issues are public. Contributions for translators, player support and translations are welcome.
 
 ### For developers
 
 Node.js 22.13+ is a build/test dependency, not a user requirement.
 
 ```sh
-git clone https://github.com/jinzhou5042x/smart-subtitles.git
-cd smart-subtitles
+git clone https://github.com/jinzhou5042x/quill-subtitles.git
+cd quill-subtitles
 npm ci
 npm run build
 npm test
@@ -148,7 +148,7 @@ Browser checks use synthetic API responses and a fresh browser profile. They che
 
 为 YouTube、Netflix、HBO Max、Apple TV、Paramount+、Prime Video、Peacock、Hulu、Disney+（包括 Disney+ 内的 Hulu 内容）显示双语字幕，视频需要有英文字幕；B 站（Bilibili）的中文视频也支持，把中文字幕翻译成你的语言。
 
-[Chrome 应用商店](https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno) · [反馈问题](https://github.com/jinzhou5042x/smart-subtitles/issues) · [条款与隐私](https://jinzhou5042x.github.io/smart-subtitles/)
+[Chrome 应用商店](https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno) · [反馈问题](https://github.com/jinzhou5042x/quill-subtitles/issues) · [条款与隐私](https://jinzhou5042x.github.io/quill-subtitles/)
 
 ### 开始使用
 
@@ -178,7 +178,7 @@ Prime Video（primevideo.com，以及 amazon.com/gp/video 下的视频页面）�
 
 B 站（www.bilibili.com/video/…）默认关闭（关闭时弹窗里的下载按钮仍可把视频的中文字幕存成文本），在 **Settings → Sites** 里打开后，中文视频会把中文字幕翻译成你选的语言（包括英文）：优先用 UP 主上传的字幕，没有就用 B 站自动生成的字幕，大多数视频都有。分 P 视频的每一 P 都支持。B 站只给登录用户显示字幕，所以要先登录 B 站（免费账号即可）。中文那一行跟着 B 站自己的「字幕」开关：关掉字幕就只显示译文（画面里已经压着中文硬字幕时很有用）。如果你选的语言是简体中文，B 站字幕会原样显示，不做翻译。
 
-**Settings → Saved translations → Choose folder…** 可以选择字幕数据库目录，文件保存在其下的 `smart-subtitles-db` 文件夹。SHA-256 根据字幕内容、目标语言、翻译器、模型和服务器生成索引，刷新或字幕下载地址变化不会触发重译。整条轨道一次恢复，只补译缺失部分。浏览器缓存最多 100,000 行，超过时按上面的顺序整个视频清理；目录中的文件永远不会自动清理。文件包含可读的原文、译文和翻译配置，不包含登录令牌或 API key；权限失效时在设置里重连。断开目录或卸载扩展不会删除这些文件；**Clear…** 清除浏览器及已连接目录中的译文，保留原文文件。
+**Settings → Saved translations → Choose folder…** 可以选择字幕数据库目录，文件保存在其下的 `quill-subtitles-db` 文件夹。SHA-256 根据字幕内容、目标语言、翻译器、模型和服务器生成索引，刷新或字幕下载地址变化不会触发重译。整条轨道一次恢复，只补译缺失部分。浏览器缓存最多 100,000 行，超过时按上面的顺序整个视频清理；目录中的文件永远不会自动清理。文件包含可读的原文、译文和翻译配置，不包含登录令牌或 API key；权限失效时在设置里重连。断开目录或卸载扩展不会删除这些文件；**Clear…** 清除浏览器及已连接目录中的译文，保留原文文件。
 
 弹窗顶部的下载图标可以一键将当前视频字幕导出为 UTF-8 TXT。**默认只导出原文，不带时间戳。** 字幕碎片会拼接为连续文本，每段累计到 100 个单词后，遇到下一个句末标点再换段，段落之间空一行；算法在本地运行，不改写原文，也不调用模型。在 **Settings → Text download** 中，可分别勾选 **Times（时间）** 和 **Translation（译文）**，设置会自动保存。开启任一选项时保留逐条字幕格式；包含译文时，使用当前所选语言和翻译器的结果，尚未完成的译文会标为 **[Not translated yet]**。
 
@@ -194,13 +194,13 @@ B 站（www.bilibili.com/video/…）默认关闭（关闭时弹窗里的下载�
 
 ### API key 安全吗？
 
-安全。key 保存前先用 AES-256-GCM 加密，加密用的钥匙由 Chrome 生成且不可导出。key 只通过 HTTPS 发给你选的服务商，不会发给我们（我们没有服务器），也不会发给视频网站；视频网页和其他扩展都读不到它。设置页只显示最后四位，**Remove** 可随时删除。和所有保存 key 的软件一样，它挡不住已经在你电脑上运行的恶意软件，所以建议在服务商那里设置消费上限。详见 [API key 如何保护](https://jinzhou5042x.github.io/smart-subtitles/#api-keys)。
+安全。key 保存前先用 AES-256-GCM 加密，加密用的钥匙由 Chrome 生成且不可导出。key 只通过 HTTPS 发给你选的服务商，不会发给我们（我们没有服务器），也不会发给视频网站；视频网页和其他扩展都读不到它。设置页只显示最后四位，**Remove** 可随时删除。和所有保存 key 的软件一样，它挡不住已经在你电脑上运行的恶意软件，所以建议在服务商那里设置消费上限。详见 [API key 如何保护](https://jinzhou5042x.github.io/quill-subtitles/#api-keys)。
 
 ### 实测对比
 
 同一组 36 条英文字幕翻成简体中文，重复 3 次、不用缓存。每窗口 6–10 条字幕的中位耗时：**内置 0.098 秒、Google 0.156 秒、ChatGPT 3.765 秒**。内置有多处俚语直译；Google 在这组样本里表现稳定；ChatGPT 更自然，但有跨行重复或调序；补上已译上下文后，本次人名保持一致。这是单台 Windows 机器的翻译引擎耗时，不是完整播放器延迟或通用准确率。
 
-ChatGPT 的计时来自早先的连接方式，**不代表现在的速度**。[完整译例、原始数据和限制](https://jinzhou5042x.github.io/smart-subtitles/docs/translation-review.html)。
+ChatGPT 的计时来自早先的连接方式，**不代表现在的速度**。[完整译例、原始数据和限制](https://jinzhou5042x.github.io/quill-subtitles/docs/translation-review.html)。
 
 ### Google API key 怎么申请
 
@@ -247,7 +247,7 @@ ChatGPT 的计时来自早先的连接方式，**不代表现在的速度**。[�
 
 如果要清除已保存的译文：**Settings → Saved translations → Clear…**。没有字幕时，先打开播放器的英文字幕并刷新。语言包不可用时，更新桌面版 Chrome 或选择云端服务。翻译暂停时，弹窗会说明原因，并给出一个按钮：**Retry**、**Open settings** 或 **Manage ChatGPT usage**；视频上也会显示几秒原因。在设置里清除翻译缓存不会删除 key。
 
-[提交 issue](https://github.com/jinzhou5042x/smart-subtitles/issues)时附上 **Copy diagnostics**、系统与浏览器版本以及复现步骤；发布前检查内容，issue 是公开的。欢迎贡献翻译器、播放器适配和语言支持。
+[提交 issue](https://github.com/jinzhou5042x/quill-subtitles/issues)时附上 **Copy diagnostics**、系统与浏览器版本以及复现步骤；发布前检查内容，issue 是公开的。欢迎贡献翻译器、播放器适配和语言支持。
 
 从源码构建见上方 [For developers](#for-developers)。Node 只用于构建和开发测试，普通用户不需要安装。
 
@@ -255,7 +255,7 @@ ChatGPT 的计时来自早先的连接方式，**不代表现在的速度**。[�
 
 Subtítulos bilingües para YouTube, Netflix, HBO Max, Apple TV, Paramount+, Prime Video, Peacock, Hulu y Disney+, incluido el contenido de Hulu en Disney+. El video debe tener subtítulos en inglés; en Bilibili, los videos chinos con subtítulos en chino.
 
-[Chrome Web Store](https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno) · [Reportar un problema](https://github.com/jinzhou5042x/smart-subtitles/issues) · [Términos y privacidad](https://jinzhou5042x.github.io/smart-subtitles/)
+[Chrome Web Store](https://chromewebstore.google.com/detail/bpfhbkkdmommobklkndkfagejfpbnjno) · [Reportar un problema](https://github.com/jinzhou5042x/quill-subtitles/issues) · [Términos y privacidad](https://jinzhou5042x.github.io/quill-subtitles/)
 
 ### Empezar
 
@@ -285,7 +285,7 @@ En Prime Video (primevideo.com y las páginas de video de amazon.com, en amazon.
 
 En Bilibili (www.bilibili.com/video/…), que se activa en **Settings → Sites** (está desactivado hasta que lo actives; mientras tanto, el botón de descarga del popup sigue guardando los subtítulos en chino como texto), los videos chinos reciben la traducción de sus subtítulos en chino a tu idioma, inglés incluido: los del autor del video o los automáticos de Bilibili, que tiene la mayoría. Funcionan todas las partes de un video de varias partes. Bilibili muestra subtítulos solo a usuarios con sesión iniciada: inicia sesión en Bilibili primero (una cuenta gratuita). El interruptor 字幕 del propio Bilibili decide la línea en chino: apagado, solo se muestra la traducción (útil cuando el chino ya está incrustado en la imagen).
 
-En **Settings → Saved translations → Choose folder…** puedes guardar originales y traducciones en una subcarpeta `smart-subtitles-db`. El índice SHA-256 depende del contenido, idioma, traductor, modelo y servidor. Al recargar se restaura toda la pista y solo se traduce lo que falta. Para traducir un video de nuevo (tras cambiar de modelo o si la traducción salió mal), pulsa la flecha circular en la parte superior de la ventana y confirma: borra las traducciones guardadas de ese video con el traductor en uso y empieza de nuevo desde donde estás. El navegador guarda hasta 100.000 líneas; al pasar de ahí borra videos enteros, primero los que menos probablemente volverás a ver: Shorts, luego videos vistos hasta el final y por último los que dejaste a medias (lo visto en los últimos 7 días solo si no queda nada más). La carpeta nunca se limpia sola, conserva los archivos aunque desinstales la extensión y no guarda claves ni tokens. **Clear…** borra las traducciones del navegador y la carpeta conectada; conserva los originales.
+En **Settings → Saved translations → Choose folder…** puedes guardar originales y traducciones en una subcarpeta `quill-subtitles-db`. El índice SHA-256 depende del contenido, idioma, traductor, modelo y servidor. Al recargar se restaura toda la pista y solo se traduce lo que falta. Para traducir un video de nuevo (tras cambiar de modelo o si la traducción salió mal), pulsa la flecha circular en la parte superior de la ventana y confirma: borra las traducciones guardadas de ese video con el traductor en uso y empieza de nuevo desde donde estás. El navegador guarda hasta 100.000 líneas; al pasar de ahí borra videos enteros, primero los que menos probablemente volverás a ver: Shorts, luego videos vistos hasta el final y por último los que dejaste a medias (lo visto en los últimos 7 días solo si no queda nada más). La carpeta nunca se limpia sola, conserva los archivos aunque desinstales la extensión y no guarda claves ni tokens. **Clear…** borra las traducciones del navegador y la carpeta conectada; conserva los originales.
 
 El icono de descarga exporta los subtítulos del video como TXT UTF-8, en orden. **Por defecto, solo contiene el original, sin marcas de tiempo.** Los fragmentos se unen en párrafos: después de 100 palabras, se separa en el siguiente final de frase, con una línea en blanco. El proceso es local y no reescribe el original ni llama a un modelo. En **Settings → Text download**, activa por separado **Start and end time of each line** e **Translation under each original line**; cualquiera de estas opciones conserva el formato por subtítulo. Las opciones se guardan para futuras descargas. Al incluir traducción, se usan el idioma y traductor seleccionados; las traducciones pendientes se marcan **[Not translated yet]**.
 
@@ -299,13 +299,13 @@ La clave se guarda cifrada en este perfil del navegador y se conserva al reinici
 
 ### ¿Está segura mi clave API?
 
-Sí, para este uso. La clave se cifra (AES-256-GCM) antes de guardarse en tu equipo, con una clave de cifrado que Chrome mantiene no exportable. Solo se envía por HTTPS al proveedor que elegiste, nunca a nosotros (no tenemos servidor) ni al sitio del video; ni las páginas de video ni otras extensiones pueden leerla. Los ajustes muestran solo sus cuatro últimos caracteres y **Remove** la elimina. Como cualquier aplicación que guarda una clave, no puede protegerla de malware que ya se ejecute en tu equipo: fija un límite de gasto con tu proveedor. Detalles: [Cómo se protege tu clave API](https://jinzhou5042x.github.io/smart-subtitles/#api-keys).
+Sí, para este uso. La clave se cifra (AES-256-GCM) antes de guardarse en tu equipo, con una clave de cifrado que Chrome mantiene no exportable. Solo se envía por HTTPS al proveedor que elegiste, nunca a nosotros (no tenemos servidor) ni al sitio del video; ni las páginas de video ni otras extensiones pueden leerla. Los ajustes muestran solo sus cuatro últimos caracteres y **Remove** la elimina. Como cualquier aplicación que guarda una clave, no puede protegerla de malware que ya se ejecute en tu equipo: fija un límite de gasto con tu proveedor. Detalles: [Cómo se protege tu clave API](https://jinzhou5042x.github.io/quill-subtitles/#api-keys).
 
 ### Comparación medida
 
 Tradujimos las mismas 36 líneas del inglés al chino simplificado, tres veces y sin caché. Mediana por ventana de 6–10 líneas: **navegador 0,098 s**, **Google 0,156 s**, **ChatGPT 3,765 s**. El navegador cometió errores literales con modismos; Google funcionó bien en esta muestra; ChatGPT sonó más natural, pero repitió o desplazó contenido entre líneas. El contexto con traducciones anteriores mantuvo los nombres de la prueba consistentes en la versión final. Son tiempos del motor en un solo equipo Windows, no una puntuación general de precisión ni la latencia completa del reproductor.
 
-El tiempo de ChatGPT viene de una forma anterior de conexión: **no mide la actual**. [Resultados, traducciones originales y limitaciones](https://jinzhou5042x.github.io/smart-subtitles/docs/translation-review.html).
+El tiempo de ChatGPT viene de una forma anterior de conexión: **no mide la actual**. [Resultados, traducciones originales y limitaciones](https://jinzhou5042x.github.io/quill-subtitles/docs/translation-review.html).
 
 ### Conseguir una clave de Google
 
@@ -352,6 +352,6 @@ Las credenciales permanecen en memoria mientras Chrome está abierto. Tras cerra
 
 Si faltan subtítulos, activa los subtítulos en inglés del reproductor y recarga. Actualiza Chrome o elige un proveedor en la nube si la traducción local no está disponible. Cuando la traducción se pausa, la ventana de la extensión muestra el motivo y un botón: **Retry**, **Open settings** o **Manage ChatGPT usage**. **Settings → Saved translations → Clear…** borra las traducciones guardadas, sin borrar tus claves.
 
-Para [reportar un fallo](https://github.com/jinzhou5042x/smart-subtitles/issues), adjunta **Copy diagnostics**, las versiones del sistema y navegador y los pasos para reproducirlo. Revisa el contenido antes de publicarlo: los issues son públicos. Se agradecen contribuciones de proveedores, reproductores e idiomas.
+Para [reportar un fallo](https://github.com/jinzhou5042x/quill-subtitles/issues), adjunta **Copy diagnostics**, las versiones del sistema y navegador y los pasos para reproducirlo. Revisa el contenido antes de publicarlo: los issues son públicos. Se agradecen contribuciones de proveedores, reproductores e idiomas.
 
 Las instrucciones para compilar están en [For developers](#for-developers). Node se necesita para el desarrollo, no para el uso normal.

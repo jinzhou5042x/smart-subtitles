@@ -101,9 +101,9 @@ async function fixture(page = `${origin}/shows/video/${id}/`) {
     performance: { now: () => 1000, getEntriesByType: () => [], setResourceTimingBufferSize() {} }, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {},
     document: { querySelector: () => null, querySelectorAll: () => [] } });
   for (const file of ['sites.js', 'capture/paramount.js', 'capture.js']) vm.runInContext(await read(file), context);
-  for (const fn of listeners.get('message') || []) fn({ source: window, origin, data: { type: 'smart-subtitles-active', enabled: true } });
+  for (const fn of listeners.get('message') || []) fn({ source: window, origin, data: { type: 'quill-subtitles-active', enabled: true } });
   const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(resolve => setTimeout(resolve, 2)); };
-  return { window, messages, requests, settle, captured: () => messages.filter(m => m.type === 'smart-subtitles-captured') };
+  return { window, messages, requests, settle, captured: () => messages.filter(m => m.type === 'quill-subtitles-captured') };
 }
 
 test('Paramount+ capture: the episode\'s English file, its parts between the ads', async () => {
@@ -111,14 +111,14 @@ test('Paramount+ capture: the episode\'s English file, its parts between the ads
   await f.window.fetch(dai(id)); await f.settle();
   const vtts = f.requests.filter(u => /\.vtt/.test(u));
   assert.deepEqual(vtts, [`${cdn}en.vtt`], 'Spanish is not read');
-  assert.equal(f.messages.some(m => m.type === 'smart-subtitles-capture-error'), false);
+  assert.equal(f.messages.some(m => m.type === 'quill-subtitles-capture-error'), false);
   const captured = f.captured();
   assert.equal(captured.length, 1);
   const [track] = captured;
   assert.equal(track.page, id); assert.equal(track.language, 'en'); assert.equal(track.declared, true);
   assert.equal(track.duration.toFixed(3), '1328.536');
   assert.match(track.text, /00:12:07\.560 --> 00:12:09\.562[^\n]*\nHow much could we sell it for\?/);
-  const timeline = f.messages.findLast(m => m.type === 'smart-subtitles-paramount-timeline');
+  const timeline = f.messages.findLast(m => m.type === 'quill-subtitles-paramount-timeline');
   assert.equal(timeline.page, id);
   assert.deepEqual(JSON.parse(JSON.stringify(timeline.periods)).map(p => [+p.start.toFixed(3), +p.end.toFixed(3), +p.offset.toFixed(3)]), [[34.034, 634.034, 0], [664.034, 1392.57, 600]]);
   assert.deepEqual(JSON.parse(JSON.stringify(timeline.ads)).map(p => [+p.start.toFixed(3), +p.end.toFixed(3)]), [[0, 30.03], [30.03, 34.034], [634.034, 664.034]]);
@@ -130,7 +130,7 @@ test('Paramount+ capture: the episode\'s English file, its parts between the ads
 test('Paramount+ capture: a movie\'s WebVTT in MP4 is joined, a cue across fragments kept once', async () => {
   const f = await fixture(`${origin}/movies/video/${movie}/#open`);
   await f.window.fetch(dai(movie)); await f.settle();
-  assert.equal(f.messages.some(m => m.type === 'smart-subtitles-capture-error'), false);
+  assert.equal(f.messages.some(m => m.type === 'quill-subtitles-capture-error'), false);
   const [track] = f.captured();
   assert.equal(track.page, movie); assert.equal(track.language, 'en');
   assert.equal(track.text, 'WEBVTT\n\n00:00:07.200 --> 00:00:08.500 line:85% position:50% align:center\n[ENGINE STARTS]\n\n00:00:11.500 --> 00:00:13.000\nLet\'s go.\n');
@@ -155,8 +155,8 @@ test('Paramount+ player: the title\'s time inside a part, nothing in ads, seeks 
   vm.runInContext('globalThis.SubtitleCore = { mediaDuration: () => 0 };', context);
   for (const file of ['site.js', 'players/paramount.js']) vm.runInContext(await read(file), context);
   const site = context.SubtitleSite;
-  assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ type: 'smart-subtitles-paramount-hello' }]);
-  for (const fn of listeners) fn({ source: window, origin, data: { type: 'smart-subtitles-paramount-timeline', page: id, duration: 1328.536,
+  assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ type: 'quill-subtitles-paramount-hello' }]);
+  for (const fn of listeners) fn({ source: window, origin, data: { type: 'quill-subtitles-paramount-timeline', page: id, duration: 1328.536,
     periods: [{ start: 34.034, end: 634.034, offset: 0 }, { start: 664.034, end: 1392.57, offset: 600 }], ads: [{ start: 0, end: 34.034 }, { start: 634.034, end: 664.034 }] } });
   assert.ok(Math.abs(site.subtitleTime(video) - 5.966) < 1e-9);
   for (const time of [10, 650]) { video.currentTime = time; assert.ok(Number.isNaN(site.subtitleTime(video)), String(time)); assert.equal(site.adBreak(), true, String(time)); }

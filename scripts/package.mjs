@@ -14,7 +14,7 @@ await buildExtension(staging, { store: true });
 await checkExtensionSecurity(staging);
 const manifest = JSON.parse(await readFile(path.join(staging, 'manifest.json'), 'utf8'));
 
-const zip = path.join(out, `smart-subtitles-${manifest.version}.zip`);
+const zip = path.join(out, `quill-subtitles-${manifest.version}.zip`);
 // Windows' bsdtar writes standard zip entries (forward slashes). PowerShell 5.1 Compress-Archive writes
 // "icons\icon-16.png", which the Chrome Web Store rejects ("No manifest found in package").
 // Elsewhere (macOS, Linux) the zip/unzip commands do the same.

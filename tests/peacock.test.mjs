@@ -69,9 +69,9 @@ async function fixture() {
     performance: { now: () => 1000, getEntriesByType: () => resources.map(name => ({ name, startTime: 500 })), setResourceTimingBufferSize() {} }, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {},
     document: { querySelector: s => s === '[data-testid="video-component"]' ? component : null, querySelectorAll: () => [] } });
   for (const file of ['sites.js', 'capture/peacock.js', 'capture.js']) vm.runInContext(await read(file), context);
-  for (const fn of listeners.get('message') || []) fn({ source: window, origin, data: { type: 'smart-subtitles-active', enabled: true } });
+  for (const fn of listeners.get('message') || []) fn({ source: window, origin, data: { type: 'quill-subtitles-active', enabled: true } });
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setTimeout(resolve, 2)); };
-  return { window, messages, requests, resources, controller, context, settle, captured: () => messages.filter(m => m.type === 'smart-subtitles-captured') };
+  return { window, messages, requests, resources, controller, context, settle, captured: () => messages.filter(m => m.type === 'quill-subtitles-captured') };
 }
 
 test('Peacock capture: one English track joined from every part, in episode time, and the timeline', async () => {
@@ -88,31 +88,31 @@ test('Peacock capture: one English track joined from every part, in episode time
   // Cue times are left as the files have them (the episode's time), not moved by X-TIMESTAMP-MAP.
   assert.match(track.text, /00:00:03\.170 --> 00:00:04\.137[^\n]*\nHello, everyone\./);
   assert.match(track.text, /00:07:10\.000 --> 00:07:12\.000[^\n]*\nAfter the break\./);
-  const timeline = f.messages.findLast(m => m.type === 'smart-subtitles-peacock-timeline');
+  const timeline = f.messages.findLast(m => m.type === 'quill-subtitles-peacock-timeline');
   assert.equal(timeline.page, track.page);
   assert.deepEqual(JSON.parse(JSON.stringify(timeline.periods)).map(p => [p.start, +p.end.toFixed(3), p.offset]), [[30.07, 454.577, 0], [514.637, 1081.329, 424.507]]);
 });
 
 test('Peacock capture: the JSON manifest (.psf) gives the English track and the title alone on the element', async () => {
   const f = await fixture();
-  f.resources.push(psfURL); f.window.postMessage({ type: 'smart-subtitles-resume' }); await f.settle();
+  f.resources.push(psfURL); f.window.postMessage({ type: 'quill-subtitles-resume' }); await f.settle();
   assert.deepEqual(f.requests.filter(u => /\.vtt$/.test(u)), [`${cdn}${content}subtitles/english/seg-1.vtt`, `${cdn}${content}subtitles/english/seg-2.vtt`]);
   const [track] = f.captured();
   assert.equal(f.captured().length, 1); assert.equal(track.language, 'en'); assert.equal(track.declared, true);
   assert.ok(Math.abs(track.duration - 1310.309) < 0.001, String(track.duration));
   assert.match(track.text, /00:07:10\.000 --> 00:07:12\.000[^\n]*\nAfter the break\./);
-  const timeline = f.messages.findLast(m => m.type === 'smart-subtitles-peacock-timeline');
+  const timeline = f.messages.findLast(m => m.type === 'quill-subtitles-peacock-timeline');
   assert.deepEqual(JSON.parse(JSON.stringify(timeline.periods)), [{ start: 0, end: 1310.309, offset: 0 }]);
   assert.equal(timeline.mediaDuration, 1310.309);
   // Read once per title.
-  f.window.postMessage({ type: 'smart-subtitles-resume' }); await f.settle();
+  f.window.postMessage({ type: 'quill-subtitles-resume' }); await f.settle();
   assert.equal(f.requests.filter(u => /\.psf/.test(u)).length, 1);
 });
 
 test('Peacock player: with the JSON manifest, the element\'s time is the title\'s; an ad\'s media in it shows nothing', async () => {
   const p = await playerFixture();
   p.video.duration = 1310.309; p.video.currentTime = 730.17;
-  p.deliver({ type: 'smart-subtitles-peacock-timeline', page: '04569a08-33e0-3835-9a21-76af2e31fa69', duration: 1310.309, mediaDuration: 1310.309, periods: [{ start: 0, end: 1310.309, offset: 0 }] });
+  p.deliver({ type: 'quill-subtitles-peacock-timeline', page: '04569a08-33e0-3835-9a21-76af2e31fa69', duration: 1310.309, mediaDuration: 1310.309, periods: [{ start: 0, end: 1310.309, offset: 0 }] });
   assert.ok(Math.abs(p.site.subtitleTime(p.video) - 730.17) < 1e-9); assert.equal(p.site.adBreak(), false);
   p.video.duration = 30.03; p.video.currentTime = 12;
   assert.ok(Number.isNaN(p.site.subtitleTime(p.video))); assert.equal(p.site.adBreak(), true);
@@ -120,11 +120,11 @@ test('Peacock player: with the JSON manifest, the element\'s time is the title\'
 
 test('Peacock capture: a later .psf on the same page (the next title, loaded ahead) does not replace the title', async () => {
   const f = await fixture();
-  f.resources.push(psfURL); f.window.postMessage({ type: 'smart-subtitles-resume' }); await f.settle();
-  const timelines = f.messages.filter(m => m.type === 'smart-subtitles-peacock-timeline').length;
+  f.resources.push(psfURL); f.window.postMessage({ type: 'quill-subtitles-resume' }); await f.settle();
+  const timelines = f.messages.filter(m => m.type === 'quill-subtitles-peacock-timeline').length;
   await f.window.fetch(`${cdn}/pub/global/x/y/mpeg_cenc/next-episode/master_cmaf.psf`); await f.settle();
   assert.equal(f.requests.filter(u => /\.psf/.test(u)).length, 2, 'only the player fetched the next one');
-  assert.equal(f.messages.filter(m => m.type === 'smart-subtitles-peacock-timeline').length, timelines);
+  assert.equal(f.messages.filter(m => m.type === 'quill-subtitles-peacock-timeline').length, timelines);
   assert.equal(f.captured().length, 1);
 });
 
@@ -134,20 +134,20 @@ test('Peacock capture: a .psf whose track cannot be read whole is refused; repea
     for (const change of [t => { t.mediaUrlTemplate = 'subtitles/english/seg-$Time$.vtt'; }, t => { t.segments = [{ d: 6, r: -1, t: 0 }]; }]) {
       Object.assign(psf, JSON.parse(saved)); change(psf.periods[0].timelines[1]);
       const f = await fixture();
-      f.resources.push(psfURL); f.window.postMessage({ type: 'smart-subtitles-resume' }); await f.settle();
+      f.resources.push(psfURL); f.window.postMessage({ type: 'quill-subtitles-resume' }); await f.settle();
       assert.equal(f.requests.filter(u => /\.vtt/.test(u)).length, 0, JSON.stringify(psf.periods[0].timelines[1]));
-      assert.equal(f.messages.filter(m => m.type === 'smart-subtitles-peacock-timeline').length, 0);
+      assert.equal(f.messages.filter(m => m.type === 'quill-subtitles-peacock-timeline').length, 0);
     }
     Object.assign(psf, JSON.parse(saved)); psf.baseUrl = `${cdn}${content}?token=abc`; psf.periods[0].timelines[1].segments = [{ d: 475.892, r: 1, t: 0 }];
     const f = await fixture();
-    f.resources.push(psfURL); f.window.postMessage({ type: 'smart-subtitles-resume' }); await f.settle();
+    f.resources.push(psfURL); f.window.postMessage({ type: 'quill-subtitles-resume' }); await f.settle();
     assert.deepEqual(f.requests.filter(u => /\.vtt/.test(u)), [1, 2].map(n => `${cdn}${content}subtitles/english/seg-${n}.vtt?token=abc`));
   } finally { Object.assign(psf, JSON.parse(saved)); }
 });
 
 test('Peacock player: media a little longer than the manifest is still the title; media not loaded yet shows nothing', async () => {
   const p = await playerFixture();
-  p.deliver({ type: 'smart-subtitles-peacock-timeline', page: '04569a08-33e0-3835-9a21-76af2e31fa69', duration: 1310.309, mediaDuration: 1310.309, periods: [{ start: 0, end: 1310.309, offset: 0 }] });
+  p.deliver({ type: 'quill-subtitles-peacock-timeline', page: '04569a08-33e0-3835-9a21-76af2e31fa69', duration: 1310.309, mediaDuration: 1310.309, periods: [{ start: 0, end: 1310.309, offset: 0 }] });
   p.video.duration = 1314.2; p.video.currentTime = 1300;
   assert.ok(Math.abs(p.site.subtitleTime(p.video) - 1300) < 1e-9); assert.equal(p.site.adBreak(), false);
   p.video.duration = NaN; p.video.currentTime = 0.4;
@@ -165,9 +165,9 @@ test('Peacock capture: the ad-free origin manifest and single segments the playe
 
 test('Peacock capture: seeking goes through Peacock\'s session controller, on the episode\'s time', async () => {
   const f = await fixture();
-  f.window.postMessage({ type: 'smart-subtitles-peacock-seek', page: '04569a08-33e0-3835-9a21-76af2e31fa69', time: 120.5 });
-  f.window.postMessage({ type: 'smart-subtitles-peacock-seek', page: 'another-title', time: 5 });
-  f.window.postMessage({ type: 'smart-subtitles-peacock-seek', page: '04569a08-33e0-3835-9a21-76af2e31fa69', time: -1 });
+  f.window.postMessage({ type: 'quill-subtitles-peacock-seek', page: '04569a08-33e0-3835-9a21-76af2e31fa69', time: 120.5 });
+  f.window.postMessage({ type: 'quill-subtitles-peacock-seek', page: 'another-title', time: 5 });
+  f.window.postMessage({ type: 'quill-subtitles-peacock-seek', page: '04569a08-33e0-3835-9a21-76af2e31fa69', time: -1 });
   assert.deepEqual(f.controller.seeks, [120.5]);
 });
 
@@ -190,9 +190,9 @@ test('Peacock player: the episode\'s time inside a part, nothing during ads, see
   const p = await playerFixture();
   // Before the timeline arrives the time is unknown: nothing is shown.
   assert.ok(Number.isNaN(p.site.subtitleTime(p.video)));
-  p.deliver({ type: 'smart-subtitles-peacock-timeline', page: '04569a08-33e0-3835-9a21-76af2e31fa69', duration: 991.199,
+  p.deliver({ type: 'quill-subtitles-peacock-timeline', page: '04569a08-33e0-3835-9a21-76af2e31fa69', duration: 991.199,
     periods: [{ start: 30.07, end: 454.577, offset: 0 }, { start: 514.637, end: 1081.329, offset: 424.507 }] });
-  p.deliver({ type: 'smart-subtitles-peacock-timeline', page: 'another-title', duration: 1, periods: [{ start: 0, end: 1, offset: 0 }] });
+  p.deliver({ type: 'quill-subtitles-peacock-timeline', page: 'another-title', duration: 1, periods: [{ start: 0, end: 1, offset: 0 }] });
   assert.ok(Math.abs(p.site.subtitleTime(p.video) - 9.93) < 1e-9);
   assert.equal(p.site.adBreak(), false);
   for (const time of [10, 470, 500]) { p.video.currentTime = time; assert.ok(Number.isNaN(p.site.subtitleTime(p.video)), String(time)); assert.equal(p.site.adBreak(), true, String(time)); }
@@ -202,7 +202,7 @@ test('Peacock player: the episode\'s time inside a part, nothing during ads, see
   p.setAd(true); assert.ok(Number.isNaN(p.site.subtitleTime(p.video))); assert.equal(p.site.adBreak(), true); p.setAd(false);
   p.video.seeking = true; assert.ok(Number.isNaN(p.site.subtitleTime(p.video))); p.video.seeking = false;
   p.site.seek(p.video, 431.2, 999);
-  assert.deepEqual(JSON.parse(JSON.stringify(p.posted.at(-1))), { type: 'smart-subtitles-peacock-seek', page: '04569a08-33e0-3835-9a21-76af2e31fa69', time: 431.2 });
+  assert.deepEqual(JSON.parse(JSON.stringify(p.posted.at(-1))), { type: 'quill-subtitles-peacock-seek', page: '04569a08-33e0-3835-9a21-76af2e31fa69', time: 431.2 });
 });
 
 test('Peacock capture: the .psf the player fetches is read from its own response, not fetched again', async () => {

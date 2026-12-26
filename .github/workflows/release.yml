@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: npm ci
@@ -34,14 +34,14 @@ jobs:
             const tag = context.ref.replace('refs/tags/', '');
             const version = JSON.parse(fs.readFileSync('extension/manifest.json')).version;
             if (tag !== `v${version}`) throw new Error('Tag and extension versions differ');
-            const name = `smart-subtitles-${version}.zip`;
+            const name = `quill-subtitles-${version}.zip`;
             const data = fs.readFileSync(`dist/store/${name}`);
             // What changed: the annotated tag's message (git tag -a vX.Y.Z -m "..."), else the tagged commit's.
             const { data: ref } = await github.rest.git.getRef({ ...context.repo, ref: `tags/${tag}` });
             const notes = ref.object.type === 'tag'
               ? (await github.rest.git.getTag({ ...context.repo, tag_sha: ref.object.sha })).data.message
               : (await github.rest.git.getCommit({ ...context.repo, commit_sha: ref.object.sha })).data.message;
-            const body = `${notes.trim()}\n\nThis ZIP is the same extension package for Windows, macOS and Linux, for store upload or developer-mode installation. This GitHub release does not update the Chrome Web Store listing.\n\n[User guide](https://github.com/jinzhou5042x/smart-subtitles#readme)`;
+            const body = `${notes.trim()}\n\nThis ZIP is the same extension package for Windows, macOS and Linux, for store upload or developer-mode installation. This GitHub release does not update the Chrome Web Store listing.\n\n[User guide](https://github.com/jinzhou5042x/quill-subtitles#readme)`;
             const {data: release} = await github.rest.repos.createRelease({...context.repo, tag_name: tag, name: `Quill Subtitles ${version}`, body, draft: true});
             await github.rest.repos.uploadReleaseAsset({...context.repo, release_id: release.id, name, data});
             await github.rest.repos.uploadReleaseAsset({...context.repo, release_id: release.id, name: name + '.sha256.txt', data: Buffer.from(crypto.createHash('sha256').update(data).digest('hex') + '  ' + name + '\n')});

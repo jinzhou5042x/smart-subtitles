@@ -53,9 +53,9 @@ async function captureFixture(page = '82070338') {
     netflix: { appContext: { state: { playerApp: { getAPI: () => ({ videoPlayer: { getAllPlayerSessionIds: () => ['watch-1'], getVideoPlayerBySessionId: () => player } }) } } } },
     document: { querySelector: s => s === 'video' ? { currentTime: 68.03 } : null, querySelectorAll: () => [] } });
   for (const file of ['sites.js', 'capture/netflix.js', 'capture.js']) vm.runInContext(await read(file), context);
-  for (const fn of listeners.get('message') || []) fn({ source: window, origin, data: { type: 'smart-subtitles-active', enabled: true } });
+  for (const fn of listeners.get('message') || []) fn({ source: window, origin, data: { type: 'quill-subtitles-active', enabled: true } });
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setTimeout(resolve, 2)); };
-  const captured = () => messages.filter(m => m.type === 'smart-subtitles-captured');
+  const captured = () => messages.filter(m => m.type === 'quill-subtitles-captured');
   // The player decrypting a manifest: what the page script sees is its JSON.parse call.
   const parse = text => vm.runInContext(`JSON.parse(${JSON.stringify(text)})`, context);
   return { context, window, location, messages, requests, captured, settle, parse, player };
@@ -112,7 +112,7 @@ test('an episode time that stands still under a moving player time counts as an 
   f.context.setInterval = fn => { intervals.push(fn); return 1; };
   f.context.SubtitleCaptureAdapters.netflix.stop();
   f.context.SubtitleCaptureAdapters.netflix.scan({ here: () => '82070338', navigatedAt: () => 0, active: () => true, fetchSubtitle() {} });
-  const tick = () => { intervals.at(-1)(); return f.messages.filter(m => m.type === 'smart-subtitles-netflix-clock').at(-1); };
+  const tick = () => { intervals.at(-1)(); return f.messages.filter(m => m.type === 'quill-subtitles-netflix-clock').at(-1); };
   assert.equal(tick().ad, false);
   segment += 200; media += 200; assert.equal(tick().ad, false, 'playing');
   tick(); assert.equal(tick().ad, false, 'paused: neither moves');
@@ -123,9 +123,9 @@ test('the page script posts the player clock and seeks through the player, on th
   const f = await captureFixture();
   f.context.SubtitleCaptureAdapters.netflix.scan({ here: () => '82070338', navigatedAt: () => 0, active: () => true, fetchSubtitle() {} });
   // The interval is not run by the fixture; call the clock as it would.
-  const clocks = () => f.messages.filter(m => m.type === 'smart-subtitles-netflix-clock');
-  f.window.postMessage({ type: 'smart-subtitles-netflix-seek', page: '82070338', time: 42.5 });
-  f.window.postMessage({ type: 'smart-subtitles-netflix-seek', page: '1', time: 10 });
+  const clocks = () => f.messages.filter(m => m.type === 'quill-subtitles-netflix-clock');
+  f.window.postMessage({ type: 'quill-subtitles-netflix-seek', page: '82070338', time: 42.5 });
+  f.window.postMessage({ type: 'quill-subtitles-netflix-seek', page: '1', time: 10 });
   assert.deepEqual(f.player.seeks, [42500], 'a seek for another title is ignored');
   assert.equal(clocks().length, 0, 'no clock without its interval');
 });
@@ -140,7 +140,7 @@ async function adapterFixture() {
   vm.runInContext((await Promise.all(['site.js', 'players/netflix.js'].map(read))).join('\n'), context);
   const events = new Map();
   const video = { currentTime: 68.03, seeking: false, paused: false, addEventListener: (name, fn) => events.set(name, fn) };
-  const send = (data) => listeners.forEach(fn => fn({ source: window, origin, data: { type: 'smart-subtitles-netflix-clock', page: '82070338', at: time, segment: 61, offset: 7.02, video: video.currentTime, ad: false, duration: 3067.273, ...data } }));
+  const send = (data) => listeners.forEach(fn => fn({ source: window, origin, data: { type: 'quill-subtitles-netflix-clock', page: '82070338', at: time, segment: 61, offset: 7.02, video: video.currentTime, ad: false, duration: 3067.273, ...data } }));
   return { site: context.SubtitleSite, video, send, posted, badge, events, advance: ms => { time += ms; } };
 }
 
@@ -175,7 +175,7 @@ test('ads, seeks and a player that has not caught up hide the subtitles; seeking
   // Shadowing's seek: the player's own, on the episode's time; never currentTime.
   f.site.seek(f.video, 120.5, 127.52);
   assert.equal(f.video.currentTime, 2000);
-  assert.deepEqual(JSON.parse(JSON.stringify(f.posted)), [{ type: 'smart-subtitles-netflix-seek', page: '82070338', time: 120.5 }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(f.posted)), [{ type: 'quill-subtitles-netflix-seek', page: '82070338', time: 120.5 }]);
   assert.ok(Number.isNaN(f.site.subtitleTime(f.video, 0)), 'the old offset is dropped at once');
 });
 

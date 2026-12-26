@@ -111,7 +111,7 @@ try {
     const page = await context.newPage(); await page.goto(`chrome-extension://${id}/settings.html`);
     const saved = () => page.evaluate(async () => (await chrome.storage.local.get('preferences')).preferences?.translationColor);
     const until = async color => { for (let i = 0; i < 50 && await saved() !== color; i++) await page.waitForTimeout(100); assert.equal(await saved(), color); };
-    const drawn = () => page.evaluate(() => document.querySelector('#preview #smart-subtitles').style.getPropertyValue('--translated-color'));
+    const drawn = () => page.evaluate(() => document.querySelector('#preview #quill-subtitles').style.getPropertyValue('--translated-color'));
     await page.locator('#translationColorMore').click();
     const pink = await page.locator('#translationColorPalette [title="Light pink"]').getAttribute('value');
     await page.locator('#translationColorPalette [title="Light pink"]').click(); await until(pink); assert.equal(await drawn(), pink);
@@ -160,7 +160,7 @@ try {
     const tabs = await chrome.tabs.query({ url: 'http://127.0.0.1/*' });
     return chrome.tabs.sendMessage(tabs[0].id, { type: 'snapshot' });
   });
-  await waitForCall(1, async () => JSON.stringify(await page.evaluate(() => ({ ...document.querySelector('#smart-subtitles')?.dataset }))));
+  await waitForCall(1, async () => JSON.stringify(await page.evaluate(() => ({ ...document.querySelector('#quill-subtitles')?.dataset }))));
   // Translation starts at the viewer's place: a video opened halfway through starts there.
   // The test clock opens the demo at 900 s (browser-test-clock.js), on line 300.
   assert.equal(calls[0].cues[0].text, 'Dialogue 300', 'starts at the line on screen');
@@ -204,18 +204,18 @@ try {
   // to 20:00 (3 minutes back), at 20:00 to the end. The whole track is then translated.
   // Settled: nothing out and the count unchanged for a second (the status may still be the last place's).
   const settled = async () => {
-    const count = () => page.evaluate(() => { const d = document.querySelector('#smart-subtitles')?.dataset; return d?.running === '0' ? Number(d.translated) : -1; });
+    const count = () => page.evaluate(() => { const d = document.querySelector('#quill-subtitles')?.dataset; return d?.running === '0' ? Number(d.translated) : -1; });
     for (let last = -2, since = Date.now(), end = Date.now() + 60000; Date.now() < end; await delay(200)) {
       const now = await count(); if (now !== last) { last = now; since = Date.now(); } else if (now >= 0 && Date.now() - since >= 1000) return;
     }
-    throw new Error(`translation did not settle: ${JSON.stringify(await page.evaluate(() => { const d = document.querySelector('#smart-subtitles')?.dataset || {}; return { running: d.running, translated: d.translated, status: d.status, detail: d.detail, failure: d.failure, error: d.error, at: d.at }; }))}`);
+    throw new Error(`translation did not settle: ${JSON.stringify(await page.evaluate(() => { const d = document.querySelector('#quill-subtitles')?.dataset || {}; return { running: d.running, translated: d.translated, status: d.status, detail: d.detail, failure: d.failure, error: d.error, at: d.at }; }))}`);
   };
-  const through = async (paused, ...times) => { for (const time of times) { await setPlayback(time, paused); await page.waitForFunction(t => document.querySelector('#smart-subtitles')?.dataset.at === String(t), time); await settled(); } };
-  await setPlayback(5, true); await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.at === '5'); await settled();
-  const early = await page.evaluate(() => Number(document.querySelector('#smart-subtitles').dataset.translated));
+  const through = async (paused, ...times) => { for (const time of times) { await setPlayback(time, paused); await page.waitForFunction(t => document.querySelector('#quill-subtitles')?.dataset.at === String(t), time); await settled(); } };
+  await setPlayback(5, true); await page.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.at === '5'); await settled();
+  const early = await page.evaluate(() => Number(document.querySelector('#quill-subtitles').dataset.translated));
   assert.ok(early < 600, `at 0:05 a paid translator stops 10 minutes ahead (${early} lines)`);
   await through(true, 600, 1200);
-  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
+  await page.waitForFunction(() => Number(document.querySelector('#quill-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   const once = list => { assert.equal(new Set(list).size, list.length, 'each line once'); assert.deepEqual([...list].sort(), Array.from({ length: 600 }, (_, i) => `Dialogue ${i}`).sort()); };
   once(calls.flatMap(p => p.cues.map(c => c.text)));
   assert.ok(mostAtOnce >= 2 && mostAtOnce <= 4, `up to 4 requests at once (most: ${mostAtOnce})`);
@@ -227,16 +227,16 @@ try {
   assert.ok(carried.every(c => c.translation === `Translated ${c.text}`), 'context translations belong to their lines');
   assert.ok(calls.every(p => [...p.before, ...p.after].every(c => c.start === undefined)), 'context lines are sent without times');
   let before = calls.length; await page.reload(); await setPlayback(900);
-  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
+  await page.waitForFunction(() => Number(document.querySelector('#quill-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   assert.equal(calls.length, before, 'reloading reuses IndexedDB translations');
   assert.equal((await snapshot()).cache.restored, 600, 'the entire cached track is restored before the translation queue runs');
   await setPlayback(1500);
-  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.subtitleTime === '1500');
+  await page.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.subtitleTime === '1500');
   assert.equal(calls.length, before, 'seeking does not restart completed translation');
   const info = await snapshot(); assert.equal(info.translation.error, ''); assert.equal(info.health.ok, true, `self-checks after seeks: ${JSON.stringify(info.health)}`);
   // Stop the real worker. Completed windows must remain available after it wakes again.
   const cdp = await context.newCDPSession(settings); await cdp.send('ServiceWorker.enable'); await cdp.send('ServiceWorker.stopAllWorkers');
-  await page.reload(); worker = context.serviceWorkers().find(w => !w.isClosed?.()) || await context.waitForEvent('serviceworker'); await setPlayback(900); await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
+  await page.reload(); worker = context.serviceWorkers().find(w => !w.isClosed?.()) || await context.waitForEvent('serviceworker'); await setPlayback(900); await page.waitForFunction(() => Number(document.querySelector('#quill-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   assert.equal((await savedKey()).keyHint, '-key', 'the saved key still decrypts after the worker restarts');
   assert.equal(calls.length, before, 'a worker restart reuses the entire saved track');
   const builtin = await settings.evaluate(async () => ({ exposed: typeof Translator === 'function', availability: typeof Translator === 'function' ? await Translator.availability({ sourceLanguage: 'en', targetLanguage: 'es' }) : 'unavailable' }));
@@ -288,25 +288,25 @@ try {
   await popup.waitForFunction(() => document.querySelector('#toast').textContent === 'Deleted 600 translated lines. Translating again from where you are.', null, { timeout: 20000 });
   // At 900 s the translator stays within 10 minutes ahead (to 1500 s) and fills in only the 3
   // minutes before (from 720 s): 260 lines, and nothing more, however long it waits.
-  const translatedNow = () => page.evaluate(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated));
-  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) >= 260, null, { timeout: 60000 });
+  const translatedNow = () => page.evaluate(() => Number(document.querySelector('#quill-subtitles')?.dataset.translated));
+  await page.waitForFunction(() => Number(document.querySelector('#quill-subtitles')?.dataset.translated) >= 260, null, { timeout: 60000 });
   // (+ at most one batch that started under the 10-minute limit and takes its whole 30 s.)
   await page.waitForTimeout(1500); assert.ok(await translatedNow() <= 272, `nothing older than 3 minutes before the viewer (${await translatedNow()})`);
   // Jumping to 29:50: the end and the 3 minutes before it (25:00 to 26:50, jumped over, waits);
   // going back to the start, then on, translates everything that is left.
-  await setPlayback(1790); await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) >= 320, null, { timeout: 60000 });
+  await setPlayback(1790); await page.waitForFunction(() => Number(document.querySelector('#quill-subtitles')?.dataset.translated) >= 320, null, { timeout: 60000 });
   await through(false, 5, 600, 1500);
-  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
+  await page.waitForFunction(() => Number(document.querySelector('#quill-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   await setPlayback(900);
   const again = calls.slice(before);
   once(again.flatMap(p => p.cues.map(c => c.text)));
   before = calls.length;
   // Size: one slider, with − and +, sizes both lines, in proportion to the picture (pixels on a 720-pixel-high picture).
-  const size = () => page.evaluate(() => parseFloat(document.querySelector('#smart-subtitles').style.getPropertyValue('--subtitle-size')));
-  const height = await page.evaluate(() => document.querySelector('#smart-subtitles').getBoundingClientRect().height);
+  const size = () => page.evaluate(() => parseFloat(document.querySelector('#quill-subtitles').style.getPropertyValue('--subtitle-size')));
+  const height = await page.evaluate(() => document.querySelector('#quill-subtitles').getBoundingClientRect().height);
   const sizeIs = async (setting, label) => {
     const want = Math.max(12, setting * height / 720);
-    try { await page.waitForFunction(v => Math.abs(parseFloat(document.querySelector('#smart-subtitles').style.getPropertyValue('--subtitle-size')) - v) < 0.6, want, { timeout: 5000 }); }
+    try { await page.waitForFunction(v => Math.abs(parseFloat(document.querySelector('#quill-subtitles').style.getPropertyValue('--subtitle-size')) - v) < 0.6, want, { timeout: 5000 }); }
     catch (e) { throw new Error(`${label}: size ${await size()}, expected ${want}`, { cause: e }); }
   };
   await popup.locator('#fontSize').fill('72'); await sizeIs(72, 'slider');
@@ -439,10 +439,10 @@ try {
   await settings.evaluate(() => { window.showDirectoryPicker = async () => navigator.storage.getDirectory(); });
   await settings.locator('#chooseFolder').click();
   await settings.locator('#cacheFolderStatus', { hasText: 'older' }).waitFor();
-  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600);
+  await page.waitForFunction(() => Number(document.querySelector('#quill-subtitles')?.dataset.translated) === 600);
   const diskData = () => settings.evaluate(async () => {
     const { cacheFolder } = await import('./cache.js');
-    const root = await cacheFolder(), dir = await root.getDirectoryHandle('smart-subtitles-db');
+    const root = await cacheFolder(), dir = await root.getDirectoryHandle('quill-subtitles-db');
     const files = []; for await (const [name] of dir.entries()) files.push(name);
     const read = async prefix => JSON.parse(await (await (await dir.getFileHandle(files.find(name => name.startsWith(prefix)))).getFile()).text());
     return { files, source: await read('source-'), translations: await read('translation-') };
@@ -454,43 +454,43 @@ try {
   assert.doesNotMatch(JSON.stringify(disk), /synthetic-api-key|sealed|Bearer/);
   await settings.evaluate(async () => {
     const { clearCache, cacheFolder } = await import('./cache.js'); await clearCache();
-    const dir = await (await cacheFolder()).getDirectoryHandle('smart-subtitles-db');
+    const dir = await (await cacheFolder()).getDirectoryHandle('quill-subtitles-db');
     const stream = await (await dir.getFileHandle('keep-unrelated.txt', { create: true })).createWritable();
     await stream.write('Keep this file'); await stream.close();
   });
   await cdp.send('ServiceWorker.stopAllWorkers');
   await page.reload();
   worker = context.serviceWorkers().find(w => !w.isClosed?.()) || await context.waitForEvent('serviceworker');
-  await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 10000 });
+  await page.waitForFunction(() => Number(document.querySelector('#quill-subtitles')?.dataset.translated) === 600, null, { timeout: 10000 });
   assert.equal((await snapshot()).cache.storage, 'folder'); assert.equal((await snapshot()).cache.restored, 600);
   assert.equal(calls.length, before, 'the selected directory and its database restore without a translation request');
   await settings.evaluate(async () => {
     const { cacheFolder } = await import('./cache.js');
-    const dir = await (await cacheFolder()).getDirectoryHandle('smart-subtitles-db');
+    const dir = await (await cacheFolder()).getDirectoryHandle('quill-subtitles-db');
     for await (const [name] of dir.entries()) if (name.startsWith('translation-')) {
       const stream = await (await dir.getFileHandle(name)).createWritable(); await stream.write('{damaged'); await stream.close();
     }
     await chrome.runtime.sendMessage({ type: 'cacheFolderChanged' });
   });
-  await page.waitForFunction(() => /folder is damaged/.test(document.querySelector('#smart-subtitles')?.dataset.error || ''));
+  await page.waitForFunction(() => /folder is damaged/.test(document.querySelector('#quill-subtitles')?.dataset.error || ''));
   assert.equal((await snapshot()).popup.action, 'database', 'database failures lead to folder settings, not account sign-in');
   assert.equal(calls.length, before, 'a damaged database pauses instead of silently buying another translation');
   await settings.evaluate(async disk => {
     const { cacheFolder } = await import('./cache.js');
-    const dir = await (await cacheFolder()).getDirectoryHandle('smart-subtitles-db');
+    const dir = await (await cacheFolder()).getDirectoryHandle('quill-subtitles-db');
     const name = disk.files.find(name => name.startsWith('translation-'));
     const stream = await (await dir.getFileHandle(name)).createWritable(); await stream.write(JSON.stringify(disk.translations)); await stream.close();
     await chrome.runtime.sendMessage({ type: 'cacheFolderChanged' });
   }, disk);
-  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.translated === '600');
+  await page.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.translated === '600');
   // Each paid reply's tokens are added to the month (the fixture model has no price: tokens only).
   const spent = await settings.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'spending' })).data.byProvider.custom);
   assert.ok(spent?.requests > 0 && spent.output === spent.requests * 20 && spent.input === spent.requests * 30 && spent.usd === 0 && spent.unpriced === spent.requests, `spending recorded per reply: ${JSON.stringify(spent)}`);
   // Another copy of the extension, newer, on the same page: this one steps aside (hidden, no keys), then takes over again when it goes.
-  await page.evaluate(() => { const other = document.createElement('div'); other.id = 'smart-subtitles'; other.dataset.version = '99.0.0'; other.dataset.runtime = 'z'; document.body.append(other); });
-  await page.waitForFunction(() => { const ours = [...document.querySelectorAll('#smart-subtitles')].find(e => e.dataset.runtime !== 'z'); return ours?.style.display === 'none' && ours.dataset.status === 'Another copy of Quill Subtitles is on'; });
+  await page.evaluate(() => { const other = document.createElement('div'); other.id = 'quill-subtitles'; other.dataset.version = '99.0.0'; other.dataset.runtime = 'z'; document.body.append(other); });
+  await page.waitForFunction(() => { const ours = [...document.querySelectorAll('#quill-subtitles')].find(e => e.dataset.runtime !== 'z'); return ours?.style.display === 'none' && ours.dataset.status === 'Another copy of Quill Subtitles is on'; });
   await page.evaluate(() => document.querySelector('[data-runtime="z"]').remove());
-  await page.waitForFunction(() => { const ours = document.querySelector('#smart-subtitles'); return ours.dataset.status !== 'Another copy of Quill Subtitles is on' && ours.style.display === 'block'; }, null, { timeout: 15000 });
+  await page.waitForFunction(() => { const ours = document.querySelector('#quill-subtitles'); return ours.dataset.status !== 'Another copy of Quill Subtitles is on' && ours.style.display === 'block'; }, null, { timeout: 15000 });
   // Content scripts cannot read provider credentials from extension storage.
   const isolated = await worker.evaluate(async () => { const [tab] = await chrome.tabs.query({ url: 'http://127.0.0.1/*' }); return chrome.scripting.executeScript({ target: { tabId: tab.id }, func: async () => {
     for (const area of ['local', 'session']) { try { await chrome.storage[area].get(null); return false; } catch {} } return true;
@@ -520,21 +520,21 @@ try {
   await waitForCall(before + 1);
   await settings.evaluate(async () => {
     const { cacheFolder } = await import('./cache.js');
-    const dir = await (await cacheFolder()).getDirectoryHandle('smart-subtitles-db');
+    const dir = await (await cacheFolder()).getDirectoryHandle('quill-subtitles-db');
     const kept = await (await (await dir.getFileHandle('keep-unrelated.txt')).getFile()).text();
     if (kept !== 'Keep this file') throw new Error('Clearing translations changed an unrelated file');
   });
   // The test video's page reports how far it got (every 30 s while playing, on a pause, on leaving).
   await setPlayback(1200, true); await page.waitForTimeout(1000);
   const watched = await settings.evaluate(async () => {
-    const db = await new Promise(resolve => { const r = indexedDB.open('smart-subtitles'); r.onsuccess = () => resolve(r.result); });
+    const db = await new Promise(resolve => { const r = indexedDB.open('quill-subtitles'); r.onsuccess = () => resolve(r.result); });
     const all = await new Promise(resolve => { const r = db.transaction('tracks').objectStore('tracks').getAll(); r.onsuccess = () => resolve(r.result); });
     db.close(); return all.map(({ kind, length, furthest, paid }) => ({ kind, length, furthest, paid }));
   });
   assert.ok(watched.some(t => t.kind === 'video' && t.furthest >= 1199 && t.length === 1800 && t.paid), JSON.stringify(watched) + ' ' + 'the page reports its place and length for the clean-up order');
   // A full cache loses whole videos, those least likely to be watched again first: here a Short, then
-  // a finished video made by the free translator; an unfinished paid one and lines from before
-  // tracks were recorded stay once the cache is back under its target.
+  // a finished video made by the free translator; an unfinished paid one and lines without
+  // a track stay once the cache is back under its target.
   // The test video in another tab may still be saving lines: its track is kept out of the order and
   // the limits are set from what the database holds just before.
   const cleaned = await settings.evaluate(async () => {
@@ -542,23 +542,23 @@ try {
     await clearCache();
     const lines = (name, n) => Array.from({ length: n }, (_, i) => `${name}-${i}`), save = (keys, track) => writeCache(keys, keys.map(key => ({ sourceIds: [key], text: 'Saved', start: 0, end: 1 })), track);
     const key = c => c.repeat(64);
-    await save(lines('legacy', 20));
+    await save(lines('untagged', 20));
     await save(lines('short', 30), { key: key('a'), paid: true }); await trackWatched(key('a'), { kind: 'short', length: 40, at: 40 });
     await save(lines('finished', 30), { key: key('b'), paid: false }); await trackWatched(key('b'), { kind: 'video', length: 2700, at: 2650 });
     await save(lines('midway', 30), { key: key('c'), paid: true }); await trackWatched(key('c'), { kind: 'video', length: 2700, at: 900 });
-    const db = await new Promise(resolve => { const r = indexedDB.open('smart-subtitles'); r.onsuccess = () => resolve(r.result); });
+    const db = await new Promise(resolve => { const r = indexedDB.open('quill-subtitles'); r.onsuccess = () => resolve(r.result); });
     const read = (store, work) => new Promise(resolve => { const r = work(db.transaction(store).objectStore(store)); r.onsuccess = () => resolve(r.result); });
     const mine = new Set(['a', 'b', 'c'].map(key)), keep = new Set((await read('tracks', s => s.getAllKeys())).filter(k => !mine.has(k)));
     const total = await read('lines', s => s.count());
-    // 70 out: the Short (30), the finished video (30), then 10 of the oldest lines from before tracks.
+    // 70 out: the Short (30), the finished video (30), then 10 of the oldest lines without a track.
     const result = await cleanUp({ limit: total - 1, target: total - 70, now: Date.now() + 30 * 86400_000, keep });
     const tracks = (await read('tracks', s => s.getAllKeys())).filter(k => mine.has(k)).map(k => k[0]);
-    const legacy = await Promise.all(['legacy-0', 'legacy-19'].map(k => read('lines', s => s.get(k)).then(Boolean)));
+    const untagged = await Promise.all(['untagged-0', 'untagged-19'].map(k => read('lines', s => s.get(k)).then(Boolean)));
     const midway = await read('lines', s => s.index('track').count(key('c')));
     db.close(); await clearCache();
-    return { removed: result.removed, tracks, legacy, midway };
+    return { removed: result.removed, tracks, untagged, midway };
   });
-  assert.deepEqual(cleaned, { removed: 70, tracks: ['c'], legacy: [false, true], midway: 30 }, 'the Short and the finished free video go first, whole, then the oldest lines from before tracks');
+  assert.deepEqual(cleaned, { removed: 70, tracks: ['c'], untagged: [false, true], midway: 30 }, 'the Short and the finished free video go first, whole, then the oldest lines without a track');
   await settings.locator('[data-provider=builtin]').click(); await settings.locator('#use').click();
   await settings.getByText('Now using Chrome.').waitFor();
   const chosen = await settings.evaluate(async () => {

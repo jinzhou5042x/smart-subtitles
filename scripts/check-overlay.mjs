@@ -104,7 +104,7 @@ const looks = await page.evaluate(() => {
   const box = document.createElement('div'); box.style.cssText = 'position:absolute;left:0;top:0;width:640px;height:360px'; document.body.append(box);
   const overlay = SubtitleOverlay.createOverlay(), view = { parent: box, rect: box.getBoundingClientRect(), size: 40, lang: 'zh-CN', translated: '你好。', original: 'Hello.', lift: 0 };
   overlay.draw({ ...view, colors: { translation: 'yellow', original: 'gray', background: 'none' }, veil: true });
-  const [t, o] = document.querySelector('#smart-subtitles').shadowRoot.querySelectorAll('.line'), css = e => getComputedStyle(e), r = t.getBoundingClientRect(), b = o.getBoundingClientRect();
+  const [t, o] = document.querySelector('#quill-subtitles').shadowRoot.querySelectorAll('.line'), css = e => getComputedStyle(e), r = t.getBoundingClientRect(), b = o.getBoundingClientRect();
   return { color: css(t).color, original: css(o).color, background: css(t).backgroundColor, filter: css(t).filter, originalFilter: css(o).filter, gap: [(r.left + r.right) / 2, (r.bottom + b.top) / 2] };
 });
 assert.equal(looks.color, 'rgb(255, 225, 77)'); assert.equal(looks.original, 'rgb(201, 206, 214)');
@@ -112,12 +112,12 @@ assert.equal(looks.background, 'rgba(10, 12, 16, 0)', 'no backing'); assert.matc
 // Font, weight and edge: each reaches both lines, an unknown one leaves the default, and another font is measured again.
 const types = await page.evaluate(() => {
   const box = document.createElement('div'); box.style.cssText = 'position:absolute;left:0;top:0;width:640px;height:360px'; document.body.append(box);
-  const kept = document.querySelector('#smart-subtitles'); kept.id = 'kept';
+  const kept = document.querySelector('#quill-subtitles'); kept.id = 'kept';
   const overlay = SubtitleOverlay.createOverlay(),
-    host = () => document.querySelector('#smart-subtitles');
+    host = () => document.querySelector('#quill-subtitles');
   const see = type => { overlay.draw({ parent: box, rect: box.getBoundingClientRect(), size: 40, lang: 'zh-CN', translated: '你好。', original: 'Where are you going tonight?', lift: 0, type }); return [...host().shadowRoot.querySelectorAll('.line')].map(l => { const c = getComputedStyle(l); return { family: c.fontFamily, weight: c.fontWeight, stroke: parseFloat(c.webkitTextStrokeWidth), size: parseFloat(c.fontSize), width: l.getBoundingClientRect().width }; }); };
   const out = [undefined, { font: 'serif', weight: 'bold', edge: 'outline' }, { font: 'wide', weight: 'regular', edge: 'thick' }, { font: 'constructor', weight: 'x', edge: 'y' }].map(see);
-  overlay.remove(); box.remove(); kept.id = 'smart-subtitles'; return out;
+  overlay.remove(); box.remove(); kept.id = 'quill-subtitles'; return out;
 });
 const [plain, serif, wide, unknown] = types;
 assert.deepEqual(unknown, plain, 'unknown values are the defaults'); for (const l of plain) { assert.equal(l.weight, '600'); assert.equal(l.stroke, 0); }
@@ -125,9 +125,9 @@ for (const l of serif) { assert.match(l.family, /Georgia/); assert.equal(l.weigh
 for (const l of wide) { assert.match(l.family, /Verdana/); assert.equal(l.weight, '400'); assert.ok(l.stroke > serif[0].stroke); }
 assert.match(serif[0].family, /SimSun/); assert.notEqual(serif[1].width, plain[1].width);
 await page.mouse.move(...looks.gap); await page.waitForTimeout(200);
-assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#smart-subtitles').shadowRoot.querySelector('.line')).filter), 'none', 'shown with the pointer between the lines');
+assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#quill-subtitles').shadowRoot.querySelector('.line')).filter), 'none', 'shown with the pointer between the lines');
 await page.mouse.move(5, 5); await page.waitForTimeout(200);
-assert.match(await page.evaluate(() => getComputedStyle(document.querySelector('#smart-subtitles').shadowRoot.querySelector('.line')).filter), /blur/, 'blurred again away from them');
+assert.match(await page.evaluate(() => getComputedStyle(document.querySelector('#quill-subtitles').shadowRoot.querySelector('.line')).filter), /blur/, 'blurred again away from them');
 // The largest size with long lines: the block stays inside the picture (above it the page or the screen's edge).
 const tallest = await page.evaluate(() => {
   document.body.innerHTML = '';
@@ -136,9 +136,9 @@ const tallest = await page.evaluate(() => {
   const results = [];
   for (const [lift, notice] of [[0, ''], [120, ''], [120, 'Move your pointer over the video or pause once to sync subtitles']]) {
     SubtitleOverlay.createOverlay().draw({ parent: box, rect: box.getBoundingClientRect(), size: 100, lang: 'zh-CN', translated: '我知道你觉得这不公平，但我们早就说好了，只要有人在车站附近看见他，就马上给我打电话，不管多晚都行，因为这是我们唯一的机会。', original: long, lift, notice });
-    const lines = [...document.querySelectorAll('#smart-subtitles')].at(-1).shadowRoot.querySelectorAll('.line'), boxes = [...lines].map(l => l.getBoundingClientRect());
+    const lines = [...document.querySelectorAll('#quill-subtitles')].at(-1).shadowRoot.querySelectorAll('.line'), boxes = [...lines].map(l => l.getBoundingClientRect());
     results.push(Math.min(...boxes.map(r => r.top)));
-    document.querySelectorAll('#smart-subtitles').forEach(e => e.remove());
+    document.querySelectorAll('#quill-subtitles').forEach(e => e.remove());
   }
   return results;
 });
@@ -150,7 +150,7 @@ const veil = await page.evaluate(async () => {
   let clicks = 0; box.addEventListener('click', () => clicks++);
   const overlay = SubtitleOverlay.createOverlay(), view = { parent: box, rect: box.getBoundingClientRect(), size: 40, lang: 'zh-CN', translated: '你好。', original: 'Hello.', lift: 0, veil: true };
   overlay.draw(view);
-  const root = document.querySelector('#smart-subtitles').shadowRoot, line = () => root.querySelector('.line'), blurred = async () => { await new Promise(r => setTimeout(r, 250)); return getComputedStyle(line()).filter !== 'none'; };
+  const root = document.querySelector('#quill-subtitles').shadowRoot, line = () => root.querySelector('.line'), blurred = async () => { await new Promise(r => setTimeout(r, 250)); return getComputedStyle(line()).filter !== 'none'; };
   const r = line().getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2, out = {};
   const fire = (type, extra = {}) => window.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, bubbles: true, ...extra }));
   out.start = await blurred();

@@ -6,7 +6,7 @@
 // Subtitle files arrive from capture.js, which runs in the page's own JavaScript world.
 (() => {
   if (!globalThis.SubtitleSites.identify(location.href)) return;
-  if (globalThis.__smartSubtitles) return;
+  if (globalThis.__quillSubtitles) return;
   const C = globalThis.SubtitleCore, T = globalThis.SubtitleTracks, site = globalThis.SubtitleSite, version = chrome.runtime.getManifest().version;
   const send = async message => { const r = await chrome.runtime.sendMessage(message); if (!r?.ok) throw Object.assign(new Error(r?.error || 'Connection lost; reload the page'), { needsUser: r?.needsUser, code: r?.code, diagnostic: r?.diagnostic }); return r.data; };
   const session = new globalThis.SubtitleSession.TranslationSession({ send });
@@ -21,7 +21,7 @@
   const here = () => globalThis.SubtitleSites.pageKey(location.href);
   const parseXml = text => new DOMParser().parseFromString(text, 'application/xml');
   // To capture.js in the page's world: stop, resume, replay (what it captured), resource-result.
-  const toCapture = (type, data = {}) => window.postMessage({ type: `smart-subtitles-${type}`, ...data }, location.origin);
+  const toCapture = (type, data = {}) => window.postMessage({ type: `quill-subtitles-${type}`, ...data }, location.origin);
   let settings, video, page = site.episodeKey(), lastScan = 0, videoSeenAt = 0;
   // trackAt: when the last subtitle file arrived (a mismatch is only reported after a moment).
   let trackAt = 0;
@@ -240,13 +240,13 @@
   let nativeHidden = 'unknown';
   function hideNativeCaptions() {
     // The rule is shared with another copy of the extension: one that stepped aside left it alone.
-    if (nativeHidden === 'ceded') nativeHidden = document.getElementById('smart-subtitles-native-captions')?.textContent.replace(/\{.*$/, '') || '';
+    if (nativeHidden === 'ceded') nativeHidden = document.getElementById('quill-subtitles-native-captions')?.textContent.replace(/\{.*$/, '') || '';
     const selector = settings?.enabled && selected && site.nativeCaptions || '';
     if (selector === nativeHidden) return;
     nativeHidden = selector;
-    let style = document.getElementById('smart-subtitles-native-captions');
+    let style = document.getElementById('quill-subtitles-native-captions');
     if (!selector) { style?.remove(); return; }
-    if (!style) { style = document.createElement('style'); style.id = 'smart-subtitles-native-captions'; (document.head || document.documentElement).append(style); }
+    if (!style) { style = document.createElement('style'); style.id = 'quill-subtitles-native-captions'; (document.head || document.documentElement).append(style); }
     style.textContent = `${selector}{visibility:hidden!important}`;
   }
   // 'ok <stretches measured>' or the issues found (probe.js), for live checks.
@@ -467,7 +467,7 @@
   // know this and keeps drawing: the popup asks to turn one off.
   const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
   function rivalCopy() {
-    for (const other of document.querySelectorAll('[id="smart-subtitles"][data-version]')) {
+    for (const other of document.querySelectorAll('[id="quill-subtitles"][data-version]')) {
       const id = other.dataset.runtime, v = other.dataset.version;
       if (id === chrome.runtime.id || (!id && v === version)) continue;
       if (newer(v, version) || (v === version && id < chrome.runtime.id)) return v;
@@ -477,7 +477,7 @@
   function tick() {
     // The extension was reloaded or updated: this script can no longer reach it and a new one
     // takes over. Leave nothing behind that would draw stale lines beside the new overlay.
-    if (!chrome.runtime?.id) { clearInterval(timer); overlay.remove(); document.getElementById('smart-subtitles-native-captions')?.remove(); return; }
+    if (!chrome.runtime?.id) { clearInterval(timer); overlay.remove(); document.getElementById('quill-subtitles-native-captions')?.remove(); return; }
     overlay.describe({ version, runtime: chrome.runtime.id });
     const rival = rivalCopy();
     if (rival !== ceded) {
@@ -576,7 +576,7 @@
   window.addEventListener('message', e => {
     if (e.source !== window || e.origin !== location.origin) return;
     const data = e.data;
-    if (data?.type === 'smart-subtitles-resource-request' && data.page === here() && typeof data.id === 'string' && data.id.length < 80 && globalThis.SubtitleSites.subtitleResource(data.url, location.href)) {
+    if (data?.type === 'quill-subtitles-resource-request' && data.page === here() && typeof data.id === 'string' && data.id.length < 80 && globalThis.SubtitleSites.subtitleResource(data.url, location.href)) {
       const { id, page: requestedPage, url } = data;
       const reply = result => { if (requestedPage === here()) toCapture('resource-result', { id, page: requestedPage, ...result }); };
       send({ type: 'subtitleResource', url }).then(reply, () => reply({ error: `Could not read the ${site.name} subtitle file` }));
@@ -586,7 +586,7 @@
     // Reset before accepting any event for a new route. Otherwise the first progress
     // event can clear a caption-state event delivered just before it.
     samePage();
-    if (data.type === 'smart-subtitles-track-state') {
+    if (data.type === 'quill-subtitles-track-state') {
       if (['waiting', 'ready', 'noEnglish', 'unavailable', 'live', 'login', 'noSubtitles'].includes(data.state)) capture.state = data.state;
       if (data.state === 'unavailable') capture.captionResponse = {
         reason: ['empty_response', 'invalid_caption_format'].includes(data.detail?.reason) ? data.detail.reason : 'unknown',
@@ -600,11 +600,11 @@
         attempts: Math.max(0, Math.min(9, Number(data.detail?.nativeLoad?.attempts) || 0)),
         last: typeof data.detail?.nativeLoad?.last === 'string' ? data.detail.nativeLoad.last.slice(0, 40) : '' };
       capture.selectedLanguage = typeof data.detail?.selectedLanguage === 'string' && /^[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*$/i.test(data.detail.selectedLanguage) ? data.detail.selectedLanguage.slice(0, 32) : '';
-    } else if (data.type === 'smart-subtitles-progress') {
+    } else if (data.type === 'quill-subtitles-progress') {
       samePage();
       for (const key of ['metadata', 'manifests', 'found', 'pending', 'received']) capture[key] = Math.max(0, Math.min(40000, Number(data[key]) || 0));
-    } else if (data.type === 'smart-subtitles-capture-error') captureError = String(data.error).slice(0, 200);
-    else if (data.type === 'smart-subtitles-captured' && typeof data.text === 'string' && data.text.length <= 5_000_000) {
+    } else if (data.type === 'quill-subtitles-capture-error') captureError = String(data.error).slice(0, 200);
+    else if (data.type === 'quill-subtitles-captured' && typeof data.text === 'string' && data.text.length <= 5_000_000) {
       samePage();
       const fingerprint = C.hash(data.text); if (tracks.some(t => t.fingerprint === fingerprint)) return;
       try {
@@ -620,7 +620,7 @@
       } catch (error) { captureError = error.message; }
     }
   });
-  window.addEventListener('smart-subtitles-builtin-ready', () => { session.retry(); tick(); });
+  window.addEventListener('quill-subtitles-builtin-ready', () => { session.retry(); tick(); });
   document.addEventListener('fullscreenchange', render);
   window.addEventListener('keydown', onKey, true);
   for (const type of ['keydown', 'pointerdown']) window.addEventListener(type, e => {
@@ -638,5 +638,5 @@
   void loadSettings();
   const timer = setInterval(tick, 150);
   // Mark ready only after initialization succeeds, so a failed attach can retry.
-  globalThis.__smartSubtitles = true;
+  globalThis.__quillSubtitles = true;
 })();

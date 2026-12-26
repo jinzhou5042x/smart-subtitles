@@ -31,7 +31,7 @@
   // playlists of previews (home and show pages, other titles) without them, during playback too.
   const PLAYBACK = /[?&](?:vsgn|xapsub|webbrowser)=/;
   const SIGNED_WAIT = 3000;
-  const mark = id => { if (id) document.documentElement.dataset.smartSubtitlesTitle = id; else delete document.documentElement.dataset.smartSubtitlesTitle; };
+  const mark = id => { if (id) document.documentElement.dataset.quillSubtitlesTitle = id; else delete document.documentElement.dataset.quillSubtitlesTitle; };
   const attributes = line => Object.fromEntries([...line.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]));
 
   // The parts of a media playlist: { start, duration, files } between discontinuities.

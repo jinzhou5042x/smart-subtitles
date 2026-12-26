@@ -87,9 +87,9 @@ async function fixture({ videos = [] } = {}) {
     performance: { now: () => 1000, getEntriesByType: () => [], setResourceTimingBufferSize() {} }, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {},
     document: { querySelector: () => null, querySelectorAll: s => s.includes('video') ? videos : [] } });
   for (const file of ['sites.js', 'capture/hbomax.js', 'capture.js']) vm.runInContext(await read(file), context);
-  for (const fn of listeners.get('message') || []) fn({ source: window, origin, data: { type: 'smart-subtitles-active', enabled: true } });
+  for (const fn of listeners.get('message') || []) fn({ source: window, origin, data: { type: 'quill-subtitles-active', enabled: true } });
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setTimeout(resolve, 2)); };
-  return { window, messages, requests, settle, captured: () => messages.filter(m => m.type === 'smart-subtitles-captured') };
+  return { window, messages, requests, settle, captured: () => messages.filter(m => m.type === 'quill-subtitles-captured') };
 }
 
 test('HBO Max capture: the episode\'s track joined across ads, without the preview or the ads\' empty files', async () => {
@@ -98,7 +98,7 @@ test('HBO Max capture: the episode\'s track joined across ads, without the previ
   const vtts = f.requests.filter(u => /\.vtt$/.test(u)).map(u => new URL(u).pathname);
   // Only the episode's segments: never the preview's, never the ads' empty file.
   assert.deepEqual(vtts, ['/r/dash/episode/t/d4d6f1/t0/1.vtt', '/r/dash/episode/t/d4d6f1/t0/2.vtt']);
-  assert.equal(f.messages.some(m => m.type === 'smart-subtitles-capture-error'), false);
+  assert.equal(f.messages.some(m => m.type === 'quill-subtitles-capture-error'), false);
   assert.equal(vtts.some(p => p.includes('empty-dash-subs')), false);
   assert.equal(vtts.some(p => p.includes('/t1/')), false, 'Spanish is not read');
   const captured = f.captured();
@@ -109,7 +109,7 @@ test('HBO Max capture: the episode\'s track joined across ads, without the previ
   assert.match(track.text, /00:00:00\.875 --> 00:00:02\.460[^\n]*\n\[TV static drones\]/);
   assert.match(track.text, /00:12:12\.648 --> 00:12:15\.651[^\n]*\n\[indistinct chatter\]/);
   assert.doesNotMatch(track.text, /New York/);
-  const timeline = f.messages.findLast(m => m.type === 'smart-subtitles-hbomax-timeline');
+  const timeline = f.messages.findLast(m => m.type === 'quill-subtitles-hbomax-timeline');
   assert.equal(timeline.page, id);
   assert.deepEqual(JSON.parse(JSON.stringify(timeline.periods)).map(p => [p.start, +p.end.toFixed(3), +p.offset.toFixed(3)]), [[38.038, 769.351, 0], [844.426, 1294.542, 731.313]]);
   assert.deepEqual(JSON.parse(JSON.stringify(timeline.ads)).map(p => [p.start, +p.end.toFixed(3)]), [[0, 38.038], [769.351, 844.426]]);
@@ -140,11 +140,11 @@ async function playerFixture() {
 
 test('HBO Max player: the episode\'s time inside a part, nothing in ads or the preview, seeks into the right part', async () => {
   const p = await playerFixture();
-  assert.deepEqual(JSON.parse(JSON.stringify(p.posted)), [{ type: 'smart-subtitles-hbomax-hello' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(p.posted)), [{ type: 'quill-subtitles-hbomax-hello' }]);
   assert.ok(Number.isNaN(p.site.subtitleTime(p.video)));
-  p.deliver({ type: 'smart-subtitles-hbomax-timeline', page: id, duration: 1181.429,
+  p.deliver({ type: 'quill-subtitles-hbomax-timeline', page: id, duration: 1181.429,
     periods: [{ start: 38.038, end: 769.351, offset: 0 }, { start: 844.426, end: 1294.542, offset: 731.313 }], ads: [{ start: 0, end: 38.038 }, { start: 769.351, end: 844.426 }] });
-  p.deliver({ type: 'smart-subtitles-hbomax-timeline', page: 'another', duration: 1, periods: [{ start: 0, end: 1, offset: 0 }] });
+  p.deliver({ type: 'quill-subtitles-hbomax-timeline', page: 'another', duration: 1, periods: [{ start: 0, end: 1, offset: 0 }] });
   assert.ok(Math.abs(p.site.subtitleTime(p.video) - 1.962) < 1e-9);
   assert.equal(p.site.adBreak(), false);
   for (const time of [10, 800]) { p.video.currentTime = time; assert.ok(Number.isNaN(p.site.subtitleTime(p.video)), String(time)); assert.equal(p.site.adBreak(), true, String(time)); }
@@ -163,8 +163,8 @@ test('HBO Max capture: a shorter manifest loaded later on the page does not repl
   const f = await fixture();
   await f.window.fetch(manifestURL); await f.settle();
   await f.window.fetch(`${cdn}/r/dash/pause-ad/dash.mpd`); await f.settle();
-  f.window.postMessage({ type: 'smart-subtitles-hbomax-hello' });
-  const timeline = f.messages.findLast(m => m.type === 'smart-subtitles-hbomax-timeline');
+  f.window.postMessage({ type: 'quill-subtitles-hbomax-hello' });
+  const timeline = f.messages.findLast(m => m.type === 'quill-subtitles-hbomax-timeline');
   assert.equal(timeline.duration.toFixed(3), '1181.429');
 });
 
@@ -172,14 +172,14 @@ test('HBO Max capture: the ad-free fallback manifest never replaces the stitched
   const f = await fixture();
   await f.window.fetch(manifestURL); await f.settle();
   await f.window.fetch(`${cdn}/r/dash/episode/384206_fallback.mpd?ctx=x`); await f.settle();
-  f.window.postMessage({ type: 'smart-subtitles-hbomax-hello' });
-  const timeline = f.messages.findLast(m => m.type === 'smart-subtitles-hbomax-timeline');
+  f.window.postMessage({ type: 'quill-subtitles-hbomax-hello' });
+  const timeline = f.messages.findLast(m => m.type === 'quill-subtitles-hbomax-timeline');
   assert.equal(timeline.periods.map(p => p.start.toFixed(3)).join(), '38.038,844.426');
   assert.equal(timeline.ads.length, 2);
 });
 
 test('HBO Max capture: the manifest of the next episode, loaded before the address changes, never replaces the one playing', async () => {
-  const timelineOf = f => { f.window.postMessage({ type: 'smart-subtitles-hbomax-hello' }); return f.messages.findLast(m => m.type === 'smart-subtitles-hbomax-timeline'); };
+  const timelineOf = f => { f.window.postMessage({ type: 'quill-subtitles-hbomax-hello' }); return f.messages.findLast(m => m.type === 'quill-subtitles-hbomax-timeline'); };
   // The element plays this episode's stream (1388.469 s).
   const f = await fixture({ videos: [{ duration: 1388.469 }] });
   await f.window.fetch(manifestURL); await f.settle();

@@ -224,7 +224,7 @@
     const finish = (restore = true) => {
       if (done) return; done = true; clearTimeout(timer); clearTimeout(settleTimer);
       scope.removeEventListener?.('click', intent, true); scope.removeEventListener?.('keydown', intent, true);
-      style?.remove(); player.removeAttribute?.('data-smart-subtitles-caption-loading');
+      style?.remove(); player.removeAttribute?.('data-quill-subtitles-caption-loading');
       s.bootstrap = null;
       // Why this attempt ended, for diagnosis (live 2026-12-13: a Shorts swipe stayed "Loading" for seconds).
       s.nativeLast = !restore ? 'viewer' : api.here() !== page ? 'page changed' : s.received ? 'loaded' : timedOut ? 'no request' : 'empty';
@@ -262,8 +262,8 @@
     // Avoid briefly showing a second subtitle overlay while the native module loads.
     style = document.createElement?.('style');
     if (style) {
-      style.textContent = '[data-smart-subtitles-caption-loading] .ytp-caption-window-container{visibility:hidden!important}';
-      player.setAttribute?.('data-smart-subtitles-caption-loading', ''); player.appendChild?.(style);
+      style.textContent = '[data-quill-subtitles-caption-loading] .ytp-caption-window-container{visibility:hidden!important}';
+      player.setAttribute?.('data-quill-subtitles-caption-loading', ''); player.appendChild?.(style);
     }
     timer = setTimeout(() => { timedOut = true; finish(); }, 8000);
     try {

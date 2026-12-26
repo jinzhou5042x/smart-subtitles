@@ -1,8 +1,8 @@
 (() => {
   if (!globalThis.SubtitleSites.identify(location.href)) return;
   // MAIN-world hooks survive an extension reload. Reuse their replay buffer.
-  if (globalThis.__smartSubtitlesCaptureInstalled) return;
-  globalThis.__smartSubtitlesCaptureInstalled = true;
+  if (globalThis.__quillSubtitlesCaptureInstalled) return;
+  globalThis.__quillSubtitlesCaptureInstalled = true;
   // The title on screen, as the registry names it (the path, unless the service says otherwise).
   const here = () => globalThis.SubtitleSites.pageKey(location.href);
   const buffer = [], requested = new Set();
@@ -22,7 +22,7 @@
     if (page !== here()) return;
     if (progress.page !== page) progress = fresh(page);
     for (const [key, amount] of Object.entries(changes)) progress[key] += amount;
-    emit({ type: 'smart-subtitles-progress', ...progress });
+    emit({ type: 'quill-subtitles-progress', ...progress });
   }
   // What the service's registry entry adds to the general rules below.
   const hints = globalThis.SubtitleSites.service(location.href)?.capture || {};
@@ -48,7 +48,7 @@
     if (captureAdapter && !normalized) return false;
     if (normalized) ({ text, language, duration, declared } = normalized);
     let name = label; if (!name) try { name = new URL(url, location.href).pathname.split('/').at(-1); } catch { name = 'captions'; }
-    const data = { type: 'smart-subtitles-captured', page, name: normalized?.name || name, text, language, duration, timeOrigin, declared, automatic: normalized?.automatic === true };
+    const data = { type: 'quill-subtitles-captured', page, name: normalized?.name || name, text, language, duration, timeOrigin, declared, automatic: normalized?.automatic === true };
     buffer.push(data); if (buffer.length > 12) buffer.shift(); emit(data);
     report(page, { received: 1 });
     return true;
@@ -68,7 +68,7 @@
       const abort = () => finish(new Error('Subtitle request cancelled'));
       const timer = setTimeout(() => finish(new Error('Subtitle request timed out')), 18000);
       resourceRequests.set(id, { page, finish }); signal?.addEventListener('abort', abort, { once: true });
-      window.postMessage({ type: 'smart-subtitles-resource-request', id, page, url }, location.origin);
+      window.postMessage({ type: 'quill-subtitles-resource-request', id, page, url }, location.origin);
     });
   }
   async function get(url, signal) {
@@ -107,7 +107,7 @@
       }
       const count = (failures.get(key)?.count || 0) + 1;
       remember(failures, key, { count, after: Date.now() + Math.min(60000, 2000 * 2 ** Math.min(count - 1, 5)) });
-      requested.delete(key); emit({ type: 'smart-subtitles-capture-error', page, error: 'The complete subtitle file cannot be read right now' }); }
+      requested.delete(key); emit({ type: 'quill-subtitles-capture-error', page, error: 'The complete subtitle file cannot be read right now' }); }
     finally { downloads.delete(controller); report(page, { pending: -1 }); }
   }
   // An HLS subtitle playlist lists WebVTT segments; they are downloaded in order and joined into one
@@ -184,7 +184,7 @@
       }
       const count = (failures.get(key)?.count || 0) + 1;
       remember(failures, key, { count, after: Date.now() + Math.min(60000, 2000 * 2 ** Math.min(count - 1, 5)) });
-      requested.delete(key); emit({ type: 'smart-subtitles-capture-error', page, error: 'The complete subtitle file cannot be read right now' });
+      requested.delete(key); emit({ type: 'quill-subtitles-capture-error', page, error: 'The complete subtitle file cannot be read right now' });
     } finally { downloads.delete(controller); report(page, { pending: -1 }); }
   }
   // WebVTT carried in fragmented MP4 (ISO/IEC 14496-30; DASH codecs="wvtt"). Each fragment's
@@ -474,7 +474,7 @@
   window.addEventListener('popstate', () => { navigatedAt = performance.now(); setTimeout(() => { if (!stopped) scanTracks(); }, 0); });
   function postTimeline() {
     const page = here(), found = active && globalThis.SubtitleSites.watching(location.href) && timelines.get(page);
-    if (found) window.postMessage({ type: `smart-subtitles-${service}-timeline`, page, periods: found.periods, ads: found.ads || [], duration: found.duration, mediaDuration: found.mediaDuration || 0 }, location.origin);
+    if (found) window.postMessage({ type: `quill-subtitles-${service}-timeline`, page, periods: found.periods, ads: found.ads || [], duration: found.duration, mediaDuration: found.mediaDuration || 0 }, location.origin);
   }
   setInterval(postTimeline, 1000);
   const seconds = value => { const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(value || ''); return m ? (+(m[1] || 0)) * 86400 + (+(m[2] || 0)) * 3600 + (+(m[3] || 0)) * 60 + (+(m[4] || 0)) : NaN; };
@@ -496,7 +496,7 @@
       });
     },
   };
-  const captureAPI = { here, fetchSubtitle, fetchSegments, manifest, dash: periodsOf, active: () => active, status: (state, detail) => emit({ type: 'smart-subtitles-track-state', page: here(), state, detail }),
+  const captureAPI = { here, fetchSubtitle, fetchSegments, manifest, dash: periodsOf, active: () => active, status: (state, detail) => emit({ type: 'quill-subtitles-track-state', page: here(), state, detail }),
     navigatedAt: () => navigatedAt,
     lastResource: (pattern, since = navigatedAt) => (performance.getEntriesByType?.('resource') || []).findLast(e => e.startTime >= since && pattern.test(e.name))?.name,
     timeline(page, value) {
@@ -516,23 +516,23 @@
   window.addEventListener('message', e => {
     if (e.source !== window || e.origin !== location.origin) return;
     const message = e.data;
-    if (message?.type === 'smart-subtitles-active') {
+    if (message?.type === 'quill-subtitles-active') {
       active = message.enabled === true; if (!active) captureAdapter?.stop?.();
       return;
     }
-    if (message?.type === 'smart-subtitles-resource-result') {
+    if (message?.type === 'quill-subtitles-resource-result') {
       const pending = resourceRequests.get(message.id);
       if (pending && pending.page === message.page && message.page === here() && (message.error || (typeof message.text === 'string' && message.text.length <= 5_000_000))) pending.finish(message.error ? new Error(message.error) : null, message);
       return;
     }
-    if (message?.type === `smart-subtitles-${service}-hello`) { postTimeline(); return; }
-    if (message?.type === `smart-subtitles-${service}-seek`) {
+    if (message?.type === `quill-subtitles-${service}-hello`) { postTimeline(); return; }
+    if (message?.type === `quill-subtitles-${service}-seek`) {
       if (message.page === here() && Number.isFinite(message.time) && message.time >= 0) try { captureAdapter?.seek?.(message.time); } catch { /* the player reports its own errors */ }
       return;
     }
-    if (message?.type === 'smart-subtitles-stop') { stop(); return; }
-    if (message?.type === 'smart-subtitles-resume') { stopped = false; for (const data of buffer) emit(data); retryDiscovered(); scanTracks(); return; }
-    if (message?.type !== 'smart-subtitles-replay' || Date.now() - lastReplay < 1000) return;
+    if (message?.type === 'quill-subtitles-stop') { stop(); return; }
+    if (message?.type === 'quill-subtitles-resume') { stopped = false; for (const data of buffer) emit(data); retryDiscovered(); scanTracks(); return; }
+    if (message?.type !== 'quill-subtitles-replay' || Date.now() - lastReplay < 1000) return;
     lastReplay = Date.now();
     if (message.retry) {
       stopped = false; failures.clear();

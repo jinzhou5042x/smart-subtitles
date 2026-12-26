@@ -21,7 +21,7 @@
 //   development     the local test clip; never named to users, never packaged for the store
 (function (scope) {
   const domain = (host, root) => host === root || host.endsWith('.' + root);
-  const playing = () => globalThis.document?.documentElement?.dataset.smartSubtitlesTitle || '';
+  const playing = () => globalThis.document?.documentElement?.dataset.quillSubtitlesTitle || '';
   const PARAMOUNT = /^\/(?:[a-z]{2}\/)?(?:shows|movies)\/(?:[\w-]+\/)?video\/([\w-]+)(?:\/[\w-]*)?\/?$/;
   const SUBTITLE_FILE = /\.(m3u8|vtt|webvtt|ttml2?|dfxp|srt)$/i;
   const AMAZON = 'www.amazon.com', AMAZON_VIDEO = '/gp/video/';
@@ -62,7 +62,7 @@
       key: url => /^\/video\/watch\/([\w-]+(?:\/[\w-]+)?)/.exec(url.pathname)?.[1] || url.pathname,
       captureAdapter: 'capture/hbomax.js' },
     // Apple TV plays in a dialog over whatever page it was started from: the URL never names the
-    // title. capture/appletv.js marks the title in playback on <html> (data-smart-subtitles-title).
+    // title. capture/appletv.js marks the title in playback on <html> (data-quill-subtitles-title).
     { id: 'appletv', name: 'Apple TV', hosts: ['tv.apple.com'], sample: 'https://tv.apple.com/',
       watch: () => !!playing(),
       key: () => playing(),

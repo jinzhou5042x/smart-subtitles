@@ -113,10 +113,11 @@ test('sound labels: random lines never leave markers, empty speakers or crashes'
   }
 });
 test('sound labels: a long line of labels is cleaned in linear time', {}, () => {
-  const run = n => timed(() => C.cue(0, 1, '[x] '.repeat(n) + 'end')).ms;
+  // The fastest of several runs: one pause of a busy computer is not the code's time. 16 times the labels: 256 times the time if quadratic.
+  const run = n => Math.min(...Array.from({ length: 7 }, () => timed(() => C.cue(0, 1, '[x] '.repeat(n) + 'end')).ms));
   run(1000);
-  const small = run(2000), big = run(32000);
-  assert.ok(big < Math.max(40, small * 40), `2000 labels ${small.toFixed(1)} ms, 32000 labels ${big.toFixed(1)} ms`);
+  const small = run(4000), big = run(64000);
+  assert.ok(big < small * 80, `4000 labels ${small.toFixed(2)} ms, 64000 labels ${big.toFixed(2)} ms`);
 });
 
 // --- TTML ----------------------------------------------------------------------------------------------

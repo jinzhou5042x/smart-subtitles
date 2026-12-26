@@ -121,7 +121,7 @@
         if (generation !== this.generation || this.instance) { instance.destroy(); return; }
         this.instance = instance; this.unlocked = target; this.quickMissing = null; this.quickNote = 'unlocked by a click';
         // Chrome's own translator was waiting for its button: it goes on now.
-        if (this.button) { this.button.remove(); this.button = null; this.unplace?.(); scope.dispatchEvent(new Event('smart-subtitles-builtin-ready')); }
+        if (this.button) { this.button.remove(); this.button = null; this.unplace?.(); scope.dispatchEvent(new Event('quill-subtitles-builtin-ready')); }
       } catch { /* the button and the paid translator remain */ } finally { this.unlocking = false; }
     }
     offer(options) {
@@ -150,7 +150,7 @@
         this.pending.then(instance => {
           if (generation !== this.generation) { instance.destroy(); return; }
           this.instance?.destroy(); this.instance = instance; host.remove(); this.button = null; this.unplace?.(); this.onDisk(this.target);
-          scope.dispatchEvent(new Event('smart-subtitles-builtin-ready'));
+          scope.dispatchEvent(new Event('quill-subtitles-builtin-ready'));
         }, error => { if (generation === this.generation) { button.textContent = `Try again: ${ready}`; button.title = `The download did not finish (${error?.message || 'unknown error'}). Check the connection and free disk space, then click again.`; button.disabled = false; } }).finally(() => { if (generation === this.generation) { this.pending = null; this.download = null; } });
       };
     }

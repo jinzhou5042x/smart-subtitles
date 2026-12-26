@@ -12,8 +12,8 @@ const check = async () => {
     if (built.version && built.version !== chrome.runtime.getManifest().version) chrome.runtime.reload();
   } catch { /* A build is being written. */ }
 };
-chrome.alarms.create('smart-subtitles-dev-reload', { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'smart-subtitles-dev-reload') void check(); });
+chrome.alarms.create('quill-subtitles-dev-reload', { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'quill-subtitles-dev-reload') void check(); });
 setInterval(check, 2000);
 `;
 

@@ -1,7 +1,7 @@
 // The two subtitle lines over the picture. Knows nothing about players, tracks or translation:
 // it is told where the picture is and what to show.
 (function (scope) {
-  const ID = 'smart-subtitles';
+  const ID = 'quill-subtitles';
   // The size setting is in pixels on a picture 720 pixels high (a 1280 × 720 player); the lines
   // grow and shrink with the picture, as the players' own captions do.
   const REFERENCE_HEIGHT = 720;

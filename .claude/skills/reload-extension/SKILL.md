@@ -13,7 +13,7 @@ one running. `dev-build.json` is written last, so a half-written build is never 
 2. Run the tests that cover the change, then `npm run build`.
 3. Wait for the reload: in a tab on a supported site (open one with Claude in Chrome if needed), read the overlay's
    version every 2 s for up to 45 s. The page filter hides dotted versions, so split it:
-   `document.getElementById('smart-subtitles')?.dataset.version?.split('').join(' ')`.
+   `document.getElementById('quill-subtitles')?.dataset.version?.split('').join(' ')`.
    The old page's scripts stop at a reload (the overlay goes away), so refresh the test tab once the 30 s are up,
    or when the overlay is missing, then read again.
 4. If the version is still old after 45 s and a refresh, the running build predates self-reload, or Chrome

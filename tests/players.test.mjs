@@ -12,7 +12,7 @@ const adapterFiles = (await readdir(new URL('../extension/players', import.meta.
 const CONTRACT = ['isWatchPage', 'episodeKey', 'contentVideo', 'overlayParent', 'adBreak', 'titleSeconds', 'subtitleTime', 'awaitingClock', 'clockState'];
 const Sites = globalThis.SubtitleSites;
 // Apple TV names the title in playback on <html> (capture/appletv.js), not in its URL.
-globalThis.document ??= { documentElement: { dataset: { smartSubtitlesTitle: '1745459201' } } };
+globalThis.document ??= { documentElement: { dataset: { quillSubtitlesTitle: '1745459201' } } };
 // Every registered service is checked on its own sample playback page.
 const pages = Object.fromEntries(Sites.services.map(s => [s.id, s.sample]));
 

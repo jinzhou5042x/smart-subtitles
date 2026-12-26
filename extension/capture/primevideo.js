@@ -37,7 +37,7 @@
   const files = new Map();    // subtitle URL -> { id, language, name }
   let api = null, adopted = '';
   const keep = (map, key, value, size = 24) => { map.delete(key); map.set(key, value); if (map.size > size) map.delete(map.keys().next().value); };
-  const mark = id => { if (id) document.documentElement.dataset.smartSubtitlesTitle = id; else delete document.documentElement.dataset.smartSubtitlesTitle; };
+  const mark = id => { if (id) document.documentElement.dataset.quillSubtitlesTitle = id; else delete document.documentElement.dataset.quillSubtitlesTitle; };
   const clock = text => { const parts = String(text || '').split(':').map(Number); return parts.length === 3 && parts.every(Number.isFinite) ? parts[0] * 3600 + parts[1] * 60 + parts[2] : NaN; };
   const param = (url, name) => { try { return new URL(url).searchParams.get(name) || ''; } catch { return ''; } };
   const english = code => /^en(?:[-_]|$)/i.test(code || '');
@@ -91,8 +91,8 @@
     .sort((a, b) => Number(a.paused) - Number(b.paused));
   const choose = (id, video) => {
     if (id !== adopted) { adopted = id; mark(id); }
-    for (const v of document.querySelectorAll('video[data-smart-subtitles-video]')) if (v !== video) delete v.dataset.smartSubtitlesVideo;
-    if (video && !video.dataset.smartSubtitlesVideo) video.dataset.smartSubtitlesVideo = '';
+    for (const v of document.querySelectorAll('video[data-quill-subtitles-video]')) if (v !== video) delete v.dataset.quillSubtitlesVideo;
+    if (video && !video.dataset.quillSubtitlesVideo) video.dataset.quillSubtitlesVideo = '';
   };
   let unknownSince = 0;
   // A play's breaks, and the same without those read in the last 2 minutes (the element may not
@@ -110,7 +110,7 @@
     if (!open()) { unknownSince = 0; if (adopted) choose('', null); return; }
     const videos = elements();
     // The element playing, or the one chosen before (paused); none at the very start of a playback.
-    const main = videos.find(v => !v.paused) || videos.find(v => v.dataset.smartSubtitlesVideo !== undefined);
+    const main = videos.find(v => !v.paused) || videos.find(v => v.dataset.quillSubtitlesVideo !== undefined);
     for (const video of main ? [main] : []) for (const title of [...titles.values()].reverse()) for (const play of [...title.plays.values()].reverse()) {
       const timeline = variants(play).map(p => layout(title, p)).find(t => Math.abs(t.mediaDuration - video.duration) < 0.1);
       if (!timeline) continue;

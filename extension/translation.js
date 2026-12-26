@@ -31,10 +31,6 @@ export function validateSegments(segments, cues) {
   });
 }
 export const hash = async value => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value))))].map(n => n.toString(16).padStart(2, '0')).join('');
-export async function legacyCacheKeys(request, settings, profile = {}) {
-  const identity = { v: 1, session: request.session, target: settings.target, provider: settings.provider, model: profile.model || PROVIDERS[settings.provider]?.model || '', baseUrl: profile.baseUrl || '' };
-  return Promise.all(request.cues.map(cue => hash({ ...identity, cue })));
-}
 // An API provider's default effort is what every request used before effort could be chosen, so
 // it keeps the identity (and the saved translations) it had: ''.
 function effortIdentity(provider, profile) {

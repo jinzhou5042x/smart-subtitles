@@ -111,9 +111,9 @@ for (const scheme of ['light', 'dark']) {
 // Nothing moves when a control is used: every one on the page is clicked or changed, and all that stands on the page
 // (not what floats over it, nor the chosen translator's own setup) must be where it was.
 const places = () => {
-  const floats = e => { for (let x = e; x && x !== document.body; x = x.parentElement) if (['fixed', 'absolute'].includes(getComputedStyle(x).position) && x.id !== 'smart-subtitles') return true; return false; };
+  const floats = e => { for (let x = e; x && x !== document.body; x = x.parentElement) if (['fixed', 'absolute'].includes(getComputedStyle(x).position) && x.id !== 'quill-subtitles') return true; return false; };
   globalThis.probes ||= new WeakMap(); globalThis.probed ||= 0;
-  return [...document.querySelectorAll('main,section,h2,h3,p,label,button,select,input,figure,.item,.site,footer,#card')].filter(e => e.offsetParent && !e.closest('#detail,#preview,#smart-subtitles,dialog') && !floats(e))
+  return [...document.querySelectorAll('main,section,h2,h3,p,label,button,select,input,figure,.item,.site,footer,#card')].filter(e => e.offsetParent && !e.closest('#detail,#preview,#quill-subtitles,dialog') && !floats(e))
     .map(e => { if (!probes.has(e)) probes.set(e, ++probed); const r = e.getBoundingClientRect(); return [probes.get(e), `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${e.className} "${(e.innerText || '').trim().slice(0, 24)}"`, Math.round(r.top + scrollY), Math.round(r.left), Math.round(r.height)]; });
 };
 await Promise.all([['settings', 1440], ['settings', 1100], ['settings', 420], ['popup', 360]].map(async ([name, width], n) => {

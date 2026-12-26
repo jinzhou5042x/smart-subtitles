@@ -3,7 +3,7 @@
 //
 // The player inserts its ads into the title's <video>; the page-world script posts the title's
 // parts on that element's timeline and the ad breaks between them (SubtitlePlayers.stitched), and
-// marks the element (data-smart-subtitles-video): the show's trailer has a <video> of its own in
+// marks the element (data-quill-subtitles-video): the show's trailer has a <video> of its own in
 // the same player. Measured on the player:
 // - it is laid over the page in div.dv-player-fullscreen: the <video> elements in
 //   .atvwebplayersdk-video-surface, the controls beside them in .atvwebplayersdk-player-container
@@ -19,7 +19,7 @@ globalThis.SubtitlePlayers.stitchedPlayer({
   id: 'primevideo', name: 'Prime Video', clockPolicy: 'primevideo-inserts-v1',
   nativeCaptions: '.atvwebplayersdk-captions-text',
   // capture/primevideo.js marks the title's element only while the player is open.
-  video: '.atvwebplayersdk-video-surface video[data-smart-subtitles-video]',
+  video: '.atvwebplayersdk-video-surface video[data-quill-subtitles-video]',
   badge: '.atvwebplayersdk-ad-timer-remaining-time', badgeFallback: true, samePart: true,
   controlBarElement: () => document.querySelector('.atvwebplayersdk-player-container input[aria-label="Seek"]'),
 });

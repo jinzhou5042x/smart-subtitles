@@ -23,14 +23,6 @@ test('API keys are saved encrypted, survive a restart and are never stored in pl
   assert.equal((await store.all()).openai.key, 'sk-plain-secret');
 });
 
-test('plain-text keys from earlier versions are encrypted once', async () => {
-  const storage = storageWith({ google: { baseUrl: 'https://translation.googleapis.com', model: '', key: 'legacy-secret' }, openai: { baseUrl: 'https://api.openai.com/v1', model: 'm' } },
-    { apiKeys: { openai: { baseUrl: 'https://api.openai.com/v1', key: 'session-secret' } } });
-  const store = new ProfileStore(storage, vault()); await store.ready;
-  assert.doesNotMatch(JSON.stringify(storage), /legacy-secret|session-secret|"key"/);
-  assert.equal((await store.all()).google.key, 'legacy-secret'); assert.equal((await store.all()).openai.key, 'session-secret');
-});
-
 test('a key that cannot be decrypted reads as missing, not as an error', async () => {
   const storage = storageWith();
   await new ProfileStore(storage, vault()).set('claude', { baseUrl: 'https://api.anthropic.com/v1', model: 'm', key: 'sk-ant-secret' });

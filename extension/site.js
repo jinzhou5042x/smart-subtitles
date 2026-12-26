@@ -149,8 +149,8 @@
   // `badgeFallback`: the marker only while no timeline is known (Prime Video's shows late and stays
   // after the break). `samePart`: a seek never leaves the part the player is in (never over an ad).
   function stitchedPlayer({ video, within = () => document, largest = false, badge = '', badgeFallback = false, seekInPage = false, samePart = false, ...facts }) {
-    const t = stitched(`smart-subtitles-${facts.id}-timeline`), win = scope.window, ad = () => !!badge && !(badgeFallback && t.known()) && !!document.querySelector(badge);
-    win?.postMessage?.({ type: `smart-subtitles-${facts.id}-hello` }, location.origin);
+    const t = stitched(`quill-subtitles-${facts.id}-timeline`), win = scope.window, ad = () => !!badge && !(badgeFallback && t.known()) && !!document.querySelector(badge);
+    win?.postMessage?.({ type: `quill-subtitles-${facts.id}-hello` }, location.origin);
     register({ ...facts,
       contentVideo: () => [...(within()?.querySelectorAll(video) || [])].find(shown) || (largest ? largestVideo() : undefined),
       adBreak() { const v = this.contentVideo(); return ad() || t.otherMedia(v) || t.inAd(v?.currentTime); },
@@ -158,7 +158,7 @@
       subtitleTime: video => !video || video.seeking || ad() || t.otherMedia(video) ? NaN : t.titleTime(video.currentTime),
       clockState: video => ({ mediaTime: video?.currentTime, ...t.state(), ...(badge ? { ad: ad() } : {}) }),
       seek: seekInPage
-        ? (video, time) => win?.postMessage({ type: `smart-subtitles-${facts.id}-seek`, page: globalThis.SubtitleSites.pageKey(location.href), time }, location.origin)
+        ? (video, time) => win?.postMessage({ type: `quill-subtitles-${facts.id}-seek`, page: globalThis.SubtitleSites.pageKey(location.href), time }, location.origin)
         : (video, time, mediaTime) => {
           const target = t.mediaTime(time);
           if (samePart && !(Number.isFinite(target) && t.part(target) && t.part(target) === t.part(video.currentTime))) return;

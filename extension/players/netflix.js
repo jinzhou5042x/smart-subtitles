@@ -15,7 +15,7 @@
   const now = () => scope.performance?.now?.() ?? Date.now();
   const page = () => globalThis.SubtitleSites.pageKey(location.href);
   win?.addEventListener?.('message', event => {
-    if (event.source !== win || event.origin !== location.origin || event.data?.type !== 'smart-subtitles-netflix-clock') return;
+    if (event.source !== win || event.origin !== location.origin || event.data?.type !== 'quill-subtitles-netflix-clock') return;
     const d = event.data;
     if (d.page !== page() || ![d.offset, d.segment, d.at].every(Number.isFinite)) return;
     // The player's time lags the element's by a frame or two; far apart, it has not caught up with a seek yet.
@@ -60,7 +60,7 @@
     // `time` is the episode's time, as the subtitle files have it.
     seek(video, time) {
       seekedAt = now();
-      win?.postMessage({ type: 'smart-subtitles-netflix-seek', page: page(), time }, location.origin);
+      win?.postMessage({ type: 'quill-subtitles-netflix-seek', page: page(), time }, location.origin);
     },
   });
 })(globalThis);

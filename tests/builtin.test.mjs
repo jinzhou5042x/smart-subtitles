@@ -84,7 +84,7 @@ test('a language on disk but "downloadable" on this site is unlocked by the view
   w.client.packs.add('es');
   await assert.rejects(w.client.translate(cues, 'es'), /Click the blue button/);
   w.scope.navigator.userActivation.isActive = true; await w.client.unlock('es');
-  assert.deepEqual(w.events, ['smart-subtitles-builtin-ready']);
+  assert.deepEqual(w.events, ['quill-subtitles-builtin-ready']);
   assert.equal((await w.client.translate(cues, 'es'))[0].text, 'Hola');
   // Available anywhere: remembered as on disk.
   availability = 'available'; const n = harness({ availability: async () => 'available', create: async () => ({ destroy() {}, translate: async () => 'Hola' }) });

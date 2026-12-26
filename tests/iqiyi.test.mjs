@@ -36,7 +36,7 @@ async function captureFixture(at = first, server = dash(1, 1)) {
   context.globalThis = context;
   for (const file of ['sites.js', 'capture/iqiyi.js', 'capture.js']) vm.runInContext(await read(file), context);
   const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
-  context.window.postMessage({ type: 'smart-subtitles-active', enabled: true });
+  context.window.postMessage({ type: 'quill-subtitles-active', enabled: true });
   return {
     requests,
     async scan() { for (const fn of timers) fn(); await settle(); },
@@ -44,7 +44,7 @@ async function captureFixture(at = first, server = dash(1, 1)) {
     go(url) { location.href = url; },
     setServer(data) { context.__playerdata__ = { __dash: { data } }; },
     wait(ms) { clock += ms; },
-    captured: () => messages.filter(m => m.type === 'smart-subtitles-captured'),
+    captured: () => messages.filter(m => m.type === 'quill-subtitles-captured'),
   };
 }
 

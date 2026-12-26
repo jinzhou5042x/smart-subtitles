@@ -96,28 +96,28 @@ try {
   await settings.locator('#connect').click(); await settings.getByText('Connected. Now using Other or local server.').waitFor();
   const page = await context.newPage(); await page.goto(`https://www.youtube.com/watch?v=${firstId}`);
   const state = () => worker.evaluate(async () => { const [tab] = await chrome.tabs.query({ url: 'https://www.youtube.com/*' }); return chrome.tabs.sendMessage(tab.id, { type: 'snapshot' }, { frameId: 0 }); });
-  await page.waitForFunction(() => !!document.querySelector('#smart-subtitles'));
-  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.status === 'Could not read YouTube captions');
+  await page.waitForFunction(() => !!document.querySelector('#quill-subtitles'));
+  await page.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.status === 'Could not read YouTube captions');
   assert.equal((await state()).capture.captionResponse.reason, 'empty_response');
   assert.equal(await page.locator('#movie_player').getAttribute('data-caption-clicks'), null, 'the extension never enables native captions');
   await page.locator('.ytp-subtitles-button').click();
-  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.status === 'Translating in smaller parts…');
+  await page.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.status === 'Translating in smaller parts…');
   const failure = (await state()).translation.lastFailure;
   assert.equal(failure.expected, 4); assert.equal(failure.received, 3); assert.equal(failure.missing, 1);
   assert.equal(failure.provider, 'custom'); assert.equal(failure.model, 'fixture-model');
   assert.doesNotMatch(JSON.stringify(failure), /fixture-key|译文|What do you think/);
-  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.translated === '4');
+  await page.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.translated === '4');
   let snapshot = await state(); assert.equal(snapshot.site, 'youtube'); assert.equal(snapshot.clock.policy, 'youtube-media-v1');
   assert.equal(snapshot.tracks[0].lines, 4); assert.equal(snapshot.tracks[0].usable, true, 'a long silent outro does not reject full captions');
   const firstCalls = calls;
   await page.reload(); await page.locator('.ytp-subtitles-button').click();
-  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.translated === '4');
+  await page.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.translated === '4');
   assert.equal(calls, firstCalls, 'refresh restores the whole track without translating again');
   assert.equal((await state()).cache.restored, 4);
   await page.locator('#next').click();
-  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.translated === '0');
+  await page.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.translated === '0');
   await page.locator('.ytp-subtitles-button').click();
-  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.translated === '4');
+  await page.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.translated === '4');
   assert.equal(calls, firstCalls + 1, 'a different ?v= is a different source even on the same /watch path');
   // Native keyboard behaviour remains available beside extension keys.
   await page.keyboard.press('k');
@@ -140,19 +140,19 @@ try {
   await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { pauseAfterLine: false } }));
   // Settings → Subtitles: the look reaches the page at once; a value that is not offered is refused, the old one kept.
   await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { blurTranslation: true, translationColor: 'yellow', originalColor: 'gray', background: 'none' } }));
-  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.look === 'yellow gray none blur', null, { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.look === 'yellow gray none blur', null, { timeout: 5000 });
   await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { translationColor: 'purple', background: 'url(x)', blurTranslation: 'yes' } }));
   await page.waitForTimeout(600);
-  assert.equal(await page.locator('#smart-subtitles').getAttribute('data-look'), 'yellow gray none blur');
+  assert.equal(await page.locator('#quill-subtitles').getAttribute('data-look'), 'yellow gray none blur');
   await settings.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveSettings', settings: { blurTranslation: false, translationColor: 'white', originalColor: 'white', background: 'dark' } }));
-  await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.look === 'white white dark', null, { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.look === 'white white dark', null, { timeout: 5000 });
   await page.locator('#ad').click(); await page.waitForFunction(() => document.querySelector('video').playbackRate === 1);
   // Hidden on the next draw (150 ms), which can come after the speed is reset on a slow runner.
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('#smart-subtitles')).display === 'none', null, { timeout: 3000 });
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#quill-subtitles')).display === 'none', null, { timeout: 3000 });
   await page.keyboard.press('='); assert.equal((await state()).settings.playbackRate, 1.25);
   await page.locator('#ad').click(); await page.waitForFunction(() => document.querySelector('video').playbackRate === 1.25);
   await page.locator('#fullscreen').click();
-  await page.waitForFunction(() => document.fullscreenElement?.contains(document.querySelector('#smart-subtitles')));
+  await page.waitForFunction(() => document.fullscreenElement?.contains(document.querySelector('#quill-subtitles')));
   await page.screenshot({ path: 'dist/checks/youtube-fullscreen.png' });
   await page.keyboard.press('Escape');
   const popup = await context.newPage(); await popup.goto(`chrome-extension://${id}/popup.html`); await page.bringToFront();
@@ -168,21 +168,21 @@ try {
   // The same source is reusable across top-level watch/Shorts/embed routes.
   for (const route of [`/shorts/${secondId}`, `/embed/${secondId}`]) {
     await page.goto('https://www.youtube.com' + route); await page.locator('.ytp-subtitles-button').click();
-    await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.translated === '4');
+    await page.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.translated === '4');
     assert.equal(calls, firstCalls + 1);
   }
   // Browser-managed preload bypasses window.fetch hooks, like an already-loaded
   // native response. Recover its actual resource URL without a caption-button click.
   const cachedPage = await context.newPage();
   await cachedPage.goto(`https://www.youtube.com/watch?v=${firstId}&preloaded=1`);
-  await cachedPage.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.translated === '4');
+  await cachedPage.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.translated === '4');
   assert.equal(await cachedPage.locator('.ytp-subtitles-button').getAttribute('aria-pressed'), 'false');
   assert.equal(await cachedPage.locator('#movie_player').getAttribute('data-caption-clicks'), null);
   assert.equal(calls, firstCalls + 1, 'recovered native captions reuse saved translations');
   const automaticPage = await context.newPage();
   await automaticPage.goto(`https://www.youtube.com/watch?v=${firstId}&nativeApi=1`);
   const automaticReady = async () => {
-    await automaticPage.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.translated === '4');
+    await automaticPage.waitForFunction(() => document.querySelector('#quill-subtitles')?.dataset.translated === '4');
     await automaticPage.waitForFunction(() => document.querySelector('.ytp-subtitles-button').getAttribute('aria-pressed') === 'false');
     assert.equal(await automaticPage.locator('#movie_player').getAttribute('data-caption-clicks'), null);
   };

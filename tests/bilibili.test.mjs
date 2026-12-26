@@ -43,12 +43,12 @@ async function captureFixture(at = page, active = true) {
   context.globalThis = context;
   for (const file of ['sites.js', 'capture/bilibili.js', 'capture.js']) vm.runInContext(await read(file), context);
   const settle = () => new Promise(resolve => setImmediate(resolve));
-  if (active) context.window.postMessage({ type: 'smart-subtitles-active', enabled: true });
+  if (active) context.window.postMessage({ type: 'quill-subtitles-active', enabled: true });
   return {
     messages, requests, location,
     async player(data) { replies.set(playerURL, JSON.stringify(data)); await context.window.fetch(playerURL); for (let i = 0; i < 6; i++) await settle(); },
-    captured: () => messages.filter(m => m.type === 'smart-subtitles-captured'),
-    states: () => messages.filter(m => m.type === 'smart-subtitles-track-state').map(m => m.state),
+    captured: () => messages.filter(m => m.type === 'quill-subtitles-captured'),
+    states: () => messages.filter(m => m.type === 'quill-subtitles-track-state').map(m => m.state),
   };
 }
 
