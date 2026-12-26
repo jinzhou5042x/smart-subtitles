@@ -17,7 +17,7 @@
     finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
   }
   class BuiltinTranslator {
-    constructor() { this.target = ''; this.instance = null; this.button = null; this.pending = null; this.generation = 0; this.packs = new Set(); }
+    constructor() { this.target = ''; this.instance = null; this.created = 0; this.done = 0; this.button = null; this.pending = null; this.generation = 0; this.packs = new Set(); }
     async translate(cues, target, signal, source = 'en') {
       target = pairOf(target, source);
       if (typeof scope.Translator === 'undefined') throw Object.assign(new Error('Chrome’s translator is not available here. Update Chrome on a computer, or choose another translator in Settings.'), { needsUser: true });
@@ -36,10 +36,10 @@
         }
         const instance = await createTranslator(options, signal, 120000);
         try { check(); } catch (e) { instance.destroy(); throw e; }
-        this.instance = instance;
+        this.instance = instance; this.created = Date.now(); this.done = 0;
       }
       const segments = [];
-      for (const cue of cues) {
+      for (const [index, cue] of cues.entries()) {
         check();
         let text;
         try { text = await this.instance.translate(cue.text.replace(/\s*\n\s*/g, ' '), { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000) }); }
@@ -48,14 +48,16 @@
           if (!signal?.aborted && generation === this.generation && this.instance) { this.instance.destroy(); this.instance = null; }
           // Chrome's message repeats its prefix ("Failed to execute 'translate' on 'Translator': …" four times, seen
           // 2026-12-15): the viewer gets one plain sentence instead.
-          if (!signal?.aborted && (error?.name === 'TimeoutError' || /timed out/i.test(error?.message || ''))) throw Object.assign(new Error('Chrome’s translator did not answer for 30 s. Trying again; if it keeps happening, restart Chrome.'), { code: 'builtin_timeout' });
+          if (!signal?.aborted && (error?.name === 'TimeoutError' || /timed out/i.test(error?.message || ''))) throw Object.assign(new Error('Chrome’s translator did not answer for 30 s. Trying again; if it keeps happening, restart Chrome.'), { code: 'builtin_timeout', cueId: cue.id,
+            // For Copy diagnostics (no subtitle text): which line, how long, whether the tab was hidden, how old the translator was.
+            diagnostic: { kind: 'builtin_timeout', index, length: cue.text.length, hidden: globalThis.document?.visibilityState === 'hidden', instanceAge: Date.now() - this.created, doneOnInstance: this.done } });
           // (A DOMException's message cannot be changed: a new Error carries the plain text.)
           const plain = String(error?.message || '').replace(/^(?:Failed to execute '\w+' on '\w+': )+/, '');
           throw signal?.aborted || !error?.message || plain === error.message ? error : Object.assign(new Error(plain), { name: error.name, code: error.code });
         }
         check();
         if (!text?.trim()) throw new Error('Browser returned an empty translation. Retry or choose another translator.');
-        segments.push({ sourceIds: [cue.id], text, start: cue.start, end: cue.end });
+        segments.push({ sourceIds: [cue.id], text, start: cue.start, end: cue.end }); this.done++;
       }
       return segments;
     }

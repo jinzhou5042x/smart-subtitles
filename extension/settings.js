@@ -1,6 +1,8 @@
 import { $, call, settingsWrites, fillLanguages, bindRange, showRange } from './ui.js';
-import { DEFAULTS, CHATGPT_PERMISSIONS, PROVIDERS, KINDS, COLOR_NAMES, BACKING_NAMES, endpoint, effortsOf, effortFor, effortLabels, EFFORT_NAMES, modelInfo } from './translators.js';
+import { DEFAULTS, CHATGPT_PERMISSIONS, PROVIDERS, KINDS, COLOR_NAMES, BACKING_NAMES, endpoint, effortsOf, effortFor, effortLabels, EFFORT_NAMES, modelInfo, money, episodeCost, PRICES_CHECKED } from './translators.js';
 import './sites.js';
+import RESULTS from './benchmark-results.js';
+import { renderBenchmark } from './benchmark.js';
 import { withDeadline } from './network.js';
 import { cacheFolder, setCacheFolder } from './cache.js';
 // Kinds of translator, each with its providers, all from the registry in translators.js.
@@ -64,6 +66,17 @@ function stateOf(id) {
   return ready(id) && kindOf(id) !== 'browser' ? ['Ready', ''] : lapsed(id) ? [needs(id), ''] : ['', ''];
 }
 const attention = id => preferences.provider === id && stateOf(id)[1] === 'warn';
+// What an API translator cost this month (background.js recordSpend), for its row: '' when nothing yet.
+let spending = { month: '', byProvider: {} };
+const monthName = () => spending.month ? new Date(`${spending.month}-15`).toLocaleString('en', { month: 'long' }) : '';
+function spendOf(id) {
+  const s = spending.byProvider[id]; if (kindOf(id) !== 'api' || !s?.requests) return '';
+  if (s.usd > 0 || !s.unpriced) return `${money(s.usd)} in ${monthName()}`;
+  const tokens = (s.input || 0) + (s.cached || 0) + (s.output || 0);
+  return `${tokens.toLocaleString()} tokens in ${monthName()}`;
+}
+const spendNote = id => spendOf(id) ? `About what ${PROVIDERS[id].short} charged this month, from the tokens each reply reported and prices checked ${PRICES_CHECKED}${spending.byProvider[id]?.unpriced ? ' (a model with no known price counts its tokens only)' : ''}. Your bill from ${PROVIDERS[id].company || PROVIDERS[id].short} is exact.` : '';
+async function refreshSpending() { try { spending = await call({ type: 'spending' }); } catch {} }
 // A row's second line: what a translator is set to once it is set up, else what it is.
 function subOf(id) {
   if (id === 'chatgpt') {
@@ -74,12 +87,18 @@ function subOf(id) {
   }
   const p = profiles[id];
   if (kindOf(id) === 'browser' && !builtinAvailable) return 'Needs an up-to-date Chrome on a computer.';
+  // Before it is set up: what an episode costs, from its cheapest model to its dearest.
+  if (kindOf(id) === 'api' && !p?.configured) {
+    const costs = (PROVIDERS[id].models || []).map(([model]) => episodeCost(id, model)).filter(c => c !== null).map(c => Math.max(c, 0.01)).sort((a, b) => a - b), low = money(costs[0]), high = money(costs.at(-1));
+    if (costs.length) return low === high ? `About ${low} an episode` : `About ${low} to ${high} an episode, by model`;
+  }
   if (kindOf(id) !== 'api' || !p?.configured) return PROVIDERS[id].blurb;
   if (id === 'google') return 'Cloud Translation';
   const model = p.model || PROVIDERS[id].model || '', effort = effortFor(id, model, p.effort);
   let server = ''; try { if (id === 'custom') server = new URL(p.baseUrl).host; } catch {}
   return [modelInfo(id, model)?.[1] || model, effort && EFFORT_NAMES[effort], server].filter(Boolean).join(' · ');
 }
+const subWithSpend = id => [subOf(id), spendOf(id)].filter(Boolean).join(' · ');
 
 // Opening a provider only shows its setup; Use, or finishing its setup, switches to it.
 function render() {
@@ -87,16 +106,17 @@ function render() {
     const id = row.dataset.provider, [label, tone] = stateOf(id), state = row.querySelector('.state');
     row.setAttribute('aria-expanded', String(id === opened));
     row.dataset.active = String(id === preferences.provider);
-    row.querySelector('.sub').textContent = subOf(id);
+    row.querySelector('.sub').textContent = subWithSpend(id); row.querySelector('.sub').title = spendNote(id);
     state.dataset.tone = tone; state.replaceChildren(...(tone === 'active' ? [svg('M3.5 8.5l3 3 6-7')] : tone === 'warn' ? [svg('M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8zM8 5v3.4M8 10.9v.1')] : []), label);
   }
+  renderChart();
   $('detail').hidden = !opened;
   if (!opened) return;
   const row = rows.find(r => r.dataset.provider === opened);
   if (row.nextElementSibling !== $('detail')) row.after($('detail'));
-  // The row says what a provider is; only the browser's own translator needs a word more.
-  $('detailBlurb').textContent = 'Translates on this computer with Chrome’s built-in translator. The first time, Chrome downloads the language.';
-  $('detailBlurb').hidden = kindOf(opened) !== 'browser';
+  // What the row has no room for: how Chrome works, who bills, what a free tier means.
+  $('detailBlurb').textContent = kindOf(opened) === 'api' ? PROVIDERS[opened].blurb : 'Translates on this computer with Chrome’s built-in translator. The first time, Chrome downloads the language.';
+  $('detailBlurb').hidden = kindOf(opened) === 'subscription' || opened === 'google' || opened === 'custom';
   // ChatGPT's sign-in view says this itself (the account, "Sign in again").
   $('attention').hidden = !attention(opened) || kindOf(opened) !== 'api';
   $('attention').textContent = opened === 'custom' ? 'This server’s setup could not be read. Enter it again.' : 'The saved key could not be read. Paste it again.';
@@ -115,8 +135,6 @@ function show(id, { focus = false } = {}) {
   opened = id;
   if (changed && kindOf(id) === 'api') renderCloud();
   render(); if (id === 'chatgpt') void refreshAccount();
-  // Unfold again when moving from one provider to another.
-  if (changed && id) $('detail').classList.toggle('again');
   // A key to paste is the next step for a provider without one.
   if (focus && changed && kindOf(id) === 'api' && (!profiles[id]?.keyHint || editingKey) && id !== 'custom') $('key').focus();
 }
@@ -177,7 +195,7 @@ function renderModel() {
   const saved = p.model || preset.model || '';
   $('modelRow').hidden = provider === 'google';
   $('modelChoice').hidden = !models.length;
-  fillSelect($('modelChoice'), [...models.map(([id, name]) => [id, name]), ['', 'Other model…']]);
+  fillSelect($('modelChoice'), [...models.map(([id, name]) => { const usd = RESULTS?.models.find(m => m.provider === provider && m.model === id)?.usd ?? episodeCost(provider, id); return [id, usd === null ? name : `${name} · about ${money(usd)} an episode`]; }), ['', 'Other model…']]);
   $('modelChoice').value = models.some(([id]) => id === saved) ? saved : '';
   $('model').value = saved;
   showModel(p.effort);
@@ -434,8 +452,8 @@ function renderSubtitles() {
   for (const id of ['translationColor', 'originalColor', 'background']) if (document.activeElement !== $(id)) $(id).value = preferences[id] || (id === 'background' ? 'dark' : 'white');
   $('blurTranslation').checked = !!preferences.blurTranslation;
   // Nothing to hide or color when only the original is shown.
-  $('blurRow').hidden = $('translationColor').closest('.item').hidden = preferences.display === 'original';
-  $('originalColor').closest('.item').hidden = preferences.display === 'translation';
+  $('blurRow').hidden = $('translationColor').closest('.cell').hidden = preferences.display === 'original';
+  $('originalColor').closest('.cell').hidden = preferences.display === 'translation';
   if (document.activeElement !== $('concurrency')) $('concurrency').value = String(preferences.concurrency || 4);
   $('displayHint').textContent = DISPLAY[preferences.display || 'both'][0];
   showRange('fontSize', preferences.fontSize);
@@ -506,10 +524,11 @@ $('siteList').textContent = new Intl.ListFormat('en', { type: 'disjunction' }).f
 const LANGUAGE_NAMES = { en: 'English', zh: 'Chinese' };
 const services = sites.map(name => globalThis.SubtitleSites.services.find(s => s.name === name && !s.development)).filter(Boolean);
 for (const s of services) {
-  const row = document.createElement('div'); row.className = 'item';
-  row.innerHTML = `<label for="site-${s.id}"><span></span><span class="sub"></span></label><span class="switch"><input id="site-${s.id}" type="checkbox" role="switch"><span aria-hidden="true"></span></span>`;
+  const row = document.createElement('div'); row.className = 'site';
+  // Most sites have English subtitles: only another language is marked, as a tag beside the name.
+  row.innerHTML = `<input id="site-${s.id}" type="checkbox"><label for="site-${s.id}"><span></span></label>`;
   row.querySelector('label span').textContent = s.name;
-  row.querySelector('.sub').textContent = `${LANGUAGE_NAMES[s.source || 'en']} subtitles`;
+  if ((s.source || 'en') !== 'en') row.querySelector('label').append(element('span', { className: 'tag', title: `${LANGUAGE_NAMES[s.source]} subtitles` }, LANGUAGE_NAMES[s.source]));
   row.querySelector('input').onchange = e => run(async () => {
     const off = new Set(preferences.offSites || []); if (e.target.checked) off.delete(s.id); else off.add(s.id);
     preferences = await call({ type: 'saveSettings', settings: { offSites: [...off] } }); renderSites();
@@ -523,6 +542,21 @@ function renderSites() {
 }
 $('welcomeDone').onclick = () => { $('welcome').hidden = true; history.replaceState(null, '', location.pathname); $('target').focus(); };
 
+// The list of sections marks the one being read.
+const links = [...document.querySelectorAll('nav a')], headings = links.map(a => $(a.hash.slice(1)));
+function markSection() {
+  const end = innerHeight + scrollY >= document.documentElement.scrollHeight - 2, at = end && scrollY > 0 ? headings.length - 1 : Math.max(0, headings.findLastIndex(h => h.getBoundingClientRect().top < innerHeight / 3));
+  links.forEach((a, i) => { if (i === at) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+}
+addEventListener('scroll', markSection, { passive: true }); markSection();
+
+// The model chart, redrawn when its width or the model in use changes.
+function renderChart() {
+  const provider = preferences.provider;
+  renderBenchmark($('benchmark'), RESULTS, { using: { provider, model: provider === 'google' ? '' : profiles[provider]?.model || PROVIDERS[provider]?.model }, onPick: id => { show(id); document.querySelector(`[data-provider="${id}"]`)?.scrollIntoView({ block: 'center' }); } });
+}
+new ResizeObserver(renderChart).observe($('kinds'));
+
 // Keep the page in step with the popup and with sign-in finishing in another tab.
 setInterval(async () => {
   if (document.hidden) return;
@@ -530,9 +564,10 @@ setInterval(async () => {
   try { const before = settingsWrites(), latest = await call({ type: 'settings' }); if (before >= 0 && before === settingsWrites()) { preferences = latest; renderSubtitles(); render(); } } catch {}
   if (opened === 'chatgpt' || accountState.login || loginAction || preferences.provider === 'chatgpt') void refreshAccount();
 }, 2000);
+setInterval(async () => { if (!document.hidden) { await refreshSpending(); render(); } }, 10000);
 setInterval(() => { if (!document.hidden) void refreshCache(); }, 15000);
 try {
-  [preferences, profiles] = await Promise.all([call({ type: 'settings' }), call({ type: 'profiles' })]);
+  [preferences, profiles] = await Promise.all([call({ type: 'settings' }), call({ type: 'profiles' }), refreshSpending()]);
   renderSubtitles(); void refreshCache();
   if (preferences.provider === 'chatgpt') await refreshAccount(); else void refreshAccount();
   // Open what was asked for; without a request, the translator in use when it needs the viewer.

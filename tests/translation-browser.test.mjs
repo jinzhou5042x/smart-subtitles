@@ -64,7 +64,7 @@ test('validated context retains bounded accepted translations and drops unrelate
  assert.equal(r.context[0].credential, undefined);
 });
 const reply = { segments: cues.map(c => ({ id: c.id, text: 'translated' })) };
-const ok = provider => provider === 'claude' ? { content: [{ type: 'text', text: JSON.stringify(reply) }], stop_reason: 'end_turn' }
+const ok = provider => provider === 'gemini' ? { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'thinking', thought: true }, { text: JSON.stringify(reply) }] } }] } : provider === 'claude' ? { content: [{ type: 'text', text: JSON.stringify(reply) }], stop_reason: 'end_turn' }
   : provider === 'openai' ? { status: 'completed', output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(reply) }] }] }
   : { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(reply) } }] };
 const profileFor = provider => ({ key: 'k', ...(provider === 'qwen' ? { baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' } : {}) });
@@ -75,6 +75,7 @@ test('each provider gets its documented request: JSON output, no default thinkin
   const claude = await sent('claude');
   assert.equal(claude.model, 'claude-haiku-5-5'); assert.equal(claude.output_config.effort, 'low'); assert.equal(claude.output_config.format.type, 'json_schema');
   assert.equal(claude.headers['anthropic-version'], '2023-06-01'); assert.ok(claude.max_tokens >= 16000);
+  assert.deepEqual(claude.system.map(s => [s.type, s.cache_control?.type]), [['text', 'ephemeral']], 'the instructions are marked for the prompt cache'); assert.match(claude.system[0].text, /JSON/);
   const deepseek = await sent('deepseek');
   assert.equal(deepseek.url, 'https://api.deepseek.com/chat/completions'); assert.deepEqual(deepseek.thinking, { type: 'disabled' }); assert.equal(deepseek.response_format.type, 'json_object');
   const qwen = await sent('qwen');
@@ -83,7 +84,7 @@ test('each provider gets its documented request: JSON output, no default thinkin
   assert.throws(() => endpoint('qwen', { baseUrl: 'https://evil.example/compatible-mode/v1' }));
 });
 test('each API provider lists its models with the effort levels they accept; the chosen effort reaches the request', async () => {
-  for (const id of ['openai', 'claude', 'deepseek', 'qwen']) {
+  for (const id of ['openai', 'claude', 'gemini', 'deepseek', 'qwen', 'openrouter']) {
     const preset = PROVIDERS[id];
     assert.ok(preset.models.some(([model]) => model === preset.model), `${id}: the default model is listed`);
     for (const [model, , levels] of preset.models) assert.ok(levels.length && levels.includes(effortFor(id, model)), `${id} ${model}: a valid default effort`);
@@ -103,6 +104,39 @@ test('each API provider lists its models with the effort levels they accept; the
   assert.deepEqual(deepOff.thinking, { type: 'disabled' }); assert.equal(deepOff.reasoning_effort, undefined); assert.equal(deepOff.max_tokens, 8192);
   const qwen = await sent('qwen', { model: 'qwen4-max', effort: 'medium' });
   assert.equal(qwen.enable_thinking, true); assert.equal(qwen.reasoning_effort, 'medium'); assert.equal(qwen.response_format.type, 'json_object');
+});
+test('Gemini: its own API, a JSON schema, and thinking by level (3 and later) or budget (2.5)', async () => {
+  const body = await sent('gemini');
+  assert.equal(body.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent'); assert.equal(body.headers['X-Goog-Api-Key'], 'k'); assert.ok(!body.url.includes('key='));
+  assert.equal(body.generationConfig.responseMimeType, 'application/json'); assert.deepEqual(body.generationConfig.responseJsonSchema.required, ['segments']); assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'MINIMAL' });
+  assert.match(body.systemInstruction.parts[0].text, /subtitle/);
+  assert.deepEqual((await sent('gemini', { model: 'gemini-2.5-flash-lite' })).generationConfig.thinkingConfig, { thinkingBudget: 0 });
+  assert.deepEqual((await sent('gemini', { model: 'gemini-3.8-flash' })).generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
+  const named = await sent('gemini', { model: 'models/gemini-next' }); assert.match(named.url, /\/models\/gemini-next:generateContent$/); assert.equal(named.generationConfig.thinkingConfig, undefined);
+});
+test('OpenRouter: chat completions with a JSON schema, thinking off where the model allows it', async () => {
+  const body = await sent('openrouter');
+  assert.equal(body.url, 'https://openrouter.ai/api/v1/chat/completions'); assert.equal(body.headers.Authorization, 'Bearer k'); assert.equal(body.model, 'deepseek/deepseek-v4.1-flash');
+  assert.deepEqual(body.reasoning, { effort: 'none' }); assert.equal(body.response_format.json_schema.strict, true);
+  assert.deepEqual((await sent('openrouter', { model: 'mistralai/mistral-5-flash' })).reasoning, { effort: 'low' }, 'a model that always thinks');
+  assert.equal((await sent('openrouter', { model: 'some/other' })).reasoning, undefined);
+  const answer = body => translateRemote({ provider: 'openrouter', target: 'es' }, profileFor('openrouter'), request, undefined, async () => Response.json(body)).then(r => r, e => e);
+  const busy = await answer({ error: { code: 503, message: 'x' }, usage: { cost: 0.01 } }); assert.equal(busy.code, 'rate_limited'); assert.equal(busy.usage.cost, 0.01);
+  assert.equal((await answer({ choices: [{ finish_reason: 'error', error: { code: 502 }, message: { content: '' } }] })).needsUser, false);
+});
+test('an answer in parts (Mistral, thinking) is read without its thinking', async () => {
+  const parts = [{ type: 'thinking', thinking: [{ type: 'text', text: 'hm' }] }, { type: 'text', text: JSON.stringify(reply) }];
+  const r = await translateRemote({ provider: 'custom', target: 'es' }, { baseUrl: 'https://api.mistral.ai/v1', model: 'mistral-5-nano', key: 'k' }, request, undefined, async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: parts } }] }));
+  assert.equal(r.segments.length, request.cues.length);
+});
+test('Claude 5.6: low effort by default, no thinking switch, and a schema failure is asked again in smaller parts', async () => {
+  for (const model of ['claude-opus-5-6', 'claude-sonnet-5-6']) {
+    const body = await sent('claude', { model });
+    assert.equal(body.model, model); assert.equal(body.output_config.effort, 'low'); assert.equal(body.output_config.format.type, 'json_schema'); assert.equal(body.thinking, undefined);
+  }
+  const failed = { content: [{ type: 'text', text: '{"segments":[' }], stop_reason: 'schema_enforcement_failed', usage: { output_tokens: 9 } };
+  await assert.rejects(translateRemote({ provider: 'claude', target: 'es' }, { key: 'k', model: 'claude-opus-5-6' }, request, undefined, async () => Response.json(failed)),
+    e => e.code === 'subtitle_response_invalid' && e.diagnostic.reason === 'schema_enforcement_failed' && e.usage.output_tokens === 9);
 });
 test('choosing the provider default effort keeps the saved translations; another effort keeps its own', async () => {
   const s = { target: 'es', provider: 'claude' }, before = await cacheKeys(request, s, { model: 'claude-haiku-5-5' });
@@ -129,13 +163,26 @@ test('errors say whether the viewer must act (key, billing, quota) or a retry wi
     ['google', 403, { error: { errors: [{ reason: 'dailyLimitExceeded' }] } }, {}, true, /daily quota/],
     ['google', 403, { error: { details: [{ reason: 'SERVICE_DISABLED' }] } }, {}, true, /not enabled/],
     ['google', 400, { error: { details: [{ reason: 'API_KEY_INVALID' }] } }, {}, true, /key/],
+    ['gemini', 400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'API key not valid. Please pass a valid API key.', details: [{ reason: 'API_KEY_INVALID' }] } }, {}, true, /key was not accepted/],
+    ['gemini', 400, [{ error: { code: 400, message: 'Please pass a valid API key.' } }], {}, true, /key was not accepted/],
+    ['gemini', 400, { error: { status: 'FAILED_PRECONDITION', message: 'User location is not supported for the API use.' } }, {}, true, /where you are/],
+    ['gemini', 429, { error: { status: 'RESOURCE_EXHAUSTED', details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }, { retryDelay: '34s' }] } }, {}, true, /today/],
+    ['gemini', 429, { error: { status: 'RESOURCE_EXHAUSTED', details: [{ violations: [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }] }, { retryDelay: '34s' }] } }, {}, false, /rate limit/],
+    ['openrouter', 402, { error: { code: 402, message: 'Insufficient credits' } }, {}, true, /credit/],
+    ['openrouter', 402, { error: { code: 402, message: 'credits held by requests in flight, insufficient credits', metadata: { limit_source: 'openrouter_in_flight_budget' } } }, {}, false, /busy/],
+    ['openrouter', 403, { error: { code: 403 } }, {}, true, /blocked/],
   ]) {
     const error = await failed(provider, status, body, headers);
     assert.equal(error.needsUser, needsUser, `${provider} ${status} ${JSON.stringify(body)}`); assert.match(error.message, words);
   }
 });
+test('Gemini says in the body how long to wait', async () => {
+  const error = await failed('gemini', 429, { error: { details: [{ retryDelay: '34.2s' }] } }, {});
+  assert.equal(error.code, 'rate_limited'); assert.equal(error.diagnostic.retryAfter, 35);
+});
 test('cut-off, refused and empty replies are retried rather than shown', async () => {
   for (const [provider, body] of [['openai', { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }], ['openai', { status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'no' }] }] }],
+    ['gemini', { candidates: [{ finishReason: 'MAX_TOKENS' }] }], ['gemini', { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }], ['gemini', { candidates: [{ finishReason: 'SAFETY' }] }],
     ['claude', { content: [], stop_reason: 'max_tokens' }], ['deepseek', { choices: [{ finish_reason: 'stop', message: { content: '' } }] }], ['qwen', { choices: [{ finish_reason: 'length', message: { content: '{"seg' } }] }]]) {
     const error = await translateRemote({ provider, target: 'es' }, profileFor(provider), request, undefined, async () => Response.json(body)).then(() => null, e => e);
     assert.ok(error && error.needsUser === false, `${provider} ${JSON.stringify(body)}`);

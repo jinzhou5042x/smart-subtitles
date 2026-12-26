@@ -34,6 +34,8 @@
   // the viewer's language (Chinese subtitles, Chinese (Simplified) chosen) are shown as they are: nothing to translate.
   const NAMES = { en: 'English', zh: 'Chinese' };
   // A site turned off in Settings → Sites is left alone, as with the switch off.
+  // The version of another copy of the extension that shows the subtitles here instead ('' when none: rivalCopy).
+  let ceded = '';
   const forSite = s => s && { ...s, enabled: !!s.enabled && !(s.offSites || []).includes(site.id) };
   const siteOff = () => (settings?.offSites || []).includes(site.id);
   async function readForDownload() {
@@ -58,6 +60,7 @@
   // that can help: 'retry', 'settings' (a key, a sign-in, a model), 'usage' (the ChatGPT plan's
   // limit) or none. Counts of captured files stay in the diagnostics (snapshot).
   function progressInfo() {
+    if (ceded) return { status: 'Another copy of Quill Subtitles is on', detail: `Its version ${ceded} shows the subtitles here. Turn one copy off in chrome://extensions.`, final: true };
     const seconds = contentStarted ? Math.floor((Date.now() - contentStarted) / 1000) : 0, waiting = seconds >= 20;
     const cues = session.cues, count = n => n.toLocaleString(), lines = `${count(session.translated)} of ${count(cues.length)} lines`;
     if (capture.state === 'live') return { status: 'Live streams are not supported', detail: `Open a recorded video with ${sourceName()} subtitles.`, final: true };
@@ -222,7 +225,7 @@
     if (!chrome.runtime?.id || !framed()) { framing = false; return; }
     requestAnimationFrame(frame);
     samePage();
-    if (clockOffset === null || !video || video.seeking || !settings?.enabled) return;
+    if (ceded || clockOffset === null || !video || video.seeking || !settings?.enabled) return;
     const now = video.currentTime - clockOffset;
     if (Number.isFinite(now) && selected) lastAt = Math.max(0, now);
     followLine(video.currentTime - clockOffset);
@@ -236,6 +239,8 @@
   // 'unknown': a rule left by an instance from before an extension reload is removed at once.
   let nativeHidden = 'unknown';
   function hideNativeCaptions() {
+    // The rule is shared with another copy of the extension: one that stepped aside left it alone.
+    if (nativeHidden === 'ceded') nativeHidden = document.getElementById('smart-subtitles-native-captions')?.textContent.replace(/\{.*$/, '') || '';
     const selector = settings?.enabled && selected && site.nativeCaptions || '';
     if (selector === nativeHidden) return;
     nativeHidden = selector;
@@ -247,6 +252,7 @@
   // 'ok <stretches measured>' or the issues found (probe.js), for live checks.
   const healthLine = () => { const h = health.report(probe.summary()); return h.issues.join(' ') || `ok ${h.stretches}`; };
   function render() {
+    if (ceded) { overlay.hide(); return; }
     hideNativeCaptions();
     const info = progressInfo(), cues = session.cues;
     overlay.describe({ version, site: site.id, source, cues: cues.length, translated: session.lines.size, quick: session.quick.size, quickNote: session.builtin?.quickNote || '', look: settings ? [settings.translationColor, settings.originalColor, settings.background, settings.blurTranslation ? 'blur' : ''].filter(Boolean).join(' ') : '', captions: capture?.nativeLoad ? `${capture.nativeLoad.attempts} ${capture.nativeLoad.last}`.trim() : '', failure: session.lastFailure ? JSON.stringify(session.lastFailure) : '', running: session.running, status: info.status, detail: info.detail, error: session.error, captured: tracks.length, captureError,
@@ -410,7 +416,8 @@
   const say = text => { flash = { text, until: Date.now() + Math.max(2000, text.length * 70) }; render(); };
   const take = e => { e.preventDefault(); e.stopImmediatePropagation(); };
   function onKey(e) {
-    if (e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    // Keys belong to the copy that shows the subtitles (rivalCopy): never two speed steps for one press.
+    if (ceded || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     const target = e.composedPath()[0];
     if (typing(target) || !settings?.enabled || !video || !selected || site.adBreak()) return;
     const action = keyAction(e), lineKey = settings.pauseAfterLine && !e.shiftKey && !control(target) ? LINE_KEYS[e.code] : undefined;
@@ -448,15 +455,37 @@
     loadingSettings = true;
     try {
       settings = forSite(await send({ type: 'settings' })); session.configure(settings); session.error = ''; tick();
-      toCapture('active', { enabled: settings.enabled });
+      toCapture('active', { enabled: settings.enabled && !ceded });
       toCapture('replay');
     } catch (e) { session.error = e.message; nextSettingsAttempt = Date.now() + 2000; }
     finally { loadingSettings = false; }
+  }
+  // Two copies of the extension on one page (a store install beside a development build, seen
+  // 2026-12-14 and 2026-12-25): both drew every line, and both paid for its translation. The newer
+  // version shows the subtitles (the same version: the smaller extension id); the other steps aside,
+  // translates nothing and leaves the player's captions to it. A copy from before 1.14.9 does not
+  // know this and keeps drawing: the popup asks to turn one off.
+  const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+  function rivalCopy() {
+    for (const other of document.querySelectorAll('[id="smart-subtitles"][data-version]')) {
+      const id = other.dataset.runtime, v = other.dataset.version;
+      if (id === chrome.runtime.id || (!id && v === version)) continue;
+      if (newer(v, version) || (v === version && id < chrome.runtime.id)) return v;
+    }
+    return '';
   }
   function tick() {
     // The extension was reloaded or updated: this script can no longer reach it and a new one
     // takes over. Leave nothing behind that would draw stale lines beside the new overlay.
     if (!chrome.runtime?.id) { clearInterval(timer); overlay.remove(); document.getElementById('smart-subtitles-native-captions')?.remove(); return; }
+    overlay.describe({ version, runtime: chrome.runtime.id });
+    const rival = rivalCopy();
+    if (rival !== ceded) {
+      ceded = rival;
+      if (rival) { session.reset(); overlay.hide(); nativeHidden = 'ceded'; }
+      if (settings) toCapture('active', { enabled: !rival && settings.enabled });
+    }
+    if (ceded) { overlay.describe({ status: progressInfo().status }); return; }
     if (!settings) { void loadSettings(); return; }
     samePage();
     if (Date.now() - lastScan > 750) {
@@ -504,7 +533,7 @@
   chrome.runtime.onMessage.addListener((m, sender, respond) => {
     if (m.type === 'settingsChanged') {
       settings = forSite(speedSending.includes(m.settings.playbackRate) ? { ...m.settings, playbackRate: settings.playbackRate } : m.settings); session.configure(settings);
-      toCapture('active', { enabled: settings.enabled });
+      toCapture('active', { enabled: settings.enabled && !ceded });
       // Another language or translator has its own record; a finished setup can try again.
       if (m.resetTranslations) session.reset();
       applySpeed(); render(); respond({ ok: true });
@@ -514,6 +543,7 @@
       const tone = info.final ? 'waiting' : session.complete ? 'done' : session.awaiting ? 'waiting' : session.error ? 'error' : session.busy || session.interrupted || selected ? 'working' : info.action ? 'error' : 'waiting';
       respond({ version, video: !!video, source, total: session.cues.length, translated: session.translated, complete: session.complete, provider: settings?.provider, busy: session.busy, ...info, tone,
         cached: !!session.episode?.cached, usage: session.episode?.usage || null, error: session.error, captureError,
+        spent: session.spent?.video ?? session.cacheInfo?.spent ?? 0,
         files: tracks.map(t => ({ name: t.name, language: t.language, cues: t.cues.length })) });
     } else if (m.type === 'exportSubtitles') {
       if (sender.id !== chrome.runtime.id || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('popup.html')) return;

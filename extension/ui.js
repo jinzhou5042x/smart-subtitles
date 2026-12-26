@@ -53,6 +53,10 @@ export function bindRange(name, onSaved, onError) {
 function showValue(name) {
   const input = $(name), down = $(name + 'Down'), up = $(name + 'Up');
   $(name + 'Value').value = FORMATS[name](input.value);
+  // How far the track is filled, for the slider's style. The thumb's own width (16 px) is left out
+  // at both ends, so the fill ends under its centre.
+  const share = (Number(input.value) - Number(input.min)) / (Number(input.max) - Number(input.min)) || 0;
+  input.style.setProperty('--p', `calc(${share} * (100% - 16px) + 8px)`);
   if (down) down.disabled = Number(input.value) <= Number(input.min);
   if (up) up.disabled = Number(input.value) >= Number(input.max);
 }

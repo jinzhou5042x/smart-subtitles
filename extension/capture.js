@@ -227,6 +227,8 @@
         let data = rf & 0x1 ? base + view.getInt32(r) : mdat ? mdat.start : -1; if (rf & 0x1) r += 4;
         if (rf & 0x4) r += 4;
         if (data < 0) continue;
+        // No sample has bytes (no sizes in trun, no default in tfhd): nothing to read, however many samples it counts (up to 2^32).
+        if (!(rf & 0x200) && !defaultSize) continue;
         for (let i = 0; i < count && r <= trun.end; i++) {
           let duration = defaultDuration, size = defaultSize;
           if (rf & 0x100) { duration = view.getUint32(r); r += 4; }
@@ -299,9 +301,11 @@
   function segmentedTracks(xml, url, page) {
     const mpd = xml.documentElement, tracks = new Map();
     const baseOf = (node, parent) => { const b = own(node, 'BaseURL')[0]?.textContent.trim(); return b ? new URL(b, parent).href : parent; };
-    const root = baseOf(mpd, url), periods = own(mpd, 'Period'), total = isoSeconds(mpd.getAttribute('mediaPresentationDuration'));
-    for (const period of periods) {
-      const periodBase = baseOf(period, root), periodSeconds = isoSeconds(period.getAttribute('duration')) || (periods.length === 1 ? total : 0);
+    const root = baseOf(mpd, url), total = isoSeconds(mpd.getAttribute('mediaPresentationDuration'));
+    // A period's length: its duration, else up to the next period's start or the stream's end (periodsOf).
+    const timed = periodsOf.periods(mpd), periods = timed.length ? timed : own(mpd, 'Period').map(node => ({ node, length: NaN }));
+    for (const { node: period, length } of periods) {
+      const periodBase = baseOf(period, root), periodSeconds = Number.isFinite(length) && length > 0 ? length : 0;
       for (const set of own(period, 'AdaptationSet')) {
         const mime = set.getAttribute('mimeType') || own(set, 'Representation')[0]?.getAttribute('mimeType') || '';
         const codecs = set.getAttribute('codecs') || own(set, 'Representation')[0]?.getAttribute('codecs') || '';

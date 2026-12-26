@@ -1,7 +1,7 @@
 import './languages.js';
 import './sites.js';
 import { readSubtitleResource } from './network.js';
-import { DEFAULTS, PROVIDERS, COLOR_NAMES, BACKING_NAMES, endpoint, effortFor } from './translators.js';
+import { DEFAULTS, PROVIDERS, COLOR_NAMES, BACKING_NAMES, endpoint, effortFor, costOf } from './translators.js';
 import { validateWindow, validateSegments, cacheKeys, translateRemote } from './translation.js';
 import { readCache, cacheStats, restoreTrack, saveTrackLines, clearTrack, clearTrackCache, checkTrackStorage, trackWatched } from './cache.js';
 import { chatgpt, beginLogin, finishLogin, clearLoginRule, loginStatus, cancelLogin, focusLogin } from './chatgpt-connection.js';
@@ -34,6 +34,34 @@ function updatePreferences(change) {
   const write = preferenceWrites.then(async () => { const next = await change(await settings()); await chrome.storage.local.set({ preferences: next }); return next; });
   preferenceWrites = write.catch(() => {});
   return write;
+}
+// What each API translator cost, by month (the popup and Settings show it): an estimate from the
+// tokens each reply reports (costOf), kept for 12 months. `unpriced` counts replies from a model
+// with no price known. ChatGPT plans and Chrome's own translator are not billed per line.
+const monthOf = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+const COUNTS = ['input', 'cached', 'output', 'characters'];
+let spendWrites = Promise.resolve();
+function recordSpend(provider, cost) {
+  const write = spendWrites.then(async () => {
+    const { spending = {} } = await chrome.storage.local.get('spending');
+    const month = monthOf(), old = spending[month]?.[provider] || {};
+    const next = { usd: (old.usd || 0) + (cost.usd || 0), unpriced: (old.unpriced || 0) + (cost.usd === null ? 1 : 0), requests: (old.requests || 0) + 1,
+      ...Object.fromEntries(COUNTS.map(k => [k, (old[k] || 0) + (cost[k] || 0)])) };
+    const months = Object.entries({ ...spending, [month]: { ...spending[month], [provider]: next } }).sort(([a], [b]) => a.localeCompare(b)).slice(-12);
+    await chrome.storage.local.set({ spending: Object.fromEntries(months) });
+    return next;
+  });
+  spendWrites = write.catch(() => {});
+  return write;
+}
+// A reply billed outside a video's translation (Connect, Test, a reply whose lines were refused).
+function countSpend(provider, p, usage) {
+  if (PROVIDERS[provider]?.kind !== 'api') return Promise.resolve(null);
+  return recordSpend(provider, costOf(provider, p.model || PROVIDERS[provider].model, usage)).catch(() => null);
+}
+async function spending() {
+  const { spending = {} } = await chrome.storage.local.get('spending');
+  return { month: monthOf(), byProvider: spending[monthOf()] || {} };
 }
 // An API translator's settings as they would be saved: checked, with the saved key kept only for
 // the same server. Nothing is stored here.
@@ -127,7 +155,8 @@ async function listProfiles() {
 // Test first, save only what worked, then switch to it: a wrong key never replaces a working one.
 async function connectProfile({ provider, profile: input }) {
   const p = await candidateProfile(provider, input);
-  await translateRemote({ ...await settings(), provider }, p, testRequest, AbortSignal.timeout(25000));
+  const result = await translateRemote({ ...await settings(), provider }, p, testRequest, AbortSignal.timeout(25000)).catch(error => { if (error.usage) void countSpend(provider, p, error.usage); throw error; });
+  void countSpend(provider, p, result.usage);
   await profileStore.set(provider, p);
   return switchTo(provider);
 }
@@ -139,7 +168,9 @@ async function removeProfile({ provider }) {
 }
 async function testProfile({ provider }) {
   const s = { ...await settings(), provider };
-  const result = await translateWith(s, await profile(provider), testRequest, AbortSignal.timeout(provider === 'chatgpt' ? 90000 : 25000));
+  const p = await profile(provider);
+  const result = await translateWith(s, p, testRequest, AbortSignal.timeout(provider === 'chatgpt' ? 90000 : 25000));
+  void countSpend(provider, p, result.usage);
   return { text: result.segments[0].text, usage: result.usage };
 }
 async function providerReady({ provider }) {
@@ -225,9 +256,18 @@ function translateWindow(message, sender) {
     // Each line gets its own translation. Only the translator's call has a time limit: a reply that
     // came in time is saved however long the save waits behind other writes (it was paid for).
     const timeout = AbortSignal.any([cancel, AbortSignal.timeout(s.provider === 'chatgpt' ? 100000 : 25000)]);
-    const result = await translateWith(s, p, { ...request, cues: missing }, timeout), segments = validateSegments(result.segments, missing);
-    await saveTrackLines(request, s, p, keys.filter((_, i) => !cached[i]), segments, cancel);
-    return { segments: [...cached.filter(Boolean), ...segments], usage: result.usage, missing: [] };
+    // Paid for once the reply came, whether or not its lines can be used (a wrong shape is billed too).
+    let result;
+    try { result = await translateWith(s, p, { ...request, cues: missing }, timeout); }
+    catch (error) { if (error.usage) void countSpend(s.provider, p, error.usage); throw error; }
+    const cost = PROVIDERS[s.provider].kind === 'api' ? costOf(s.provider, p.model || PROVIDERS[s.provider].model, result.usage) : null;
+    // ChatGPT's worker replies are checked here; the API translators' were checked in translateRemote.
+    const segments = validateSegments(result.segments, missing);
+    // Saved even when cancelled meanwhile: it was paid for, and its cost belongs to the video.
+    const [month, video] = await Promise.all([cost ? recordSpend(s.provider, cost).catch(() => null) : null,
+      saveTrackLines(request, s, p, keys.filter((_, i) => !cached[i]), segments, null, cost?.usd || 0)]);
+    return { segments: [...cached.filter(Boolean), ...segments], usage: result.usage, missing: [],
+      ...(cost ? { spent: { video: video || 0, priced: cost.usd !== null, month: month ? { usd: month.usd, unpriced: month.unpriced } : null } } : {}) };
   }).catch(error => {
     if (error.code === 'subtitle_response_invalid') error.diagnostic = { ...error.diagnostic, ...context };
     throw error;
@@ -277,6 +317,7 @@ const HANDLERS = {
   clearCache: ['ui', async () => { cancelAll(); await clearTrackCache(); await broadcast(true); return {}; }],
   cacheFolderChanged: ['ui', async () => { cancelAll(); await broadcast(true); return {}; }],
   cacheStats: ['ui', () => cacheStats()],
+  spending: ['ui', spending],
   testProfile: ['ui', testProfile],
   providerReady: ['ui', providerReady],
   chatgptCallback: ['callback', chatgptCallback],

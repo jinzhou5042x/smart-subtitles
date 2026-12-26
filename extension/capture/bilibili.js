@@ -60,7 +60,7 @@
     const body = Array.isArray(json?.body) ? json.body : null;
     if (!body) return '';
     const cues = body.filter(c => Number.isFinite(c?.from) && Number.isFinite(c?.to) && c.to > c.from && typeof c.content === 'string' && c.content.trim())
-      .map(c => `${stamp(c.from)} --> ${stamp(c.to)}\n${c.content.replace(/\r\n?/g, '\n').trim()}`);
+      .map(c => `${stamp(c.from)} --> ${stamp(c.to)}\n${c.content.replace(/\r\n?/g, '\n').trim().replace(/\n\s*\n/g, '\n')}`);
     return cues.length ? `WEBVTT\n\n${cues.join('\n\n')}\n` : '';
   }
 

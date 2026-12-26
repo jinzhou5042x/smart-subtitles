@@ -92,7 +92,7 @@
     }
     const usable = automatic ? sentences(result.filter(cue => cue.end > cue.start)) : result.filter(cue => cue.end > cue.start);
     if (!usable.length || usable.length > 20000) throw new Error('No usable captions');
-    return 'WEBVTT\n\n' + usable.map(cue => `${stamp(cue.start)} --> ${stamp(cue.end)}\n${escape(cue.text)}`).join('\n\n') + '\n';
+    return 'WEBVTT\n\n' + usable.map(cue => `${stamp(cue.start)} --> ${stamp(cue.end)}\n${escape(cue.text.replace(/\n\s*\n/g, '\n'))}`).join('\n\n') + '\n';
   }
   scope.SubtitleYoutubeCaptions = { parse: parseCaptions };
   if (typeof location === 'undefined' || !scope.SubtitleSites || scope.SubtitleSites.identify(location.href) !== 'youtube') return;
@@ -150,13 +150,16 @@
     emitStatus(s);
   }
   // Whether the player can still be asked to load English captions for this video.
-  const nativePending = s => !s.received && !s.live && !!s.english && !s.nativeStopped && s.nativeCC !== null && s.nativeApi === true &&
+  // Not while capture is off (a site turned off, another copy of the extension showing subtitles): no attempt is made then.
+  const nativePending = s => api?.active?.() !== false && !s.received && !s.live && !!s.english && !s.nativeStopped && s.nativeCC !== null && s.nativeApi === true &&
     (!!s.bootstrap || s.nativeAttempts < NATIVE_ATTEMPTS);
   function emitStatus(s) {
     if (s.status) api.status(s.status, { ...s.detail, nativeCC: s.nativeCC ?? null, selectedLanguage: s.language || '',
       nativeLoad: { attempted: s.nativeAttempts > 0, attempts: s.nativeAttempts, originalCC: s.bootstrapCC ?? null, active: !!s.bootstrap, last: s.nativeLast || '',
         // Before the first look at this video's player, or while Shorts' CC button is not drawn yet, the empty first file is not a failure yet.
-        pending: s.status === 'unavailable' && (nativePending(s) || (!s.received && !s.live && !!s.english && !s.nativeStopped &&
+        // At most 30 s of "Loading" per video (the attempts and their waits can add up to ~53 s): then the Retry
+        // state, while any attempts left go on.
+        pending: s.status === 'unavailable' && Date.now() - (s.started ?? 0) < 30000 && (nativePending(s) || (!s.received && !s.live && !!s.english && !s.nativeStopped &&
           (s.nativeApi === undefined || (s.nativeCC === null && s.nativeApi !== false && buttonAwaited(s))))) } });
   }
   // Live 2026-12-13: right after a swipe Shorts' CC button can be missing for a moment; without it the player is not
@@ -194,6 +197,11 @@
       typeof player?.setOption !== 'function' || typeof player?.getOption !== 'function' ||
       typeof player?.unloadModule !== 'function' || s.nativeCC === null ||
       player.classList?.contains('ad-showing') || player.classList?.contains('ad-interrupting')) return;
+    // Right after a swipe the shared Shorts player can still be on the previous video: asked then, it spends an
+    // attempt on the old video's track (8 s with no request, then a 3/6/12 s wait). Within the first seconds of
+    // the video (buttonAwaited) look again in 100 ms instead.
+    let shown; try { shown = player.getVideoData?.()?.video_id; } catch {}
+    if (shown && shown !== s.page && buttonAwaited(s)) { s.nativeLast = 'player on another video'; s.nativeAfter = Date.now() + 100; wake(s); return; }
     const wasOn = s.nativeCC, page = s.page;
     if (!s.nativeAttempts) s.bootstrapCC = wasOn;
     // Whatever happens, the next attempt waits; the last one leaves the video alone.
@@ -203,6 +211,8 @@
     // Without includeAsr the list leaves out automatic captions, the only English on most videos.
     try { original = player.getOption('captions', 'track'); list = player.getOption('captions', 'tracklist', { includeAsr: true }); }
     catch { s.nativeLast = 'unreadable'; undoRead(); return; }
+    // An empty list in the first seconds is the player not ready yet, not a failed attempt.
+    if (Array.isArray(list) && !list.length && buttonAwaited(s)) { s.nativeAttempts--; s.nativeAfter = Date.now() + 250; s.nativeLast = 'no tracks yet'; undoRead(); wake(s); return; }
     const english = Array.isArray(list) ? list.find(t => t.languageCode === s.english.languageCode && (t.kind === 'asr') === (s.english.kind === 'asr'))
       || list.find(t => /^en(?:[-_]|$)/i.test(t.languageCode || '')) : null;
     if (!english || (wasOn && !original?.languageCode)) {
@@ -290,7 +300,7 @@
         const language = before.nativeCC === true ? player?.getOption?.('captions', 'track')?.languageCode : '';
         before.language = typeof language === 'string' && /^[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*$/i.test(language) ? language.slice(0, 32) : '';
       } catch { /* The captions module may not be available yet. */ }
-      const response = player?.getPlayerResponse?.();
+      let response; try { response = player?.getPlayerResponse?.(); } catch { /* mid-swipe: the next scan reads it */ }
       if (response) metadata(response, api.here(), api);
       else if (scope.ytInitialPlayerResponse) metadata(scope.ytInitialPlayerResponse, api.here(), api);
       const s = state();

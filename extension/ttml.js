@@ -56,7 +56,7 @@
     }
     walk(root, { start: 0, end: Infinity });
     if (!result.length) throw new Error('No usable timed text found in the TTML');
-    return [...new Map(result.map(c => [c.id, c])).values()].sort((a, b) => a.start - b.start);
+    return C.distinct(result);
   }
   scope.SubtitleTTML = { parseTTML };
 })(globalThis);

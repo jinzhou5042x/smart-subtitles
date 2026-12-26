@@ -411,3 +411,14 @@ test('Chrome\'s own translator is tried again every minute for as long as it fai
   for (let i = 0; i < 8; i++) { await session.run({ ...where, position: 0, at: 0 }); clock += 61000; }
   assert.equal(fails, 8); assert.equal(session.error, '', 'never stops on its own'); assert.match(session.interrupted, /did not answer/);
 });
+test('a line that Chrome\'s translator hangs on twice stays in English; the rest goes on', async () => {
+  let clock = 0; const hang = cues[0].id; let tries = 0;
+  const builtin = { close() {}, translate: async list => {
+    if (list[0].id === hang) { tries++; throw Object.assign(new Error('Chrome’s translator did not answer for 30 s.'), { code: 'builtin_timeout', cueId: hang }); }
+    return list.map(c => ({ sourceIds: [c.id], text: 'T ' + c.text, start: c.start, end: c.end }));
+  } };
+  const session = new TranslationSession({ now: () => clock, builtin, send: async m => m.type === 'translateWindow' ? { segments: [], missing: m.request.cues } : {} });
+  session.use(cues); session.configure({ provider: 'builtin', target: 'zh-CN', enabled: true });
+  for (let i = 0; i < 400 && !session.complete; i++) { await session.run({ ...where, position: 0, at: 0 }); clock += 61000; }
+  assert.equal(tries, 2); assert.ok(session.skipped.has(hang)); assert.ok(session.complete); assert.equal(session.lines.size, cues.length - 1);
+});

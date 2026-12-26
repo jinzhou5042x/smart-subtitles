@@ -1,5 +1,5 @@
 import { $, call as request, fillLanguages, bindRange, showRange } from './ui.js';
-import { PROVIDERS, KINDS, billing } from './translators.js';
+import { PROVIDERS, KINDS, billing, money } from './translators.js';
 import { playerMessage, playerState, siteOff } from './popup-player.js';
 import { bilingualText } from './subtitle-export.js';
 const call = message => request(message, 'Extension unavailable');
@@ -77,9 +77,20 @@ async function refresh() {
       const why = $(id).disabled ? reasons[id] : '';
       $(`${id}Why`).textContent = why; $(id).title = $(id).getAttribute('aria-label') + (why ? ` · ${why}` : '');
     }
+    void showSpend(info?.spent || 0);
     if (current.enabled && !siteOff(tab, current.offSites) && !providerReady && !info?.complete && current.display !== 'original') return draw(setupState());
     draw(playerState(tab, info, current.enabled, current.offSites));
   } catch { $('export').disabled = true; $('retranslate').disabled = true; draw(playerState(null, null, true)); }
+}
+// What the API translator in use cost: this video so far, else this month (an estimate; Settings has more).
+async function showSpend(video) {
+  const p = PROVIDERS[current.provider];
+  let month = 0, monthName = '';
+  try { const s = await call({ type: 'spending' }); month = s.byProvider[current.provider]?.usd || 0; monthName = new Date(`${s.month}-15`).toLocaleString('en', { month: 'long' }); } catch {}
+  const shown = p.kind === 'api' && (video > 0 || month > 0);
+  $('spend').hidden = !shown; if (!shown) return;
+  $('spend').textContent = video > 0 ? `${money(video)} this video` : `${money(month)} in ${monthName}`;
+  $('spend').title = `About what ${p.short} charged${video > 0 ? `: this video ${money(video)}` : ''}${month > 0 ? `${video > 0 ? ',' : ':'} ${monthName} ${money(month)}` : ''}. An estimate from the tokens each reply reported; your ${p.company || p.short} bill is exact.`;
 }
 async function save(changes, done) {
   try { current = await call({ type: 'saveSettings', settings: changes }); toast(done ? done(current) : '', 'success'); }

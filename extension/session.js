@@ -54,7 +54,7 @@
       this.builtin = builtin || (scope.SubtitleBuiltin ? new scope.SubtitleBuiltin.BuiltinTranslator() : null);
       this.cues = []; this.lines = new Map(); this.epoch = id(); this.selection = { provider: 'builtin', target: 'zh-CN', concurrency: CONCURRENCY }; this.clear();
     }
-    clear() { this.quick = new Map(); this.ahead = false; this.opening = false; this.cap = Infinity; this.throttled = 0; this.skipsInRow = 0; this.skipped = new Set(); this.badLines = new Map(); this.limit = BATCH; this.lines.clear(); this.reserved = new Set(); this.controllers = new Set(); this.running = 0; this.sourceHash = ''; this.cacheInfo = null; this.lastFailure = null; this.restoring = false; this.episode = null; this.busy = false; this.complete = false; this.retryAt = 0; this.forgetFailure(); }
+    clear() { this.quick = new Map(); this.ahead = false; this.opening = false; this.cap = Infinity; this.throttled = 0; this.skipsInRow = 0; this.skipped = new Set(); this.badLines = new Map(); this.limit = BATCH; this.lines.clear(); this.reserved = new Set(); this.controllers = new Set(); this.running = 0; this.sourceHash = ''; this.cacheInfo = null; this.lastFailure = null; this.restoring = false; this.episode = null; this.spent = null; this.busy = false; this.complete = false; this.retryAt = 0; this.forgetFailure(); }
     // Working: a request out, or the saved track being restored (content.js sets busy for that).
     get busy() { return this.running > 0 || this.held; }
     set busy(value) { this.held = !!value; }
@@ -158,6 +158,8 @@
         if (!this.failedAt || this.failedAt < started) this.forgetFailure();
         this.limit = Math.min(BATCH, this.limit * 2); this.cap = this.cap + 1; this.throttled = 0; this.skipsInRow = 0;
         this.episode = { status: this.complete ? 'done' : 'ready', cached: result.cached, usage: result.usage };
+        // What this video's translations cost so far with an API translator (background.js recordSpend).
+        if (result.spent) this.spent = result.spent;
       } catch (e) {
         if (stale() || controller.signal.aborted) return;
         // Cancelled by a reset or a newer request, or the settings changed meanwhile: not a failure.
@@ -182,6 +184,12 @@
         // Wrong shape: a smaller batch (the same lines unless the viewer moved), without waiting or counting a failure.
         if (e.code === 'subtitle_response_invalid' && window.length > 1 && this.limit > 1) {
           this.limit = Math.max(1, Math.min(this.limit, window.length) >> 1); this.interrupted = 'Retrying translation in smaller parts…'; this.retryAt = this.now() + 250; return;
+        }
+        // Chrome's translator silent for 30 s on the same line twice, each time on a new translator: that line
+        // stays in English and the rest goes on (a line that hangs it was otherwise retried every minute for good).
+        if (e.code === 'builtin_timeout' && e.cueId && this.skipsInRow < SKIPS_IN_ROW) {
+          const tries = (this.badLines.get(e.cueId) || 0) + 1; this.badLines.set(e.cueId, tries);
+          if (tries >= LINE_TRIES) { this.skipped.add(e.cueId); this.skipsInRow++; this.settle(); this.interrupted = ''; this.retryAt = this.now() + 250; return; }
         }
         // Several batches out fail together (the connection dropped): counted once.
         // (Counted always when none is counted yet: after a rate limit or a smaller batch, `interrupted` is set

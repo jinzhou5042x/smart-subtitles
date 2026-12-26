@@ -424,6 +424,14 @@ try {
     await chrome.runtime.sendMessage({ type: 'cacheFolderChanged' });
   }, disk);
   await page.waitForFunction(() => document.querySelector('#smart-subtitles')?.dataset.translated === '600');
+  // Each paid reply's tokens are added to the month (the fixture model has no price: tokens only).
+  const spent = await settings.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'spending' })).data.byProvider.custom);
+  assert.ok(spent?.requests > 0 && spent.output === spent.requests * 20 && spent.input === spent.requests * 30 && spent.usd === 0 && spent.unpriced === spent.requests, `spending recorded per reply: ${JSON.stringify(spent)}`);
+  // Another copy of the extension, newer, on the same page: this one steps aside (hidden, no keys), then takes over again when it goes.
+  await page.evaluate(() => { const other = document.createElement('div'); other.id = 'smart-subtitles'; other.dataset.version = '99.0.0'; other.dataset.runtime = 'z'; document.body.append(other); });
+  await page.waitForFunction(() => { const ours = [...document.querySelectorAll('#smart-subtitles')].find(e => e.dataset.runtime !== 'z'); return ours?.style.display === 'none' && ours.dataset.status === 'Another copy of Quill Subtitles is on'; });
+  await page.evaluate(() => document.querySelector('[data-runtime="z"]').remove());
+  await page.waitForFunction(() => { const ours = document.querySelector('#smart-subtitles'); return ours.dataset.status !== 'Another copy of Quill Subtitles is on' && ours.style.display === 'block'; }, null, { timeout: 15000 });
   // Content scripts cannot read provider credentials from extension storage.
   const isolated = await worker.evaluate(async () => { const [tab] = await chrome.tabs.query({ url: 'http://127.0.0.1/*' }); return chrome.scripting.executeScript({ target: { tabId: tab.id }, func: async () => {
     for (const area of ['local', 'session']) { try { await chrome.storage[area].get(null); return false; } catch {} } return true;
@@ -433,7 +441,7 @@ try {
     const [tab] = await chrome.tabs.query({ url: 'http://127.0.0.1/*' });
     return chrome.scripting.executeScript({ target: { tabId: tab.id }, func: async () => {
       const results = [];
-      for (const message of [{ type: 'profiles' }, { type: 'chatgptAccount', action: 'status' }, { type: 'saveSettings', settings: { provider: 'chatgpt' } }, { type: 'clearCache' }]) results.push(await chrome.runtime.sendMessage(message));
+      for (const message of [{ type: 'profiles' }, { type: 'chatgptAccount', action: 'status' }, { type: 'saveSettings', settings: { provider: 'chatgpt' } }, { type: 'clearCache' }, { type: 'spending' }]) results.push(await chrome.runtime.sendMessage(message));
       return results;
     } });
   });

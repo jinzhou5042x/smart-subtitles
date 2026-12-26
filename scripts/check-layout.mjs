@@ -66,6 +66,16 @@ for (const scheme of ['light', 'dark']) for (const width of [1400, 1100, 900, 42
   // With the welcome shown, as on a first install.
   await page.goto(`chrome-extension://${id}/settings.html#welcome`); await page.waitForTimeout(600);
   await check(page, `settings-${scheme}-${width}`);
+  // The model chart, with made-up numbers: only its layout is looked at here.
+  await page.evaluate(async () => {
+    const { renderBenchmark } = await import('./benchmark.js'), { PROVIDERS } = await import('./translators.js');
+    const models = Object.entries(PROVIDERS).flatMap(([provider, p]) => (p.models || []).map(([model]) => ({ provider, model }))).map((m, i) => ({ ...m, score: 71 + (i * 37) % 23 + i / 10, usd: 0.015 * 1.42 ** ((i * 7) % 15) }));
+    const section = document.getElementById('benchmark'); section.hidden = false;
+    renderBenchmark(section, { date: 'SAMPLE', pair: 'English to Chinese', lines: 300, judges: ['Judge A', 'Judge B'], models }, { using: { provider: 'claude', model: 'claude-opus-5-5' } });
+    section.querySelector('details').open = true;
+  });
+  await check(page, `settings-${scheme}-${width}-chart`);
+  await page.evaluate(() => { document.getElementById('benchmark').hidden = true; });
   // Each translator opened in turn: only one may be open, and each detail must lay out.
   const rows = await page.locator('[data-provider]').all();
   for (const [n, row] of rows.entries()) {
@@ -88,7 +98,7 @@ for (const scheme of ['light', 'dark']) {
   await page.setViewportSize({ width: 360, height: 600 });
   await page.goto(`chrome-extension://${id}/popup.html`); await page.waitForTimeout(600);
   await check(page, `popup-${scheme}`);
-  await page.evaluate(() => { for (const e of document.querySelectorAll('[hidden]')) e.hidden = false; document.getElementById('keys').open = true; document.getElementById('confirmText').textContent = 'Delete this video’s 1,240 saved translated lines and translate it again from where you are? OpenAI bills you for it again.'; document.getElementById('toast').textContent = 'Downloading 12,240 lines (10,000 translated). Options: Settings → Text download.'; document.getElementById('detail').textContent = 'Retry. If that does not help, reload the video.'; });
+  await page.evaluate(() => { for (const e of document.querySelectorAll('[hidden]')) e.hidden = false; document.getElementById('keys').open = true; document.getElementById('spend').textContent = '$12.30 this video'; document.getElementById('provider').value = 'custom'; document.getElementById('confirmText').textContent = 'Delete this video’s 1,240 saved translated lines and translate it again from where you are? OpenAI bills you for it again.'; document.getElementById('toast').textContent = 'Downloading 12,240 lines (10,000 translated). Options: Settings → Text download.'; document.getElementById('detail').textContent = 'Retry. If that does not help, reload the video.'; });
   await check(page, `popup-${scheme}-everything`);
   await page.close();
 }

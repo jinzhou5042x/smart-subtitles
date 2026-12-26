@@ -45,7 +45,7 @@ export const groupOf = (t, now) => (now - t.seen < PROTECT ? 10 : 0) + (t.kind =
 export const cleanupOrder = (tracks, now, keep = new Set()) => tracks.filter(t => !keep.has(t.key))
   .map(t => ({ ...t, group: groupOf(t, now) })).sort((a, b) => a.group - b.group || a.seen - b.seen);
 // A track is created or updated: written lines mark it watched now and paid if a paid translator
-// made them; the page reports its kind, length and the viewer's place (only for a track with lines).
+// made them, adding what they cost (`spent`, US dollars, an estimate: translators.js costOf); the page reports its kind, length and the viewer's place (only for a track with lines).
 // A report for a track without lines yet (the page reports before the first lines are saved) waits
 // here for them.
 const early = new Map();
@@ -55,16 +55,20 @@ async function noteTrack(key, change, create = true) {
     if (!found && !create) { early.set(key, { ...early.get(key), ...change, furthest: Math.max(early.get(key)?.furthest || 0, change.furthest || 0) }); if (early.size > 20) early.delete(early.keys().next().value); return; }
     const waiting = early.get(key); early.delete(key);
     const old = found || { key, kind: 'video', length: 0, furthest: 0, seen: 0, paid: false, ...waiting };
-    store.put({ ...old, ...change, furthest: Math.max(old.furthest, change.furthest || 0), paid: old.paid || !!change.paid, seen: Date.now() });
+    const next = { ...old, ...change, furthest: Math.max(old.furthest, change.furthest || 0), paid: old.paid || !!change.paid, spent: (old.spent || 0) + (change.spent || 0), seen: Date.now() };
+    store.put(next); return next.spent;
   }, 'tracks');
 }
+// What a video's translations for one translator, model and language cost so far (0 when free or unknown).
+const spentOn = async key => (await transaction('readonly', store => request(store.get(key)), 'tracks'))?.spent || 0;
 export async function trackWatched(key, { kind, length, at }) {
   await noteTrack(key, { ...(kind ? { kind } : {}), ...(length > 0 ? { length } : {}), furthest: at > 0 ? at : 0 }, false);
 }
 export async function writeCache(keys, segments, track = null) {
-  if (track) await noteTrack(track.key, { paid: track.paid });
+  const spent = track ? await noteTrack(track.key, { paid: track.paid, spent: track.spent || 0 }) : 0;
   await transaction('readwrite', store => keys.forEach((key, i) => store.put({ key, segment: segments[i], saved: Date.now(), ...(track ? { track: track.key } : {}) })));
   if (await transaction('readonly', store => request(store.count())) > LIMIT) await cleanUp({ keep: new Set(track ? [track.key] : []) });
+  return spent;
 }
 // Whole tracks out, in cleanupOrder, until `target` lines are left; the lines from before tracks
 // were recorded go oldest first, after the finished tracks.
@@ -181,19 +185,21 @@ export async function restoreTrack(request, settings, profile, signal) {
     else if (original.sourceHash !== sourceHash || await hash(original.cues) !== sourceHash) throw damaged();
     signal?.throwIfAborted(); await writeFile(dir, `translation-${trackKey}.json`, current);
   });
-  return { sourceHash, segments: restored.filter(Boolean), info: { trackKey, storage: dir ? 'folder' : 'browser', restored: found.length, total: source.length } };
+  return { sourceHash, segments: restored.filter(Boolean), info: { trackKey, storage: dir ? 'folder' : 'browser', restored: found.length, total: source.length, spent: await spentOn(trackKey) } };
 }
 
-export async function saveTrackLines(request, settings, profile, keys, segments, signal) {
+// Returns what the video's translations cost so far, with `spent` (what these lines cost) added.
+export async function saveTrackLines(request, settings, profile, keys, segments, signal, spent = 0) {
   // Preserve a successful result even if its disk mirror cannot be written. A retry can restore it.
-  await inOrder(async () => {
+  return inOrder(async () => {
     const identity = request.sourceHash ? cacheIdentity(request.sourceHash, settings, profile) : null, trackKey = identity && await hash(identity);
-    signal?.throwIfAborted(); await writeCache(keys, segments, trackKey ? { key: trackKey, paid: settings.provider !== 'builtin' } : null);
-    const dir = await directory(); if (!dir) return;
+    signal?.throwIfAborted(); const total = await writeCache(keys, segments, trackKey ? { key: trackKey, paid: settings.provider !== 'builtin', spent } : null);
+    const dir = await directory(); if (!dir) return total;
     if (!identity) throw problem('Reload the video page so its subtitles can be saved.');
     const current = record(await readFile(dir, `translation-${trackKey}.json`), identity);
     keys.forEach((key, i) => { current.lines[key] = segments[i].text; });
     signal?.throwIfAborted(); await writeFile(dir, `translation-${trackKey}.json`, current);
+    return total;
   });
 }
 

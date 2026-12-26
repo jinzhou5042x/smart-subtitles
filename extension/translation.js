@@ -79,7 +79,7 @@ export function parseModelSegments(text, cues, target = '', source = 'en') {
   catch (error) { if (error.diagnostic) error.diagnostic.outputChars = text.length; throw error; }
   // Song lyrics (♪) are often rightly left as sung, and a line of only names (every word capitalized: brands, apps,
   // people) rightly stays as written: neither counts as untranslated.
-  const LYRICS = /[♪♫]/, onlyNames = text => /^(?:[^\p{L}]*\p{Lu}[\p{L}'’.-]*)+[^\p{L}]*$/u.test(text);
+  const LYRICS = /[♪♫]/, onlyNames = text => /\p{L}/u.test(text) && !/(?:^|[^\p{L}'’.-])['’.-]*[^\P{L}\p{Lu}]/u.test(text);
   // Chinese: a line of 4 characters or more, unless the target is Chinese too (the same characters may be right there).
   const long = source === 'zh' ? text => (text.match(/\p{Script=Han}/gu) || []).length >= 4 : text => words(text).length >= 4;
   const copied = cues.length > 1 && target && !(source === 'zh' ? /^zh\b/i : /^en\b/i).test(target) ? segments.filter((s, i) => long(cues[i].text) && !LYRICS.test(cues[i].text) && !onlyNames(cues[i].text) && letters(s.text) === letters(cues[i].text)).length : 0;
@@ -113,8 +113,17 @@ function requestFor(provider, base, profile, request, target) {
   if (provider === 'claude') {
     // Current Claude models think by default; low effort and room for the reply keep a batch quick and whole.
     Object.assign(headers, { 'x-api-key': profile.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
+    // The instructions are the same in every request: marked for Anthropic's prompt cache, which reads them at a
+    // fraction of the input price (nothing is cached, and nothing fails, below the model's minimum length).
     const output = { ...(effort || claudeEffort(model) ? { effort: effort || 'low' } : {}), ...(claudeSchema(model) ? { format: { type: 'json_schema', schema: SEGMENTS_SCHEMA } } : {}) };
-    return { url: base + '/messages', headers, body: { model, max_tokens: 16000, system: instructions, messages: [{ role: 'user', content: prompt }], ...(Object.keys(output).length ? { output_config: output } : {}) } };
+    return { url: base + '/messages', headers, body: { model, max_tokens: 16000, system: [{ type: 'text', text: instructions, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: prompt }], ...(Object.keys(output).length ? { output_config: output } : {}) } };
+  }
+  if (provider === 'gemini') {
+    headers['X-Goog-Api-Key'] = profile.key;
+    // 2.5 takes a budget of thinking tokens (0: off), 3 and later a level.
+    const thinkingConfig = effort === 'none' ? { thinkingBudget: 0 } : effort ? { thinkingLevel: effort.toUpperCase() } : null;
+    return { url: `${base}/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`, headers, body: { systemInstruction: { parts: [{ text: instructions }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: 'application/json', responseJsonSchema: SEGMENTS_SCHEMA, ...(thinkingConfig ? { thinkingConfig } : {}) } } };
   }
   if (provider === 'openai') {
     headers.Authorization = `Bearer ${profile.key}`;
@@ -128,22 +137,43 @@ function requestFor(provider, base, profile, request, target) {
   const thinking = effort && effort !== 'none';
   if (provider === 'deepseek') Object.assign(body, { response_format: { type: 'json_object' } }, thinking ? { thinking: { type: 'enabled' }, reasoning_effort: effort } : { thinking: { type: 'disabled' }, max_tokens: 8192 });
   if (provider === 'qwen') Object.assign(body, { response_format: { type: 'json_object' } }, thinking ? { enable_thinking: true, reasoning_effort: effort } : { enable_thinking: false });
+  if (provider === 'openrouter') Object.assign(body, { response_format: { type: 'json_schema', json_schema: { name: 'subtitle_segments', strict: true, schema: SEGMENTS_SCHEMA } } }, effort ? { reasoning: { effort } } : {});
   return { url: base + '/chat/completions', headers, body };
 }
 
 // What a failed response means for the viewer: something to fix (key, billing, quota, model) or a
-// pause that passes (rate limit, overload). Only the provider's codes are read, never its messages.
+// pause that passes (rate limit, overload). The provider's codes are read; its message only for a few fixed
+// phrases where the code says nothing more (Anthropic answers an empty credit balance with a plain 400
+// invalid_request_error), and it is never shown or stored: only which phrase matched (`hint`, Copy diagnostics).
+const HINTS = [['key', /valid api key|api key not valid/i], ['location', /location is not supported/i], ['credit', /credit balance|insufficient (?:credit|balance)|purchase credits/i], ['model', /\bmodel\b/i], ['max_tokens', /max_tokens/i],
+  ['thinking', /thinking|budget_tokens/i], ['effort', /\beffort\b/i], ['schema', /schema|output_config|format/i], ['too_long', /too long|context window|prompt is too long/i]];
 async function failure(provider, response) {
-  const status = response.status, data = await readJSON(response, 20000).catch(() => ({}));
-  const error = data.error || {}, code = safeCode(error.code) || safeCode(data.code) || safeCode(error.type);
-  const reason = safeCode(error.errors?.[0]?.reason) || safeCode(error.details?.find(d => d.reason)?.reason);
+  // Gemini's OpenAI-compatible address (through Other) wraps its error in a list.
+  const status = response.status, reply = await readJSON(response, 20000).catch(() => ({})), data = (Array.isArray(reply) ? reply[0] : reply) || {};
+  const error = data.error || {}, details = Array.isArray(error.details) ? error.details : [], code = safeCode(error.code) || safeCode(data.code) || safeCode(error.type) || safeCode(error.status);
+  const reason = safeCode(error.errors?.[0]?.reason) || safeCode(details.find(d => d?.reason)?.reason);
   // Each message says what happened and what to do; whether it is retried is said by the popup.
   // How long the provider asks to wait (seconds or a date), for a rate limit or an overload.
-  const after = response.headers.get('retry-after'), seconds = after == null ? NaN : /^\d+(?:\.\d+)?$/.test(after.trim()) ? Number(after) : (Date.parse(after) - Date.now()) / 1000;
+  // (Google says it in the body: { retryDelay: '34s' }.)
+  const after = response.headers.get('retry-after') ?? details.map(d => /^([\d.]+)s$/.exec(d?.retryDelay)?.[1]).find(Boolean) ?? null, seconds = after == null ? NaN : /^\d+(?:\.\d+)?$/.test(after.trim()) ? Number(after) : (Date.parse(after) - Date.now()) / 1000;
   const retryAfter = Number.isFinite(seconds) ? Math.min(120, Math.max(1, Math.ceil(seconds))) : 0;
-  const name = PROVIDERS[provider].short, says = (text, needsUser) => fail(`${name}: ${text}.`, needsUser, { stage: 'http', status, code: code || reason || '', ...(retryAfter ? { retryAfter } : {}) });
+  const message = typeof error.message === 'string' ? error.message.slice(0, 2000) : '', hint = HINTS.find(([, pattern]) => pattern.test(message))?.[0] || '';
+  const name = PROVIDERS[provider].short, says = (text, needsUser) => fail(`${name}: ${text}.`, needsUser, { stage: 'http', status, code: code || reason || '', ...(hint ? { hint } : {}), ...(retryAfter ? { retryAfter } : {}) });
+  // OpenRouter: too much of the credit is held by requests still running. It passes, so it is looked at before an empty balance.
+  if (provider === 'openrouter' && status === 402 && error.metadata?.limit_source === 'openrouter_in_flight_budget') return Object.assign(says('the service is busy', false), { code: 'rate_limited' });
+  if (hint === 'credit' && (status === 400 || status === 402 || status === 403)) return says(`your credit balance is too low. Add credits in your ${PROVIDERS[provider].company || name} account's billing`, true);
   if (provider === 'openai' && status === 429 && (error.type === 'insufficient_quota' || /credit_balance|spend_limit|usage_limit|quota/.test(code))) return says('your credit or spending limit is used up. Check billing on platform.openai.com', true);
   if (provider === 'claude' && status === 429 && !response.headers.get('retry-after')) return says('your spending limit for this month is reached. Check your Claude Console', true);
+  if (hint === 'key' && status === 400) return says('the key was not accepted. Check it in Settings', true);
+  if (provider === 'gemini') {
+    if (hint === 'location') return says('Google does not offer the Gemini API where you are. Choose another translator', true);
+    // A quota for the day does not pass in a moment; one for the minute does.
+    if (status === 429 && details.some(d => d?.violations?.some?.(v => /PerDay/i.test(v?.quotaId)))) return says('today’s quota is used up. Turn on billing in Google AI Studio, choose another model or try tomorrow', true);
+  }
+  if (provider === 'openrouter') {
+    if (status === 402) return says('your credit is used up. Add credits on openrouter.ai', true);
+    if (status === 403) return says('this key may not use this model, or the request was blocked. Check the key’s limits on openrouter.ai', true);
+  }
   if (provider === 'qwen') {
     if (code === 'Arrearage') return says('your Alibaba Cloud account has an overdue payment', true);
     if (code === 'AllocationQuota.FreeTierOnly') return says('the free quota is used up. Turn off "free tier only" in Model Studio', true);
@@ -160,7 +190,7 @@ async function failure(provider, response) {
   if (status === 402) return says('your balance or billing needs attention', true);
   if (status === 401 || status === 403 || /API_KEY_INVALID/.test(reason)) return says('the key was not accepted. Check it in Settings', true);
   if (status === 404) return says('the model or address was not found. Check them in Settings', true);
-  if (status === 400 || status === 422) return says('the request was refused. Check the model name in Settings', true);
+  if (status === 400 || status === 422) return says(hint === 'model' ? 'the model was refused. Check the model name in Settings' : hint === 'too_long' ? 'the request was too long for this model' : 'the request was refused. Try another model in Settings, or Copy diagnostics and report it', true);
   if (status === 429) return Object.assign(says('rate limit reached; it passes in a moment', false), { code: 'rate_limited' });
   // Overloaded (Claude's 529, 503): like a rate limit, it passes.
   if (status === 529 || status === 503) return Object.assign(says('the service is busy', false), { code: 'rate_limited' });
@@ -177,14 +207,27 @@ function replyText(provider, data) {
   }
   if (provider === 'claude') {
     if (data.stop_reason === 'max_tokens') throw fail('Claude stopped before finishing this part.', false);
+    // Claude 5.6 and later: the reply never matched the schema. Asked again in smaller parts, like any wrong shape.
+    if (data.stop_reason === 'schema_enforcement_failed') throw responseError('The translator’s reply did not match the subtitle lines.', { stage: 'model_output', reason: 'schema_enforcement_failed' });
     if (data.stop_reason === 'refusal') throw fail('Claude declined to translate this part.', false);
     return (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
   }
+  if (provider === 'gemini') {
+    const candidate = data.candidates?.[0], reason = safeCode(candidate?.finishReason);
+    if (reason === 'MAX_TOKENS') throw fail('Gemini stopped before finishing this part.', false);
+    if (data.promptFeedback?.blockReason || (reason && reason !== 'STOP')) throw fail('Gemini declined to translate this part.', false, { stage: 'model_output', reason: safeCode(data.promptFeedback?.blockReason) || reason });
+    return (candidate?.content?.parts || []).filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
+  }
   const choice = data.choices?.[0];
+  // OpenRouter answers 200 when the model failed after it had started.
+  const broken = provider === 'openrouter' && (data.error || choice?.error);
+  if (broken) throw Object.assign(fail('OpenRouter: the model did not answer.', false, { stage: 'model_output', reason: 'provider_error', status: Number(broken.code) || 0 }), [429, 503].includes(Number(broken.code)) ? { code: 'rate_limited' } : {});
   if (choice?.finish_reason === 'length') throw fail(`${PROVIDERS[provider].short} stopped before finishing this part.`, false);
   // DeepSeek documents that JSON mode may occasionally return empty content.
-  if (!choice?.message?.content?.trim()) throw fail(`${PROVIDERS[provider].short} returned an empty reply.`, false);
-  return choice.message.content;
+  // Mistral's thinking models answer with a list of parts: only the text ones are the answer.
+  const content = choice?.message?.content, answer = Array.isArray(content) ? content.filter(c => c?.type === 'text').map(c => c.text).join('') : content;
+  if (typeof answer !== 'string' || !answer.trim()) throw fail(`${PROVIDERS[provider].short} returned an empty reply.`, false);
+  return answer;
 }
 
 export async function translateRemote(settings, profile, request, signal, fetcher = fetch) {
@@ -193,9 +236,13 @@ export async function translateRemote(settings, profile, request, signal, fetche
   const response = await fetcher(url, { ...PRIVATE_REQUEST, method: 'POST', headers, body: JSON.stringify(body), signal });
   if (!response.ok) throw await failure(provider, response);
   const data = await readJSON(response); let segments;
-  if (provider === 'google') {
-    if (data.data?.translations?.length !== request.cues.length) throw new Error('Google Cloud: the reply did not match the subtitle lines.');
-    segments = data.data.translations.map((t, i) => ({ sourceIds: [request.cues[i].id], text: oneLine(decode(t.translatedText)) }));
-  } else segments = parseModelSegments(replyText(provider, data), request.cues, settings.target, request.source);
-  return { segments: validateSegments(segments, request.cues), usage: provider === 'google' ? { characters: request.cues.reduce((n, c) => n + [...oneLine(c.text)].length, 0) } : data.usage || {} };
+  // What the reply was billed for, also when its lines cannot be used (the error carries it).
+  const usage = provider === 'google' ? { characters: request.cues.reduce((n, c) => n + [...oneLine(c.text)].length, 0) } : (provider === 'gemini' ? data.usageMetadata : data.usage) || {};
+  try {
+    if (provider === 'google') {
+      if (data.data?.translations?.length !== request.cues.length) throw new Error('Google Cloud: the reply did not match the subtitle lines.');
+      segments = data.data.translations.map((t, i) => ({ sourceIds: [request.cues[i].id], text: oneLine(decode(typeof t?.translatedText === 'string' ? t.translatedText : '')) }));
+    } else segments = parseModelSegments(replyText(provider, data), request.cues, settings.target, request.source);
+    return { segments: validateSegments(segments, request.cues), usage };
+  } catch (error) { error.usage = usage; throw error; }
 }

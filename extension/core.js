@@ -34,7 +34,7 @@
       // Only around what was taken out: "important [music] part" → "important part", "Okay [laughter], so" → "Okay, so".
       // A dialogue dash keeps its own spacing ("-[fencers] Ooh." → "-Ooh.", "- [sighs] Oliver." → "- Oliver.").
       const left = rest.replace(/^([-–—]\s*)\u0000[\u0000 ]*/, '$1')
-        .replace(/ *\u0000[\u0000 ]*([,.!?;:…])/g, '$1').replace(/ *\u0000[\u0000 ]*/g, ' ')
+        .replace(/ *\u0000[\u0000 ]*([,.!?;:…]?)/g, (_, mark) => mark || ' ')
         .replace(/^([-–—]?)\s*[,;:]\s*/, '$1 ').trim();
       // A speaker left with nothing to say ("MAN: [laughs]"); only here, so an all-caps line "AND THE WINNER IS:" stays.
       return /^[-–—\s]*\p{Lu}[\p{Lu}\d .'#-]*:$/u.test(left) ? '' : left;
@@ -65,7 +65,18 @@
       if (c.text && c.end > c.start && c.end - c.start <= 120) result.push(c);
     }
     if (!result.length) throw new Error('No valid SRT/VTT subtitles found');
-    return [...new Map(result.map(c => [c.id, c])).values()].sort((a, b) => a.start - b.start);
+    return distinct(result);
+  }
+  // The same line written twice is kept once; two different lines whose 32-bit ids collide both stay, the later
+  // one with an id of its own (ids key translations everywhere after this).
+  function distinct(cues) {
+    const seen = new Set(), ids = new Set(), out = [];
+    for (const c of cues) {
+      const key = `${c.start}|${c.end}|${c.text}`; if (seen.has(key)) continue; seen.add(key);
+      let id = c.id; for (let n = 1; ids.has(id); n++) id = `${c.id}-${n}`;
+      ids.add(id); out.push(id === c.id ? c : { ...c, id });
+    }
+    return out.sort((a, b) => a.start - b.start);
   }
   function active(cues, time) { return cues.filter(c => c.start <= time && time < c.end); }
   // What is on screen at `time`. Subtitles that follow one another are written a frame or two
@@ -145,5 +156,5 @@
     if (other >= 0.15 || nonLatin > 0.5) return 'other';
     return 'unknown';
   }
-  scope.SubtitleCore = { hash, clean, cue, ttmlTime, parseSubtitles, onScreen, mediaDuration, coversTitle, pictureRect, cropRect, sourceLanguage };
+  scope.SubtitleCore = { hash, clean, cue, distinct, ttmlTime, parseSubtitles, onScreen, mediaDuration, coversTitle, pictureRect, cropRect, sourceLanguage };
 })(globalThis);

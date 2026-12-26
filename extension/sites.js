@@ -26,6 +26,8 @@
   const SUBTITLE_FILE = /\.(m3u8|vtt|webvtt|ttml2?|dfxp|srt)$/i;
   const AMAZON = 'www.amazon.com', AMAZON_VIDEO = '/gp/video/';
   const BILIBILI = /^\/video\/(BV[0-9A-Za-z]{10})\/?$/;
+  // iQIYI international: /play/<title slug>-<id> (the id alone also works), measured 2026-12-25.
+  const IQIYI = /^\/play\/(?:[^/]*-)?([0-9a-z]{6,16})\/?$/i;
   const services = [
     // Episodes play on /watch/<id>. Autoplay of the next episode moves to a new path.
     { id: 'hulu', name: 'Hulu', hosts: ['hulu.com'], sample: 'https://www.hulu.com/watch/abc',
@@ -92,6 +94,15 @@
       watch: url => BILIBILI.test(url.pathname),
       key: url => { const id = BILIBILI.exec(url.pathname)?.[1]; return id ? `${id}-${Math.max(1, Number.parseInt(url.searchParams.get('p'), 10) || 1)}` : url.pathname; },
       captureAdapter: 'capture/bilibili.js' },
+    // iQIYI international (www.iq.com) plays an episode on /play/<slug>-<id>; another episode or title moves to its own
+    // address without a reload. Chinese subtitles (and English, and others) listed in the player's data
+    // (capture/iqiyi.js), measured 2026-12-25.
+    { id: 'iqiyi', name: 'iQIYI', hosts: ['iq.com'], source: 'zh', sample: 'https://www.iq.com/play/sword-and-beloved-episode-1-ykch3405nk',
+      patterns: ['https://www.iq.com/*'],
+      owns: url => url.protocol === 'https:' && url.hostname === 'www.iq.com',
+      watch: url => IQIYI.test(url.pathname),
+      key: url => IQIYI.exec(url.pathname)?.[1] || url.pathname,
+      captureAdapter: 'capture/iqiyi.js' },
     { id: 'demo', name: 'Video', development: true, adapter: false, sample: 'http://127.0.0.1:43127/demo',
       patterns: ['http://127.0.0.1/*'], owns: url => url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.pathname === '/demo' },
   ].map(service => Object.freeze({
