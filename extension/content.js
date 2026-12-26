@@ -68,7 +68,7 @@
     if (selected && display() === 'original') return { status: `Showing ${sourceName()} only`, detail: `${count(cues.length)} lines · Translation is off in Settings → Subtitles.`, final: true };
     if (session.complete) return { status: 'Subtitles ready', detail: `${count(cues.length)} lines · ${session.cacheInfo?.storage === 'folder' ? 'Saved in your folder' : 'Saved in this browser'}` };
     if (session.restoring) return { status: 'Loading saved subtitles…', detail: '' };
-    if (session.awaiting) return { status: 'Click the green button on the video', detail: 'Chrome downloads this language once; then subtitles start.' };
+    if (session.awaiting) return { status: 'Click the blue button on the video', detail: 'Chrome downloads this language once; then subtitles start.' };
     if (session.error) return stopped();
     // A title's page without its video for a moment (a Shorts swipe replaces it) is still being read; a home
     // page, or a player gone for good (an error page), asks for a video.
@@ -255,7 +255,7 @@
     if (ceded) { overlay.hide(); return; }
     hideNativeCaptions();
     const info = progressInfo(), cues = session.cues;
-    overlay.describe({ version, site: site.id, source, cues: cues.length, translated: session.lines.size, quick: session.quick.size, quickNote: session.builtin?.quickNote || '', look: settings ? [settings.translationColor, settings.originalColor, settings.background, settings.blurTranslation ? 'blur' : ''].filter(Boolean).join(' ') : '', captions: capture?.nativeLoad ? `${capture.nativeLoad.attempts} ${capture.nativeLoad.last}`.trim() : '', failure: session.lastFailure ? JSON.stringify(session.lastFailure) : '', running: session.running, status: info.status, detail: info.detail, error: session.error, captured: tracks.length, captureError,
+    overlay.describe({ version, site: site.id, source, cues: cues.length, translated: session.lines.size, quick: session.quick.size, quickNote: session.builtin?.quickNote || '', look: settings ? [settings.translationColor, settings.originalColor, settings.background, settings.blurTranslation ? 'blur' : '', settings.fontFamily !== 'standard' && settings.fontFamily, settings.fontWeight !== 'semibold' && settings.fontWeight, settings.textEdge !== 'shadow' && settings.textEdge].filter(Boolean).join(' ') : '', captions: capture?.nativeLoad ? `${capture.nativeLoad.attempts} ${capture.nativeLoad.last}`.trim() : '', failure: session.lastFailure ? JSON.stringify(session.lastFailure) : '', running: session.running, status: info.status, detail: info.detail, error: session.error, captured: tracks.length, captureError,
       complete: session.complete, health: healthLine(), timeOrigin: selected?.timeOrigin || 0, files: JSON.stringify(tracks.map(t => ({ name: t.name, language: t.language, count: t.cues.length, end: t.cues.at(-1)?.end, declared: t.declared }))) });
     // Self-checks (probe.js), before the return for ads: an ad must break the stretch being measured.
     if (video) health.sample({ media: video.currentTime, title: selected && !site.adBreak() ? site.subtitleTime(video, selected.timeOrigin || 0) : NaN, playing: !video.paused && !video.seeking, rate: video.playbackRate, length: titleSeconds(selected) });
@@ -278,7 +278,7 @@
     if (known) followLine(time);
     overlay.position = settings.subtitleOffset;
     overlay.draw({ parent: site.overlayParent(), rect, size: settings.fontSize, lang: settings.target, source: sourceOf(), lift: site.controlsHeight(video, rect), ...lines(active),
-      colors: { translation: settings.translationColor, original: settings.originalColor, background: settings.background }, veil: !!settings.blurTranslation,
+      colors: { translation: settings.translationColor, original: settings.originalColor, background: settings.background }, type: { font: settings.fontFamily, weight: settings.fontWeight, edge: settings.textEdge }, veil: !!settings.blurTranslation,
       notice: Date.now() < flash.until ? flash.text : cues.length && site.awaitingClock(video) ? 'Move your pointer over the video or pause once to sync subtitles' : problemNotice(info) });
   }
   // The two lines for the cues on screen, each cue on a row of its own, as Show asks: both, the

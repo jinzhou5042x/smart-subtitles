@@ -280,10 +280,10 @@ test('cost: random usage objects give counts and dollars a viewer can read', () 
     const cost = costOf(provider, model, usage);
     for (const [key, n] of Object.entries(cost)) if (key !== 'usd') assert.ok(Number.isFinite(n) && n >= 0, `cost seed ${seed}: ${key} = ${n}`);
     assert.ok(cost.usd === null || (Number.isFinite(cost.usd) && cost.usd >= 0), `cost seed ${seed}: usd ${cost.usd}`);
-    if (cost.usd !== null) assert.match(money(cost.usd), /^(?:<\$0\.01|\$\d+\.\d\d)$/, `cost seed ${seed}`);
+    if (cost.usd !== null) assert.match(money(cost.usd), /^(?:<\$0\.01|\$\d{1,3}(?:,\d{3})*\.\d\d)$/, `cost seed ${seed}`);
     assert.deepEqual(Object.keys(tokensOf(provider, usage && typeof usage === 'object' ? usage : {})).sort(), provider === 'google' ? ['characters'] : ['cached', 'input', 'output']);
   }
-  for (const usd of [0, 0.004999, 0.005, 0.0051, 1.005, 99999.999, NaN, undefined, null]) assert.match(money(usd), /^(?:<\$0\.01|\$\d+\.\d\d)$/, String(usd));
+  for (const usd of [0, 0.004999, 0.005, 0.0051, 1.005, 99999.999, NaN, undefined, null]) assert.match(money(usd), /^(?:<\$0\.01|\$\d{1,3}(?:,\d{3})*\.\d\d)$/, String(usd));
 });
 
 // --- Manifests, segments and WebVTT in MP4 (capture.js) ---------------------------------------------

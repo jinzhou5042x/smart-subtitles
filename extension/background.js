@@ -1,7 +1,7 @@
 import './languages.js';
 import './sites.js';
 import { readSubtitleResource } from './network.js';
-import { DEFAULTS, PROVIDERS, COLOR_NAMES, BACKING_NAMES, endpoint, effortFor, costOf } from './translators.js';
+import { DEFAULTS, sitesOf, PROVIDERS, isColor, BACKING_NAMES, FONT_NAMES, WEIGHT_NAMES, EDGE_NAMES, endpoint, effortFor, costOf } from './translators.js';
 import { validateWindow, validateSegments, cacheKeys, translateRemote } from './translation.js';
 import { readCache, cacheStats, restoreTrack, saveTrackLines, clearTrack, clearTrackCache, checkTrackStorage, trackWatched } from './cache.js';
 import { chatgpt, beginLogin, finishLogin, clearLoginRule, loginStatus, cancelLogin, focusLogin } from './chatgpt-connection.js';
@@ -25,7 +25,7 @@ async function settings() {
   const { preferences = {} } = await chrome.storage.local.get('preferences');
   // One size for both lines (2026-12-12): sizes saved per line before then are dropped.
   const { originalFontSize, linkSizes, ...saved } = preferences;
-  return { ...DEFAULTS, target: defaultTarget(), ...saved };
+  return { ...DEFAULTS, target: defaultTarget(), ...saved, ...sitesOf(saved) };
 }
 // Every change to the preferences reads and writes them in turn, so a dragged subtitle position
 // and a setting saved at the same moment cannot overwrite each other.
@@ -109,6 +109,7 @@ function broadcast(resetTranslations = false) {
 }
 // Uses `provider` from now on; every page starts its translation again with it.
 async function switchTo(provider) {
+  choice++;
   await updatePreferences(current => ({ ...current, provider }));
   return broadcast(true);
 }
@@ -116,6 +117,7 @@ async function switchTo(provider) {
 async function saveSettings({ settings: changes = {} }) {
   if (changes.target !== undefined && !globalThis.SubtitleLanguages.get(changes.target)) throw new Error('Unsupported language');
   if (changes.provider !== undefined && !PROVIDERS[changes.provider]) throw new Error('Unknown translator');
+  if (changes.provider !== undefined) choice++;
   let old;
   const next = await updatePreferences(current => {
     old = current; const next = { ...current };
@@ -130,8 +132,8 @@ async function saveSettings({ settings: changes = {} }) {
     if (['both', 'translation', 'original'].includes(changes.display)) next.display = changes.display;
     // The translation blurred until the pointer is over the subtitles; the lines' colors and backing.
     if (typeof changes.blurTranslation === 'boolean') next.blurTranslation = changes.blurTranslation;
-    for (const key of ['translationColor', 'originalColor']) if (Object.hasOwn(COLOR_NAMES, changes[key] ?? '')) next[key] = changes[key];
-    if (Object.hasOwn(BACKING_NAMES, changes.background ?? '')) next.background = changes.background;
+    for (const key of ['translationColor', 'originalColor']) if (isColor(changes[key])) next[key] = changes[key];
+    for (const [key, names] of Object.entries({ background: BACKING_NAMES, fontFamily: FONT_NAMES, fontWeight: WEIGHT_NAMES, textEdge: EDGE_NAMES })) if (Object.hasOwn(names, changes[key] ?? '')) next[key] = changes[key];
     // Requests a paid translator may have out at once (1–8).
     if (Number.isFinite(changes.concurrency)) next.concurrency = Math.max(1, Math.min(8, Math.round(changes.concurrency)));
     // Height above the bottom, a fraction of the picture (0 = the bottom): dragging the preview in
@@ -153,15 +155,21 @@ async function listProfiles() {
   return Object.fromEntries(Object.entries(profiles).map(([id, { key, ...rest }]) => [id, { ...rest, configured: !!key || id === 'custom', keyHint: key.length > 8 ? key.slice(-4) : key ? '••••' : '' }]));
 }
 // Test first, save only what worked, then switch to it: a wrong key never replaces a working one.
+// A test takes seconds: one overtaken by a newer one, or by removing the provider, saves nothing.
+// Nor does it take back a translator chosen meanwhile: `choice` counts those.
+let choice = 0;
+const setups = new Map(), newSetup = provider => { setups.set(provider, (setups.get(provider) || 0) + 1); return setups.get(provider); };
 async function connectProfile({ provider, profile: input }) {
+  const pick = ++choice, mine = newSetup(provider), overtaken = () => { if (setups.get(provider) !== mine) throw Object.assign(new Error('A newer change replaced this one.'), { code: 'cancelled' }); };
   const p = await candidateProfile(provider, input);
-  const result = await translateRemote({ ...await settings(), provider }, p, testRequest, AbortSignal.timeout(25000)).catch(error => { if (error.usage) void countSpend(provider, p, error.usage); throw error; });
-  void countSpend(provider, p, result.usage);
+  const result = await translateRemote({ ...await settings(), provider }, p, testRequest, AbortSignal.timeout(25000)).catch(error => { if (error.usage) void countSpend(provider, p, error.usage); overtaken(); throw error; });
+  void countSpend(provider, p, result.usage); overtaken();
   await profileStore.set(provider, p);
-  return switchTo(provider);
+  return pick === choice ? switchTo(provider) : settings();
 }
 async function removeProfile({ provider }) {
   if (PROVIDERS[provider]?.kind !== 'api') throw new Error('Invalid translator');
+  newSetup(provider);
   await profileStore.set(provider, null);
   // Removing the translator in use falls back to the browser's own, which needs no setup.
   return (await settings()).provider === provider ? switchTo('builtin') : settings();

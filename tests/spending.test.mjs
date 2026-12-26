@@ -29,7 +29,8 @@ test('a reply costs its tokens at the model price; an unknown model has no price
 
 test('the model list says about what an episode costs', () => {
   assert.equal(money(episodeCost('claude', 'claude-haiku-5-5')), '$0.02'); assert.equal(money(episodeCost('claude', 'claude-opus-5-6')), '$0.72');
-  assert.equal(episodeCost('claude', 'some-other-model'), null); assert.equal(episodeCost('google', ''), null);
+  assert.equal(episodeCost('claude', 'some-other-model'), null); assert.equal(money(episodeCost('google', '')), '$0.42', 'Google Cloud is charged by the character');
+  assert.equal(money(1284.5), '$1,284.50');
 });
 
 test('dollars read plainly', () => {

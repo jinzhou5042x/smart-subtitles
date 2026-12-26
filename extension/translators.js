@@ -6,7 +6,7 @@
 export const KINDS = {
   browser: { name: 'In this browser', blurb: 'Free and private: Chrome translates on this computer.' },
   subscription: { name: 'With your ChatGPT plan', blurb: 'Sign in with a plan you already pay for.' },
-  api: { name: 'With an API key', blurb: 'Your own key; the provider bills you for what you translate.' },
+  api: { name: 'With an API key', blurb: 'The provider bills you. Price of a 45-minute episode, by model.' },
 };
 // Each API provider's models, from its documentation (checked 2026-11-30): [id, name, effort levels].
 // `effort` is the provider's default level for subtitles; 'none' means thinking off. A model not
@@ -14,9 +14,9 @@ export const KINDS = {
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const QWEN38_EFFORTS = ['none', 'low', 'medium', 'xhigh'];
 export const PROVIDERS = {
-  builtin: { kind: 'browser', name: 'Browser translation', short: 'Chrome', blurb: 'No account needed. Chrome downloads each language once.' },
+  builtin: { kind: 'browser', name: 'Browser translation', short: 'Chrome', blurb: 'No account needed.' },
   chatgpt: { kind: 'subscription', name: 'ChatGPT subscription', short: 'ChatGPT', blurb: 'Natural translation with your ChatGPT plan.', model: 'gpt-6-luna' },
-  google: { kind: 'api', name: 'Google Cloud', short: 'Google Cloud', blurb: 'Fast machine translation. Billed by Google Cloud.', baseUrl: 'https://translation.googleapis.com/language/translate/v2', guide: 'https://docs.cloud.google.com/translate/docs/setup' },
+  google: { kind: 'api', name: 'Google Cloud', short: 'Google Cloud', blurb: 'Machine translation.', baseUrl: 'https://translation.googleapis.com/language/translate/v2', guide: 'https://docs.cloud.google.com/translate/docs/setup' },
   openai: { kind: 'api', name: 'OpenAI API', short: 'OpenAI', company: 'OpenAI', blurb: 'Billed by OpenAI, separately from ChatGPT.', baseUrl: 'https://api.openai.com/v1', model: 'gpt-6-luna', guide: 'https://platform.openai.com/api-keys', effort: 'low', models: [
     ['gpt-6-luna', 'GPT-6 Luna', ['none', 'low', 'medium', 'high', 'xhigh', 'max']], ['gpt-6.1-terra', 'GPT-6.1 Terra', ['none', 'low', 'medium', 'high', 'xhigh', 'max']],
     ['gpt-6.2-sol', 'GPT-6.2 Sol', ['low', 'medium', 'high', 'xhigh', 'max']], ['gpt-6.2-astra', 'GPT-6.2 Astra', ['low', 'medium', 'high', 'xhigh', 'max']]] },
@@ -47,7 +47,7 @@ export const PROVIDERS = {
     ['z-ai/glm-5.3-flash', 'GLM 5.3 Flash', ['low', 'high', 'max']], ['openai/gpt-6-luna', 'GPT-6 Luna', ['none', 'low', 'medium', 'high', 'xhigh', 'max']],
     ['anthropic/claude-haiku-5.5', 'Claude Haiku 5.5', ['none', ...CLAUDE_EFFORTS]], ['google/gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', ['minimal', 'low', 'medium', 'high']],
     ['qwen/qwen4-max', 'Qwen4 Max', ['none', 'low', 'high', 'xhigh']], ['anthropic/claude-sonnet-5.6', 'Claude Sonnet 5.6', CLAUDE_EFFORTS]] },
-  custom: { kind: 'api', name: 'Other or local server', short: 'Other or local server', blurb: 'Any OpenAI-compatible server, or a model on this computer.' },
+  custom: { kind: 'api', name: 'Other or local server', short: 'Other or local server', row: 'OpenAI-compatible', blurb: 'Any OpenAI-compatible server, or a model on this computer.' },
 };
 // What translating a whole video again costs with a translator, in a sentence ('' when free).
 export function billing(provider) {
@@ -101,12 +101,14 @@ export function costOf(provider, model, usage) {
   return { ...counts, usd: price ? (counts.input * price[0] + counts.cached * price[1] + counts.output * price[2]) / 1e6 : null };
 }
 // Dollars as the viewer reads them: "<$0.01", "$0.04", "$12.30".
-export const money = usd => usd > 0 && usd < 0.005 ? '<$0.01' : `$${(usd || 0).toFixed(2)}`;
+export const aboutMoney = usd => usd > 0 && usd < 0.005 ? money(usd) : `about ${money(usd)}`;
+export const money = usd => usd > 0 && usd < 0.005 ? '<$0.01' : `$${(usd || 0).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 // About what a 45-minute episode costs with a model, shown where the model is chosen: a viewer picked a model
 // 40 times the price of the default without knowing (2026-12-25). From real episodes run through session.js's
-// batches: about 95,000 tokens in and 17,000 out, thinking not counted. null: no price known.
-const EPISODE = { input: 95000, output: 17000 };
+// batches: about 95,000 tokens in and 17,000 out, thinking not counted; 21,000 characters for Google Cloud. null: no price known.
+const EPISODE = { input: 95000, output: 17000, characters: 21000 };
 export function episodeCost(provider, model) {
+  if (provider === 'google') return costOf('google', '', { characters: EPISODE.characters }).usd;
   const price = PRICES[`${provider}:${model}`];
   return Array.isArray(price) ? (EPISODE.input * price[0] + EPISODE.output * price[2]) / 1e6 : null;
 }
@@ -128,14 +130,29 @@ export const effortLabels = (levels, recommended = 'low') => levels.map((level, 
   + (level === recommended ? ' · recommended' : i === 0 && levels.length > 1 ? ' · fastest' : i === levels.length - 1 && levels.length > 1 ? ' · slowest' : '')]);
 // `target` has no fixed default: the background takes the browser's language (defaultTarget).
 // Subtitle colors and backings a viewer can choose (Settings → Subtitles); overlay.js has their values.
+// A line's color: one of these, or any other as #rrggbb.
+export const isColor = value => typeof value === 'string' && (Object.hasOwn(COLOR_NAMES, value) || /^#[0-9a-f]{6}$/.test(value));
 export const COLOR_NAMES = { white: 'White', yellow: 'Yellow', cyan: 'Cyan', green: 'Green', gray: 'Gray' };
 export const BACKING_NAMES = { dark: 'Dark', light: 'Light', none: 'None' };
-export const DEFAULTS = { enabled: true, provider: 'builtin', concurrency: 4, display: 'both', blurTranslation: false, translationColor: 'white', originalColor: 'white', background: 'dark', fontSize: 40, subtitleOffset: 0, playbackRate: 1, pauseAfterLine: false, repeatLine: 1, exportTimestamps: false, exportTranslation: false,
+// The letters: their font, weight and edge (overlay.js draws each).
+export const FONT_NAMES = { standard: 'Standard', wide: 'Wide', serif: 'Serif' };
+export const WEIGHT_NAMES = { regular: 'Regular', semibold: 'Semibold', bold: 'Bold' };
+export const EDGE_NAMES = { shadow: 'Soft shadow', outline: 'Outline', thick: 'Thick outline' };
+export const DEFAULTS = { enabled: true, provider: 'builtin', concurrency: 4, display: 'both', blurTranslation: false, translationColor: 'white', originalColor: 'white', background: 'dark', fontFamily: 'standard', fontWeight: 'semibold', textEdge: 'shadow', fontSize: 40, subtitleOffset: 0, playbackRate: 1, pauseAfterLine: false, repeatLine: 1, exportTimestamps: false, exportTranslation: false,
   // Sites the extension leaves alone (Settings → Sites): Bilibili until the viewer turns it on (owner, 2026-12-16).
-  offSites: ['bilibili'] };
+  offSites: ['bilibili', 'iqiyi'] };
+// The sites turned off, for preferences saved before a site was added: one that starts off is off until the viewer
+// turns it on. `sitesSeen` says which of those the saved choice already knew.
+export function sitesOf(saved) {
+  const seen = saved.sitesSeen || ['bilibili'], added = DEFAULTS.offSites.filter(id => !seen.includes(id));
+  return { offSites: saved.offSites ? [...new Set([...saved.offSites, ...added])] : DEFAULTS.offSites, sitesSeen: DEFAULTS.offSites };
+}
 export function endpoint(provider, profile = {}) {
   const preset = PROVIDERS[provider]; if (!preset) throw new Error('Unknown translator');
-  const url = new URL(profile.baseUrl || preset.baseUrl);
+  // A server on this computer may be written without http://.
+  const address = String(profile.baseUrl || preset.baseUrl || '').trim().replace(/^(?=(?:localhost|127\.0\.0\.1)(?:[:/]|$))/i, 'http://');
+  if (!address) throw new Error('Enter the server’s address first, for example http://localhost:11434/v1.');
+  let url; try { url = new URL(address); } catch { throw new Error('This is not a complete address. It should start with https://'); }
   // CSP host sources cannot express IPv6 literals. Keep settings aligned with the policy
   // and ask for a supported address before requesting permission or sending credentials.
   if (url.protocol === 'http:' && url.hostname === '[::1]') throw new Error('Use http://localhost with the same port and path: Chrome cannot allow [::1] here.');

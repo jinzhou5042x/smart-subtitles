@@ -39,16 +39,16 @@ async function popupShot(file, info) {
   await page.screenshot({ path: file }); await page.close();
   return dataURL(file);
 }
-// A section of the settings page, as wide as on a laptop (two columns from 1100 px), with a margin
+// A section of the settings page, in one column so its text stays readable in the picture, with a margin
 // of the page around it; `until`: a selector where the picture ends (above it).
 async function settingsShot(file, heading, { prepare = async () => {}, until = '' } = {}) {
   const page = await context.newPage();
-  await page.setViewportSize({ width: 1180, height: 1400 });
+  await page.setViewportSize({ width: 940, height: 2600 });
   await page.goto(`chrome-extension://${id}/settings.html`); await page.waitForTimeout(800);
   await prepare(page);
   // Messages that answer a change made here are not part of the picture.
-  await page.addStyleTag({ content: '*,*:before,*:after{transition:none!important;animation:none!important}.feedback{display:none!important}' });
-  await page.waitForTimeout(300);
+  await page.addStyleTag({ content: '*,*:before,*:after{transition:none!important;animation:none!important}.feedback,.top{display:none!important}' });
+  await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(300);
   const clip = await page.evaluate(([heading, until]) => {
     const box = document.querySelector(`section[aria-labelledby="${heading}"]`).getBoundingClientRect(), pad = 28;
     const end = until ? document.querySelector(until).getBoundingClientRect().top - 6 : box.bottom + pad;
@@ -61,27 +61,29 @@ async function settingsShot(file, heading, { prepare = async () => {}, until = '
 const popup = await popupShot(path.join(work, 'popup.png'), { tone: 'done', status: 'Subtitles ready', detail: '1,081 lines · Saved in this browser', total: 1081, translated: 1081, complete: true });
 // Up to the API providers: their names in a store image would be a list of brands (keyword spam).
 const translators = await settingsShot(path.join(work, 'translators.png'), 'translatorHeading', { until: '#kind-api' });
-const look = await settingsShot(path.join(work, 'look.png'), 'subtitlesHeading', { prepare: page => page.selectOption('#translationColor', { index: 1 }) });
+const look = await settingsShot(path.join(work, 'look.png'), 'subtitlesHeading', { until: '#blurRow', prepare: page => page.locator('#translationColor input').nth(1).check() });
 
-// Art direction: quiet and typographic. One flat paper colour, ink-dark type, the product's green as
+// Art direction: quiet and typographic. One flat paper colour, ink-dark type, the product's ink blue as
 // the only accent, the product's own pages and subtitle boxes as the pictures. No gradients, no photos.
 const icon = `data:image/svg+xml;base64,${(await readFile(path.join(root, 'extension/icon.svg'))).toString('base64')}`;
-const INK = '#141414', PAPER = '#f4f2ed', ACCENT = '#13a865', MUTED = '#a3a09a', BODY = '#55524c';
+const INK = '#1d1c19', PAPER = '#f6f5f1', ACCENT = '#3446a8', MUTED = '#a3a09a', BODY = '#55524c';
+const serif = (await readFile(path.join(root, 'extension/fonts/newsreader.woff2'))).toString('base64');
 const css = `
+@font-face{font-family:Newsreader;font-weight:200 800;src:url(data:font/woff2;base64,${serif}) format("woff2")}
 *{box-sizing:border-box}
 body{margin:0;overflow:hidden;font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;background:${PAPER};color:${INK}}
 .abs{position:absolute}
-h1{margin:0;font-weight:800;letter-spacing:-.045em;line-height:.98}
+h1{margin:0;font-family:Newsreader,Georgia,serif;font-weight:500;letter-spacing:-.035em;line-height:1}
 .subs{position:absolute;left:0;right:0;display:flex;flex-direction:column;align-items:center;font-family:"Segoe UI Variable Text","Segoe UI",sans-serif}
 .subs span{display:block;width:max-content;max-width:94%;line-height:1.22;border-radius:.22em;padding:.1em .5em .14em;color:#fff;font-weight:600;background:#161616}
 .subs .o{color:rgba(255,255,255,.9);background:#3b3b3b;margin-top:.3em}
-.shot{display:block;border-radius:16px;box-shadow:0 40px 80px -30px rgba(20,20,20,.35),0 0 0 1px rgba(20,20,20,.08)}
+.shot{display:block;border-radius:4px;box-shadow:0 40px 80px -30px rgba(20,20,20,.35),0 0 0 1px rgba(20,20,20,.08)}
 .keys{display:flex;gap:36px}
 .keys div{display:flex;flex-direction:column;align-items:center;gap:22px;font-size:34px;font-weight:600;color:#444}
 .keys b{display:grid;place-items:center;width:168px;height:160px;border-radius:26px;background:#fff;border:2px solid #d9d9d9;box-shadow:0 10px 0 #d9d9d9;font-size:76px;font-weight:600;color:#111}
-.keys b.on{background:${ACCENT};border-color:#0f8a52;box-shadow:0 10px 0 #0f8a52;color:#fff}`;
+.keys b.on{background:${ACCENT};border-color:#26347f;box-shadow:0 10px 0 #26347f;color:#fff}`;
 const mark = size => `<img src="${icon}" alt="" style="display:block;width:${size}px;height:${size}px">`;
-const wordmark = (size = 40) => `<div style="display:flex;align-items:center;gap:${size * .45}px;font-size:${size}px;font-weight:700;letter-spacing:-.02em">${mark(size * 1.5)}Quill Subtitles</div>`;
+const wordmark = (size = 40) => `<div style="display:flex;align-items:center;gap:${size * .45}px;font-family:Newsreader,Georgia,serif;font-size:${size}px;font-weight:600;letter-spacing:-.01em">${mark(size * 1.5)}Quill Subtitles</div>`;
 const hero = (size, lines) => `<h1 style="font-size:${size}px">${lines}</h1>`;
 const center = (top, html) => `<div class="abs" style="left:0;right:0;top:${top}px;display:flex;justify-content:center;text-align:center">${html}</div>`;
 const subs = (bottom, translation, original, size, originalSize) => `<div class="subs" style="bottom:${bottom}px"><span style="font-size:${size}px">${translation}</span><span class="o" style="font-size:${originalSize}px">${original}</span></div>`;
@@ -103,7 +105,7 @@ ${subs(122, 'Mejor no vayamos esta noche.', 'Let’s not go there tonight.', 68,
   'screenshot-3.png': [1280, 800, pair(hero(72, `Free in Chrome.<br><span style="color:${ACCENT}">Or your own AI.</span>`), 'Chrome translates on your computer. Or use your ChatGPT plan or your own API key.', translators, 560)],
   // The look: colours, background, hidden translation.
   'screenshot-4.png': [1280, 800, pair(hero(84, `Subtitles<br><span style="color:${ACCENT}">your way.</span>`), 'Size, colours and background. Hide the translation to test your listening.', look, 560)],
-  // Shadowing: the keys, the one that repeats in green.
+  // Shadowing: the keys, the one that repeats in blue.
   'screenshot-5.png': [1280, 800, `${center(40, wordmark())}
 ${center(150, hero(112, `Practise one line<br><span style="color:${ACCENT}">at a time.</span>`))}
 <div class="abs keys" style="left:0;right:0;top:428px;justify-content:center"><div><b>A</b>Previous</div><div><b class="on">S</b>Again</div><div><b>D</b>Next</div></div>
@@ -112,7 +114,7 @@ ${center(150, hero(112, `Practise one line<br><span style="color:${ACCENT}">at a
   'promo-1280x800.png': [1280, 800, pair(hero(116, `Everything<br><span style="color:${ACCENT}">in one click.</span>`), 'Chrome for free, your ChatGPT plan or your own API key.', popup, 420)],
   // Small in the store's grid: the mark, very large and cropped by the corner, and the name beside it.
   'promo-440x280.png': [440, 280, `<img class="abs" src="${icon}" alt="" style="right:-48px;bottom:-54px;width:240px;height:240px">
-<div class="abs" style="left:30px;top:32px;font-weight:800;font-size:57px;letter-spacing:-.05em;line-height:.92">Quill<br>Subtitles</div>`],
+<div class="abs" style="left:30px;top:32px;font-family:Newsreader,Georgia,serif;font-weight:600;font-size:60px;letter-spacing:-.04em;line-height:.92">Quill<br>Subtitles</div>`],
 };
 const page = await context.newPage();
 for (const [file, [width, height, body]] of Object.entries(images)) {

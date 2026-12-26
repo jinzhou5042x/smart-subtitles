@@ -1,19 +1,11 @@
-/* Settings: one column of plain sections, divided by hairlines, with the list of sections beside it.
-   No boxes around things: space, rules and type do the grouping. Green means one thing, the translator
-   in use and the step that finishes a setup. The subtitle preview is the only picture on the page.
-   Every colour is a token with a light and a dark value; text is at least 4.5:1 on its background,
-   the edges of fields at least 3:1. */
-:root{
-  font:14px/1.5 system-ui,-apple-system,"Segoe UI Variable Text","Segoe UI",sans-serif;
-  color-scheme:light;
-  --bg:#fff;--fg:#1a1a1a;--muted:#5f5f5f;--line:#e4e4e4;--rule:#1a1a1a;--field:#8a8a8a;--hover:#f5f5f5;--rail:#d6d6d6;
-  --accent:#0b7a4a;--accent-fg:#fff;--warn:#8a4f00;--danger:#b42318;--danger-fg:#fff;--backdrop:#00000066;
-  color:var(--fg);background:var(--bg);scroll-padding-top:32px
-}
-@media(prefers-color-scheme:dark){
-  :root{color-scheme:dark;--bg:#161616;--fg:#ededed;--muted:#a6a6a6;--line:#303030;--rule:#ededed;--field:#767676;--hover:#212121;--rail:#444;
-    --accent:#4ccb8b;--accent-fg:#08130d;--warn:#f0b35a;--danger:#ff8a80;--danger-fg:#1a0806;--backdrop:#000000a6}
-}
+/* Settings, in Quill's design (quill.css): the sections in a running head across the top, the settings under it in
+   two columns where there is room. No boxes around things: rules, space and type do the grouping. The subtitle
+   preview is the one sheet of paper on the page.
+   Text is at least 4.5:1 on its background, the edges of fields at least 3:1. */
+@import url(quill.css);
+/* settings.js keeps the clicked line in place itself. */
+html{overflow-anchor:none}
+:root{--gutter:clamp(20px,4vw,44px);--page:min(100% - 2*var(--gutter),max(80vw,1100px),1680px);scroll-padding-top:92px}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;font:inherit;background:var(--bg)}
@@ -22,106 +14,159 @@ button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;white-space:nowrap}
 button:disabled{cursor:default;opacity:.5}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-a{color:inherit;text-decoration:underline;text-decoration-color:var(--field);text-underline-offset:3px}
-a:hover{text-decoration-color:currentColor}
+a{color:var(--accent-text);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:3px}
 strong{font-weight:600}
 
 /* The page */
-.shell{max-width:980px;margin:0 auto;padding:56px 32px 72px;display:grid;grid-template-columns:180px minmax(0,1fr);column-gap:72px;align-items:start}
-.top{position:sticky;top:56px}
-h1{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:600;white-space:nowrap}
-.logo{flex:none;border-radius:6px}
-nav{display:grid;gap:2px;margin-top:28px}
-nav a{padding:4px 0;color:var(--muted);text-decoration:none}
-nav a:hover,nav a[aria-current]{color:var(--fg)}
-nav a[aria-current]{font-weight:600}
-section+section{margin-top:72px}
-h2{font-size:24px;line-height:1.25;font-weight:600;letter-spacing:-.015em;margin-bottom:16px}
-.intro{max-width:60ch;margin:-6px 0 16px;color:var(--muted)}
-.glyph{width:15px;height:15px;vertical-align:-3px;fill:none;stroke:currentColor;stroke-width:1.6}
-.sub,.hint{font-size:13px;line-height:1.45;color:var(--muted)}
+.top{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:32px;height:64px;padding-inline:calc((100% - var(--page))/2);border-bottom:1px solid var(--line);background:var(--bg)}
+h1{display:flex;align-items:center;gap:10px;font:600 20px/1.2 var(--read);letter-spacing:-.01em;white-space:nowrap}
+.logo{flex:none}
+nav{display:flex;gap:clamp(18px,2.4vw,36px)}
+nav a{display:flex;align-items:center;min-height:44px;font:400 19px/1.25 var(--read);color:var(--muted);white-space:nowrap}
+nav a:hover{color:var(--fg);text-decoration:none}
+/* Where the reader is: in blue ink and italic, as in Quill's own running head. */
+nav a[aria-current]{color:var(--accent-text);font-style:italic}
+main{min-width:0;width:var(--page);margin:0 auto;padding:44px 0 72px}
+.split>*{min-width:0}
+main>*+section,main>*+.split{margin-top:72px}
+.pair>section+section{margin-top:72px}
+h2{font:400 34px/1.1 var(--read);letter-spacing:-.025em;margin-bottom:18px}
+.intro{max-width:62ch;margin:-4px 0 18px}
+/* What is said beside or under things: the serif's italic, as Quill's footers. */
+.intro,.kind-blurb,.blurb,figcaption{font:italic 400 16px/1.4 var(--read);color:var(--muted)}
+.glyph{width:15px;height:15px;vertical-align:-2px;fill:none;stroke:currentColor;stroke-width:1.6}
+.sub,.hint{font-size:13px;line-height:1.4;color:var(--muted)}
 .sub{overflow-wrap:anywhere}
-.hint:empty{display:none}
-footer{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:72px;font-size:13px;color:var(--muted)}
-footer a{text-decoration:none}
-footer a:hover{color:var(--fg);text-decoration:underline}
+.hint:empty,.item .sub:empty{display:none}
+footer{display:flex;flex-wrap:wrap;gap:8px 24px;width:var(--page);margin:0 auto;padding:20px 0 28px;border-top:1px solid var(--line);font-size:13px;color:var(--faint)}
+footer a{color:inherit}
+footer a:hover{color:var(--fg)}
 .version{margin-left:auto;font-variant-numeric:tabular-nums}
 
 /* First install */
-.welcome{padding-bottom:32px;border-bottom:1px solid var(--rule)}
-.welcome+section{margin-top:40px!important}
-.steps{max-width:62ch;margin:0 0 20px;padding-left:20px}
+.welcome{padding-bottom:32px;border-bottom:1px solid var(--line)}
+.welcome+section{margin-top:44px!important}
+.welcome[hidden]+section{margin-top:0!important}
+.steps{max-width:62ch;margin:0;padding-left:20px}
+#pageError{margin:0 0 24px}
+#pageError+section{margin-top:0}
+body:not([data-ready]) .shell main>:not(#pageError){visibility:hidden;opacity:0}
 .steps li{padding-left:6px}
 .steps li+li{margin-top:8px}
 .steps li::marker{font-variant-numeric:tabular-nums;color:var(--muted)}
 
-/* A setting: its name on the left, its control on the right. */
-.item{display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:56px;padding:11px 0;border-top:1px solid var(--line)}
+/* A setting: its name on the left, its control on the right; a strong rule over a group, hairlines between. */
+.item{display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:54px;padding:9px 0;border-top:1px solid var(--line)}
+.item:first-child,.split>.item,.intro+.item,.column>:first-child{border-top-color:var(--rule)!important}
 .item>label,.item .label{display:flex;flex-direction:column;min-width:0;flex:1}
-.item-actions{display:flex;align-items:center;gap:16px;flex:none}
-.item.check{justify-content:flex-start;align-items:flex-start;gap:10px;min-height:0}
+.item-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.item:has(>.item-actions){flex-wrap:wrap;gap:8px 24px}
+.item:has(>.item-actions)>.label{flex:1 1 220px}
+/* On or off: a switch at the row's end (Quill's own: 44 by 22). */
+.item.check{flex-direction:row-reverse}
+.item.check input{width:44px;height:22px;margin:0;border:0;border-radius:11px;background:var(--switch);justify-items:start;transition:background .18s var(--ease)}
+.item.check input:after,.item.check input:checked:after{content:"";width:18px;height:18px;margin:0 0 0 2px;border:0;border-radius:50%;background:var(--knob);transform:none;transition:transform .18s var(--ease)}
+.item.check input:checked{background:var(--accent)}
+.item.check input:checked:after{background:var(--knob-on);transform:translateX(22px)}
+/* The name beside a list or a slider is only text: a click on it, or on the empty space after it, does nothing. */
+:is(.item,.field)>label:has(~select,~.range,~.stack>select){pointer-events:none}
+.item.check>label{flex:0 1 auto}
 .item.check>label,#sites label{cursor:pointer}
-input[type=checkbox]{flex:none;width:16px;height:16px;margin:2.5px 0 0;accent-color:var(--accent);cursor:pointer}
-.looks{align-items:flex-end;justify-content:flex-start;gap:16px}
-.cell{flex:1;min-width:0}
-.cell label{display:block;margin-bottom:5px}
+input[type=checkbox]{flex:none;display:grid;place-items:center;width:18px;height:18px;margin:2px 0 0;appearance:none;border:1.5px solid var(--mark);border-radius:3px;background:none;cursor:pointer}
+input[type=checkbox]:hover{border-color:var(--fg)}
+input[type=checkbox]:checked{border-color:var(--accent);background:var(--accent)}
+input[type=checkbox]:checked:after{content:"";width:9px;height:5px;margin-top:-3px;border:solid var(--accent-fg);border-width:0 0 2px 2px;transform:rotate(-45deg)}
+/* Colors, picked by sight: a dot each, a ring around the one in use. */
+.dots{display:flex;gap:10px;flex:none}
+.dot{display:block;border-radius:50%;cursor:pointer}
+.dot input{display:block;width:26px;height:26px;margin:0;appearance:none;border:1px solid var(--mark);border-radius:50%;background:var(--dot);cursor:pointer}
+.dot input:checked{outline:2px solid var(--accent);outline-offset:2px}
+.dot input:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
+/* The last dot opens the palette; it has the color in use at its heart when that is not one of the five. */
+.more{flex:none;width:26px;height:26px;margin-left:-14px;padding:0;border:1px solid var(--mark);border-radius:50%;background:conic-gradient(#ff6b6b,#ffd84d,#7be08a,#5cc8ff,#a78bfa,#ff7ac6,#ff6b6b)}
+.more[data-on=true]{background:radial-gradient(circle,var(--dot) 0 7.5px,var(--bg) 8px 9px,transparent 9.5px),conic-gradient(#ff6b6b,#ffd84d,#7be08a,#5cc8ff,#a78bfa,#ff7ac6,#ff6b6b);outline:2px solid var(--accent);outline-offset:2px}
+.more:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
+.palette{padding:2px 0 18px}
+.swatches{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px}
+.swatches button{height:30px;padding:0;border:1px solid color-mix(in srgb,var(--fg) 18%,transparent);border-radius:3px;background:var(--dot)}
+.swatches button:hover{outline:2px solid var(--fg);outline-offset:0}
+.swatches button[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px;z-index:1}
+.swatches button:focus-visible{outline:3px solid var(--fg);outline-offset:1px;z-index:1}
+.any{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:14px}
+.any input[type=color]{width:120px;height:34px;padding:4px;cursor:pointer}
+.dot[data-color=white]{--dot:#fff}.dot[data-color=yellow]{--dot:#ffe14d}.dot[data-color=cyan]{--dot:#7fe3ff}.dot[data-color=green]{--dot:#9df08a}.dot[data-color=gray]{--dot:#c9ced6}
 
 /* Translators: a line each. The dot marks the one in use; the line opens its setup. */
-.kind{margin-top:32px}
-.kind-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;padding-bottom:8px;font-size:14px;font-weight:600}
-.kind-blurb{font-weight:400;color:var(--muted)}
-.option{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:9px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left}
-.group>:last-child{border-bottom:1px solid var(--line)}
-.option:hover{background:var(--hover);box-shadow:-10px 0 var(--hover),10px 0 var(--hover)}
+.kind{margin-top:36px}
+.kind-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;padding-bottom:9px;font:500 21px/1.25 var(--read);letter-spacing:-.005em}
+.kind-blurb{letter-spacing:0}
+.option{display:flex;align-items:flex-start;gap:12px;width:100%;min-height:46px;padding:11px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left}
+.column>:last-child{border-bottom:1px solid var(--line)}
+/* One under the other, two columns share the line between them. */
+.column:not(:last-child)>:last-child{border-bottom:0}
+/* The wash reaches a little past the words, so it never starts at a letter's edge. */
+.option:hover{background:var(--hover);box-shadow:-8px 0 var(--hover),8px 0 var(--hover)}
+.option:active{background:var(--pressed);box-shadow:-8px 0 var(--pressed),8px 0 var(--pressed)}
 .option:focus-visible{outline-offset:-2px}
-.radio{flex:none;width:14px;height:14px;border-radius:50%;border:1px solid var(--field)}
+.radio{flex:none;width:14px;height:14px;margin-top:4px;border-radius:50%;border:1px solid var(--mark)}
 .option[data-active=true] .radio{border:4.5px solid var(--accent)}
-.option .label{flex:1;min-width:0;display:grid;grid-template-columns:152px minmax(0,1fr);gap:12px;align-items:baseline}
-.option .sub{white-space:normal}
-.option[data-active=true] .name,.option[aria-expanded=true] .name{font-weight:600}
-.state{display:flex;align-items:center;gap:5px;flex:none;font-size:13px;color:var(--muted)}
+.option .label{flex:1;min-width:0;display:grid;grid-template-columns:minmax(104px,max-content) minmax(0,1fr);gap:12px;align-items:baseline}
+.option .name,.option .sub{white-space:normal}
+.option[data-active=true] .name,.option[aria-expanded=true] .name{font-weight:500}
+.price{flex:none;font-variant-numeric:tabular-nums;color:var(--muted)}
+.price:empty,.state:empty{display:none}
+.state{display:flex;min-height:22px;align-items:center;gap:5px;flex:none;font-size:13px;color:var(--muted)}
 .state svg{width:13px;height:13px}
-.state[data-tone=active]{color:var(--accent);font-weight:600}
-.state[data-tone=warn]{color:var(--warn);font-weight:600}
-.chevron{flex:none;width:12px;height:12px;color:var(--muted)}
-.option[aria-expanded=true] .chevron{transform:rotate(180deg)}
+.state[data-tone=active]{color:var(--accent-text);font-weight:500}
+.state[data-tone=warn]{color:var(--warn);font-weight:500}
+.chevron{flex:none;width:12px;height:12px;margin-top:5px;color:var(--faint);transform:rotate(-90deg);transition:transform .22s var(--ease)}
+.option[aria-expanded=true] .chevron{transform:none}
 
-.detail{display:flow-root;padding:4px 0 28px 26px;max-width:560px}
-.group>.detail:last-child{max-width:none}
-.group>.detail:last-child>*{max-width:534px}
-.blurb,.note{color:var(--muted);overflow-wrap:anywhere}
-.attention{margin-top:8px;color:var(--warn);font-weight:600;overflow-wrap:anywhere}
+.detail{display:flow-root;padding:8px 0 28px 26px;animation:unfold .26s var(--ease)}
+.detail>*{max-width:560px}
+.blurb+.blurb:not(:empty){margin-top:6px}
+.blurb,.note{overflow-wrap:anywhere}
+.note{color:var(--muted)}
+.attention{margin-top:8px;color:var(--warn);font-weight:500;overflow-wrap:anywhere}
 .panel{margin-top:14px}
 .fine{margin-top:12px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .login-title{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
 .login-title:has(#accountStatus:empty),.login .note:empty{display:none}
-.login:has(#accountStatus:empty) .actions{margin-top:0}
 .indicator{display:none;flex:none;width:7px;height:7px;border-radius:50%;background:var(--accent)}
 .login[data-state=error] .login-title{color:var(--danger)}
 .login:is([data-state=permission],[data-state=opening],[data-state=waiting],[data-state=verifying],[data-state=cancelling]) .indicator{display:block;animation:pulse 1.2s ease-in-out infinite}
 
-/* Fields: name beside the box. */
+/* Fields: the name beside a line to write on; written on, the line turns blue and doubles. */
 .fields{display:grid;gap:14px}
 .field{display:grid;grid-template-columns:92px minmax(0,1fr);gap:5px 16px;align-items:start}
-.field>label{padding-top:6px}
+.field>label{padding-top:7px}
 .field>.hint{grid-column:2}
 .stack{display:grid;gap:6px;min-width:0}
-.saved{display:flex;align-items:center;gap:12px;min-height:34px;font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:13px}
-.saved .link{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.saved{display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-height:34px;font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:13px}
+.saved .link{font-family:var(--ui)}
 .key-actions{display:flex;gap:16px;margin-left:auto}
-.hint .link{margin-left:14px}
-input:not([type=range],[type=checkbox]),select{display:block;width:100%;min-width:0;height:34px;padding:0 10px;border:1px solid var(--field);border-radius:4px;background:var(--bg)}
-select{appearance:none;padding-right:28px;text-overflow:ellipsis;cursor:pointer;background:var(--bg) url(chevron.svg) no-repeat right 10px center/10px 6px}
-select option{background:var(--bg);color:var(--fg)}
+#keyHint .link{margin-left:14px}
+#keyMask{white-space:nowrap}
+input:not([type=range],[type=checkbox],[type=radio]),select{display:block;width:100%;min-width:0;height:34px;padding:0;border:0;border-bottom:1px solid var(--mark);border-radius:0;background:none;caret-color:var(--accent);transition:border-color .12s var(--ease),box-shadow .12s var(--ease)}
+select{appearance:none;padding-right:22px;text-overflow:ellipsis;cursor:pointer;background:url(chevron.svg) no-repeat right 4px center/10px 6px}
+@supports not (appearance:base-select){select option{background:var(--elevated);color:var(--fg)}}
 select.inline{width:240px;flex:none}
-input::placeholder{color:var(--muted);opacity:1}
-input:not([type=range],[type=checkbox]):hover,select:hover{border-color:var(--fg)}
-input:not([type=range],[type=checkbox]):focus,select:focus{border-color:var(--accent);outline:1px solid var(--accent);outline-offset:0}
+/* Each font and weight is shown as what it is. */
+#fontFamily option[value=wide]{font-family:Verdana,"DejaVu Sans",sans-serif}#fontFamily option[value=serif]{font-family:Georgia,serif}
+#fontWeight option[value=regular]{font-weight:400}#fontWeight option[value=semibold]{font-weight:600}#fontWeight option[value=bold]{font-weight:700}
+#fontFamily .aside,#fontWeight .aside{font-family:var(--ui)}
+select.inline::picker(select){position-area:block-end span-inline-start}
+input::placeholder{color:var(--faint);opacity:1}
+input:not([type=range],[type=checkbox],[type=radio]):hover,select:hover{border-color:var(--muted)}
+input:not([type=range],[type=checkbox],[type=radio]):focus,select:focus{border-color:var(--accent);outline:0;box-shadow:0 1px 0 var(--accent)}
 select[aria-busy=true]{opacity:.6;cursor:progress}
-.range{display:grid;grid-template-columns:28px minmax(100px,1fr) 28px 28px;align-items:center;gap:10px;flex:none;width:340px}
+.range{display:grid;grid-template-columns:28px minmax(80px,1fr) 28px 38px;align-items:center;gap:8px;flex:none;width:340px;max-width:100%}
 .range input{min-width:0;margin:0}
 input[type=range]{--p:50%;height:22px;background:transparent;cursor:pointer;appearance:none}
-input[type=range]::-webkit-slider-runnable-track{height:2px;background:linear-gradient(to right,var(--fg) var(--p),var(--rail) var(--p))}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:linear-gradient(to right,var(--fg) var(--p),var(--rule) var(--p))}
+input[type=range]:is(:hover,:focus-visible)::-webkit-slider-runnable-track{background:linear-gradient(to right,var(--accent) var(--p),var(--rule) var(--p))}
+input[type=range]:is(:hover,:focus-visible)::-webkit-slider-thumb{background:var(--accent)}
 input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-6px;border-radius:50%;background:var(--fg);border:0}
 .step{width:28px;height:28px;padding:0;border:0;border-radius:4px;font-size:17px;line-height:1;background:none}
 .step:hover:not(:disabled){background:var(--hover)}
@@ -129,44 +174,59 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;m
 
 /* Buttons */
 .actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin-top:18px}
-#cloud .actions,#cloud .secure{margin-left:108px}
+#cloud .actions,#chatgptReady>.actions{margin-left:108px}
+.actions .actions,#chatgptReady>.actions{margin-top:0}
 .push{margin-left:auto}
-.primary,.secondary{min-height:34px;padding:5px 15px;border-radius:4px;border:1px solid var(--field);background:var(--bg);font-weight:600}
-.secondary{font-weight:400}
-.secondary:hover:not(:disabled){border-color:var(--fg);background:var(--hover)}
-.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
-.primary:hover:not(:disabled){filter:brightness(.92)}
-.primary.destructive{background:var(--danger);border-color:var(--danger);color:var(--danger-fg)}
-.link{padding:0;border:0;background:none;text-decoration:underline;text-decoration-color:var(--field);text-underline-offset:3px}
-.link:hover:not(:disabled){text-decoration-color:currentColor}
+/* The main action is a pill in ink, blue under the pointer; the others a hairline pill. */
+.primary,.secondary{min-height:34px;padding:5px 17px;border-radius:999px;border:1px solid var(--rule);background:none;font-size:14px;font-weight:500;transition:background .12s var(--ease),border-color .12s var(--ease)}
+.secondary:hover:not(:disabled){border-color:var(--fg)}
+.primary{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+.primary:hover:not(:disabled){background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.primary.destructive{background:var(--danger-fill);border-color:var(--danger-fill);color:#fff}
+.link{padding:0;border:0;background:none;color:var(--accent-text)}
+.link:hover:not(:disabled){text-decoration:underline;text-underline-offset:3px}
 .link[data-confirm=true]{color:var(--danger);font-weight:600}
 button[aria-busy=true]{position:relative;color:transparent!important}
-button[aria-busy=true]:after{content:"";position:absolute;inset:0;margin:auto;width:12px;height:12px;border-radius:50%;border:2px solid var(--accent-fg);border-right-color:transparent;animation:spin .7s linear infinite}
+button[aria-busy=true]:after{content:"";position:absolute;inset:0;margin:auto;width:12px;height:12px;border-radius:50%;border:2px solid var(--bg);border-right-color:transparent;animation:spin .7s linear infinite}
 .secondary[aria-busy=true]:after,.link[aria-busy=true]:after{border-color:var(--fg);border-right-color:transparent}
 
 /* What an action did, right below it. */
 .feedback{margin-top:12px;overflow-wrap:anywhere}
 .feedback:empty{display:none}
+/* The answer to a new language has its line kept, so what is below does not move. */
+#targetResult{display:block;min-height:22px;margin:4px 0 -14px}
 .feedback[data-tone=busy]{color:var(--muted)}
-.feedback[data-tone=success]{color:var(--accent)}
+.feedback[data-tone=success]{color:var(--success)}
 .feedback[data-tone=error]{color:var(--danger)}
 .feedback-link{margin-top:4px;font-size:13px}
-.secure{margin-top:16px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.secure{margin-top:2px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+/* Its line is kept, so an answer moves nothing below; the way back to the defaults stands at its end. */
+.answer{display:flex;align-items:baseline;justify-content:space-between;gap:16px;min-height:34px;margin-top:4px}
+.answer .feedback{display:block;margin-top:0}
+.answer .link{flex:none}
 #cacheBytes{font-variant-numeric:tabular-nums}
 
-/* The preview: the overlay's own lines on a plain picture, light above and dark below. */
-.preview{margin-bottom:12px}
-.screen{position:relative;aspect-ratio:16/9;width:100%;border-radius:4px;overflow:hidden;contain:layout paint;background:linear-gradient(#8b9aa3 0 58%,#39444a 58%)}
-figcaption{margin-top:10px;font-size:13px;color:var(--muted)}
+/* The preview: the overlay's own lines on a picture with light and dark parts, on a sheet of paper with a second
+   one askew under it; its caption is pencilled in, so it reads as a sample. */
+.preview{margin-bottom:16px;isolation:isolate}
+.sheet{position:relative;padding:10px;border-radius:3px;background:var(--surface);box-shadow:var(--paper-shadow)}
+.sheet:before{content:"";position:absolute;z-index:-1;inset:8px -3px -7px 5px;border-radius:3px;background:var(--subtle);box-shadow:0 0 0 1px var(--line);transform:rotate(.7deg)}
+.screen{position:relative;aspect-ratio:16/9;width:100%;border-radius:2px;overflow:hidden;contain:layout paint;background:#27455c url(preview.svg) center/cover}
+figcaption{margin-top:20px;color:var(--pencil)}
 
 /* Sites */
-#sites{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 24px;padding-top:16px;border-top:1px solid var(--line)}
-.site{display:flex;gap:10px}
-.tag{margin-left:6px;font-size:13px;color:var(--muted)}
+#sites{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,196px),1fr));gap:18px 24px;padding-top:18px;border-top:1px solid var(--rule)}
+.site{display:flex;align-items:center;gap:10px}
+.site input{margin:0}
+.site label{display:flex;align-items:center;gap:10px;min-width:0}
+/* Most logos are tiles already; the four that are bare signs get a white one. */
+.site img{flex:none;width:30px;height:30px;border-radius:7px;box-shadow:0 0 0 1px #8080804d}
+:is(#site-youtube,#site-netflix,#site-paramount,#site-bilibili)+label img{padding:4px;background:#fff}
+.tag{margin-left:-3px;font-size:13px;color:var(--muted)}
 
-/* The model chart: the finding first, then one point per model; green is the pick, a ring the model in use. */
+/* The model chart: the finding first, then one point per model; blue is the pick, a ring the model in use. */
 .benchmark{margin-top:24px;padding-top:24px;border-top:1px solid var(--line)}
-.verdict{font-size:20px;font-weight:400;line-height:1.35;letter-spacing:-.01em;max-width:34em}
+.verdict{font:400 22px var(--read);line-height:1.35;letter-spacing:-.01em;max-width:34em}
 .verdict strong{color:var(--accent)}
 .chart{position:relative;margin-top:20px}
 .chart svg{display:block;overflow:visible}
@@ -174,7 +234,7 @@ figcaption{margin-top:10px;font-size:13px;color:var(--muted)}
 .chart .grid{stroke:var(--line);stroke-width:1}
 .chart .point{cursor:pointer;outline:none}
 .chart .hit{fill:transparent}
-.chart .dot{fill:var(--field);stroke:var(--bg);stroke-width:2}
+.chart .dot{fill:var(--mark);stroke:var(--bg);stroke-width:2}
 .chart .point:hover .dot,.chart .point:focus-visible .dot{r:7.5px}
 .chart .point:focus-visible .hit{stroke:var(--accent);stroke-width:2}
 .chart .using{fill:none;stroke:var(--fg);stroke-width:1.5}
@@ -192,40 +252,74 @@ figcaption{margin-top:10px;font-size:13px;color:var(--muted)}
 .benchmark td:first-child{color:var(--fg)}
 .method{margin-top:10px}
 
-dialog{max-width:400px;width:calc(100% - 40px);border:1px solid var(--line);border-radius:6px;padding:24px;background:var(--bg);color:var(--fg)}
+dialog{max-width:420px;width:calc(100% - 40px);border:0;border-radius:3px;padding:24px;box-shadow:var(--paper-shadow),var(--popover);background:var(--surface);color:var(--fg)}
 dialog::backdrop{background:var(--backdrop)}
-dialog h2{font-size:17px;margin-bottom:8px}
+dialog h2{font:500 22px/1.25 var(--read);letter-spacing:-.01em;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--rule)}
 dialog p{color:var(--muted)}
 dialog .actions{justify-content:flex-end;margin-top:24px}
 
 /* ChatGPT sign-in callback page */
-.callback-shell{max-width:460px;margin:14vh auto;padding:0 20px}
-.callback-shell .brand{display:flex;align-items:center;gap:9px;font-weight:600;text-decoration:none}
+.callback-shell{width:auto;max-width:460px;margin:14vh auto;padding:0 20px}
+.callback-shell .brand{display:flex;align-items:center;gap:9px;color:var(--fg);font:600 20px/1.2 var(--read)}
 .callback-shell .configuration{margin-top:32px}
-.callback-shell h1{font-size:24px;letter-spacing:-.015em}
+.callback-shell h1{display:block;font:400 34px/1.1 var(--read);letter-spacing:-.025em}
 .callback-shell .feedback{margin:8px 0 16px}
 .eyebrow{display:none}
 
 @keyframes pulse{50%{opacity:.3}}
+@keyframes unfold{from{opacity:0}}
 @keyframes spin{to{transform:rotate(1turn)}}
-@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important}}
-@media(max-width:920px){
-  .shell{display:block;max-width:680px;padding:32px 24px 48px}
-  .top{position:static;margin-bottom:36px}
-  nav{display:none}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+/* The system's own high-contrast colors replace backgrounds: what is drawn with them gets an edge. */
+@media(forced-colors:active){
+  input[type=checkbox]:checked:after{border-color:Highlight}
+  input[type=range]::-webkit-slider-runnable-track{background:CanvasText;forced-color-adjust:none}
+  input[type=range]::-webkit-slider-thumb{background:Highlight;forced-color-adjust:none}
+  .dot input,.more,.swatches button{forced-color-adjust:none}
+  .option[data-active=true] .radio{border-color:Highlight}
+  nav a[aria-current]{outline:2px solid Highlight;outline-offset:-2px}
+  .item.check input{forced-color-adjust:none}
+}
+/* Room for two columns: a pair of settings side by side, the keys in two columns. */
+@media(min-width:1100px){
+  .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 48px;max-width:none}
+  .steps li+li{margin-top:0}
+  .column:not(:last-child)>:last-child{border-bottom:1px solid var(--line)}
+  /* As wide as its column: its boxes end where the lines do. */
+  #apiKinds .detail>*{max-width:none}
+  #apiKinds .group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(40px,4vw,88px);align-items:start}
+}
+@media(min-width:1320px){
+  .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 clamp(48px,4vw,88px);align-items:start}
+  /* The first two settings are as tall as each other, so their lists stand level. */
+  .split:has(>.item){align-items:stretch}
+  .pair>section+section{margin-top:0}
+  .preview{position:sticky;top:96px}
+}
+@media(max-width:860px){
+  /* The name goes away with the page; the sections stay in a strip that scrolls sideways. */
+  .shell{display:flex;flex-direction:column}
+  .top{display:contents}
+  .top h1{padding:16px var(--gutter) 4px}
+  nav{position:sticky;top:0;z-index:3;gap:22px;padding:2px var(--gutter);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line);background:var(--bg)}
+  nav a{flex:none;font-size:18px}
+  nav :focus-visible{outline-offset:-2px}
+  main{padding:32px 0 48px}
+  :root{scroll-padding-top:68px}
 }
 @media(max-width:560px){
-  .shell{padding:24px 16px 40px}
-  section+section,footer{margin-top:52px}
-  .item:not(.check,.looks){flex-wrap:wrap;gap:8px 16px}
-  .item>label{flex:1 1 60%}
+  h2{font-size:30px}
+  .item:not(.check){flex-wrap:wrap;gap:8px 16px}
+  .item>label,.item>.label{flex:1 1 60%}
   .range,select.inline{width:100%}
-  .looks{flex-direction:column;align-items:stretch}
+  .item:has(>.dots){justify-content:flex-start}
+  .item:has(>.dots)>.label{flex-basis:100%}
+  .more{margin-left:-6px}
   .option .label{grid-template-columns:1fr;gap:0}
   .detail{padding-left:0}
   .field{grid-template-columns:minmax(0,1fr)}
   .field>label{padding:0}
   .field>.hint{grid-column:1}
-  #cloud .actions,#cloud .secure{margin-left:0}
-  #sites{grid-template-columns:1fr 1fr}
+  #cloud .actions,#chatgptReady>.actions{margin-left:0}
+  #sites{grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:14px 12px}
 }

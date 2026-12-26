@@ -8,7 +8,8 @@ export function pick(models) {
   const best = Math.max(...models.map(m => m.score));
   return models.filter(m => m.score >= best - CLOSE).sort((a, b) => a.usd - b.usd || b.score - a.score)[0];
 }
-export const nameOf = m => modelInfo(m.provider, m.model)?.[1] || PROVIDERS[m.provider].short;
+// OpenRouter resells models that others here have too: said, so two points never share a name.
+export const nameOf = m => `${modelInfo(m.provider, m.model)?.[1] || PROVIDERS[m.provider].short}${m.provider === 'openrouter' ? ' (OpenRouter)' : ''}`;
 // The finding in one sentence, from the numbers alone.
 export function verdict(models) {
   const chosen = pick(models), best = models.reduce((a, b) => b.score > a.score ? b : a), times = Math.round(best.usd / chosen.usd);
@@ -18,7 +19,7 @@ export function verdict(models) {
 }
 
 const svg = (tag, attributes = {}, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v); if (text !== undefined) e.textContent = text; return e; };
-// box: the element to draw in; using: { provider, model } in use; onPick(provider): a point was chosen.
+// box: the element to draw in; using: { provider, model } in use; onPick(provider, model): a point was chosen.
 export function drawChart(box, models, { using = {}, onPick = () => {} } = {}) {
   const W = box.clientWidth, H = Math.round(Math.max(270, Math.min(340, W * 0.62))), left = 46, right = 14, top = 26, bottom = 38;
   if (!W) return;
@@ -32,10 +33,10 @@ export function drawChart(box, models, { using = {}, onPick = () => {} } = {}) {
   const step = x1 - x0 > 30 ? 10 : 5;
   for (let s = Math.ceil(x0 / step) * step; s <= x1; s += step) root.append(svg('text', { x: x(s), y: H - bottom + 17, class: 'tick', 'text-anchor': s === x1 ? 'end' : 'middle' }, s));
   box.querySelector('svg')?.remove(); box.prepend(root);
-  const tip = box.querySelector('.tip'), taken = models.map(m => ({ l: x(m.score) - 8, r: x(m.score) + 8, t: y(m.usd) - 8, b: y(m.usd) + 8 }));
+  const tip = box.querySelector('.tip'), isUsing = m => m.provider === using.provider && (m.model || '') === (using.model || '');
+  const taken = models.map(m => { const own = isUsing(m) ? 12 : 8; return { l: x(m.score) - own, r: x(m.score) + own, t: y(m.usd) - own, b: y(m.usd) + own }; });
   const hits = b => b.l < left || b.r > W || b.t < 14 || b.b > H - bottom || taken.some(o => b.l < o.r && b.r > o.l && b.t < o.b && b.b > o.t);
   // The pick and the model in use are named first; a name with no free place is left to the pointer and the table.
-  const isUsing = m => m.provider === using.provider && (m.model || '') === (using.model || '');
   const order = [...models].sort((a, b) => (b === chosen) - (a === chosen) || isUsing(b) - isUsing(a) || b.score - a.score);
   for (const m of order) {
     const cx = x(m.score), cy = y(m.usd), kind = m === chosen ? 'pick' : '';
@@ -54,8 +55,8 @@ export function drawChart(box, models, { using = {}, onPick = () => {} } = {}) {
     };
     const hide = () => { tip.hidden = true; };
     g.addEventListener('pointerenter', show); g.addEventListener('pointerleave', hide); g.addEventListener('focus', show); g.addEventListener('blur', hide);
-    g.addEventListener('click', () => onPick(m.provider));
-    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(m.provider); } });
+    g.addEventListener('click', () => onPick(m.provider, m.model));
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(m.provider, m.model); } });
   }
 }
 // The whole block: the finding, the chart, and every number in a table.

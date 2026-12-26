@@ -14,7 +14,7 @@ function harness(Translator) {
 test('download waits for an actual button; closing invalidates a late language-pack result', async () => {
   let resolve, created = 0, destroyed = 0, signal;
   const h = harness({ availability: async () => 'downloadable', create: options => { created++; signal = options.signal; return new Promise(r => { resolve = r; }); } });
-  await assert.rejects(h.client.translate(cues, 'es'), /Click the green button/);
+  await assert.rejects(h.client.translate(cues, 'es'), /Click the blue button/);
   assert.equal(created, 0);
   h.nodes.find(n => n.tag === 'button').onclick(); assert.equal(created, 1);
   h.client.close(); assert.equal(signal.aborted, true);
@@ -82,7 +82,7 @@ test('a language on disk but "downloadable" on this site is unlocked by the view
   // Chrome's own translator waiting for its button goes on after the unlock.
   const w = harness({ availability: async () => availability, create: async () => ({ destroy() {}, translate: async () => 'Hola' }) });
   w.client.packs.add('es');
-  await assert.rejects(w.client.translate(cues, 'es'), /Click the green button/);
+  await assert.rejects(w.client.translate(cues, 'es'), /Click the blue button/);
   w.scope.navigator.userActivation.isActive = true; await w.client.unlock('es');
   assert.deepEqual(w.events, ['smart-subtitles-builtin-ready']);
   assert.equal((await w.client.translate(cues, 'es'))[0].text, 'Hola');

@@ -103,3 +103,11 @@ test('old extension permissions give update guidance, never a site-access accusa
   assert.match(info.detail, /chrome:\/\/extensions/);
   assert.equal(playerState(tab, info, true), info);
 });
+
+test('a site that starts off is off for saved preferences too, until the viewer turns it on', async () => {
+  const { sitesOf } = await import('../extension/translators.js');
+  assert.deepEqual(sitesOf({}).offSites, ['bilibili', 'iqiyi']);
+  assert.deepEqual(sitesOf({ offSites: ['bilibili'] }).offSites, ['bilibili', 'iqiyi']);
+  assert.deepEqual(sitesOf({ offSites: [] }).offSites, ['iqiyi'], 'Bilibili stays on for a viewer who turned it on');
+  assert.deepEqual(sitesOf({ offSites: ['hulu'], sitesSeen: ['bilibili', 'iqiyi'] }).offSites, ['hulu']);
+});

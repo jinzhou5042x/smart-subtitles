@@ -31,11 +31,14 @@ const inspect = () => {
     // Text clamped to a number of rows: its end must not be cut off.
     if (getComputedStyle(e).webkitLineClamp !== 'none' && e.scrollHeight > e.clientHeight + 1) problems.push(`cut off: ${name(e)} (${e.scrollHeight} > ${e.clientHeight})`);
     const r = e.getBoundingClientRect();
-    if (r.right > document.documentElement.clientWidth + 1) problems.push(`off the page: ${name(e)}`);
+    // The narrow page's section strip scrolls sideways by itself.
+    if (!e.closest('nav') && r.right > document.documentElement.clientWidth + 1) problems.push(`off the page: ${name(e)}`);
   }
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
     const a = items[i], b = items[j];
     if (a.contains(b) || b.contains(a)) continue;
+    // The strip of sections stays over the page while it scrolls.
+    if ([a, b].some(e => { return [e.closest('nav'), e.closest('.top')].some(bar => bar && getComputedStyle(bar).position === 'sticky'); })) continue;
     // A floating note (the popup's message) lies over the page on purpose.
     if (getComputedStyle(a).position === 'fixed' || getComputedStyle(b).position === 'fixed') continue;
     // Inline text of one paragraph wraps around its other inline parts: compare line boxes.
@@ -53,15 +56,18 @@ const inspect = () => {
 };
 
 const report = [];
+// LAYOUT_FONT=Verdana: a wider font, about as wide as the one on Linux.
 async function check(page, label) {
+  if (process.env.LAYOUT_FONT) await page.evaluate(font => { document.documentElement.style.fontFamily = font; }, process.env.LAYOUT_FONT);
   const problems = await page.evaluate(inspect);
   await page.screenshot({ path: path.join(out, `${label}.png`), fullPage: true });
   report.push([label, problems]);
 }
 
-for (const scheme of ['light', 'dark']) for (const width of [1400, 1100, 900, 420]) {
+// Two pages at a time (light and dark), each with its own window size.
+for (const width of [1920, 1400, 1100, 900, 420, 320]) await Promise.all(['light', 'dark'].map(async scheme => {
   const page = await context.newPage();
-  await page.emulateMedia({ colorScheme: scheme });
+  await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
   await page.setViewportSize({ width, height: 900 });
   // With the welcome shown, as on a first install.
   await page.goto(`chrome-extension://${id}/settings.html#welcome`); await page.waitForTimeout(600);
@@ -91,10 +97,10 @@ for (const scheme of ['light', 'dark']) for (const width of [1400, 1100, 900, 42
     await check(page, `settings-${scheme}-${width}-${await row.getAttribute('data-provider')}`);
   }
   await page.close();
-}
+}));
 for (const scheme of ['light', 'dark']) {
   const page = await context.newPage();
-  await page.emulateMedia({ colorScheme: scheme });
+  await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 360, height: 600 });
   await page.goto(`chrome-extension://${id}/popup.html`); await page.waitForTimeout(600);
   await check(page, `popup-${scheme}`);

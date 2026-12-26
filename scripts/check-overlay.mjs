@@ -109,6 +109,21 @@ const looks = await page.evaluate(() => {
 });
 assert.equal(looks.color, 'rgb(255, 225, 77)'); assert.equal(looks.original, 'rgb(201, 206, 214)');
 assert.equal(looks.background, 'rgba(10, 12, 16, 0)', 'no backing'); assert.match(looks.filter, /blur/); assert.equal(looks.originalFilter, 'none');
+// Font, weight and edge: each reaches both lines, an unknown one leaves the default, and another font is measured again.
+const types = await page.evaluate(() => {
+  const box = document.createElement('div'); box.style.cssText = 'position:absolute;left:0;top:0;width:640px;height:360px'; document.body.append(box);
+  const kept = document.querySelector('#smart-subtitles'); kept.id = 'kept';
+  const overlay = SubtitleOverlay.createOverlay(),
+    host = () => document.querySelector('#smart-subtitles');
+  const see = type => { overlay.draw({ parent: box, rect: box.getBoundingClientRect(), size: 40, lang: 'zh-CN', translated: '你好。', original: 'Where are you going tonight?', lift: 0, type }); return [...host().shadowRoot.querySelectorAll('.line')].map(l => { const c = getComputedStyle(l); return { family: c.fontFamily, weight: c.fontWeight, stroke: parseFloat(c.webkitTextStrokeWidth), size: parseFloat(c.fontSize), width: l.getBoundingClientRect().width }; }); };
+  const out = [undefined, { font: 'serif', weight: 'bold', edge: 'outline' }, { font: 'wide', weight: 'regular', edge: 'thick' }, { font: 'constructor', weight: 'x', edge: 'y' }].map(see);
+  overlay.remove(); box.remove(); kept.id = 'smart-subtitles'; return out;
+});
+const [plain, serif, wide, unknown] = types;
+assert.deepEqual(unknown, plain, 'unknown values are the defaults'); for (const l of plain) { assert.equal(l.weight, '600'); assert.equal(l.stroke, 0); }
+for (const l of serif) { assert.match(l.family, /Georgia/); assert.equal(l.weight, '700'); assert.ok(Math.abs(l.stroke / l.size - .11) < .03); }
+for (const l of wide) { assert.match(l.family, /Verdana/); assert.equal(l.weight, '400'); assert.ok(l.stroke > serif[0].stroke); }
+assert.match(serif[0].family, /SimSun/); assert.notEqual(serif[1].width, plain[1].width);
 await page.mouse.move(...looks.gap); await page.waitForTimeout(200);
 assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#smart-subtitles').shadowRoot.querySelector('.line')).filter), 'none', 'shown with the pointer between the lines');
 await page.mouse.move(5, 5); await page.waitForTimeout(200);

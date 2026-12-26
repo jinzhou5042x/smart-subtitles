@@ -4,37 +4,40 @@
 <body>
 <div class="shell">
 <header class="top">
-  <h1><img class="logo" src="icon.svg" alt="" width="24" height="24">Quill Subtitles</h1>
+  <h1><img class="logo" src="icon.svg" alt="" width="28" height="28">Quill Subtitles</h1>
   <nav aria-label="Settings"><a href="#translatorHeading">Translation</a><a href="#subtitlesHeading">Subtitles</a><a href="#sitesHeading">Sites</a><a href="#exportHeading">Text download</a><a href="#databaseHeading">Saved translations</a></nav>
 </header>
 <main>
   <p id="pageError" class="feedback" data-tone="error" role="alert" hidden></p>
 
-  <section id="welcome" class="welcome" aria-labelledby="welcomeHeading" hidden>
+  <section id="firstRun" class="welcome" aria-labelledby="welcomeHeading" hidden>
     <h2 id="welcomeHeading">Before your first video</h2>
     <ol class="steps">
       <li><strong>Choose your language</strong> just below.</li>
       <li><strong>Pin the extension.</strong> Click the puzzle piece at the top right of Chrome, then the pin beside Quill Subtitles.</li>
-      <li><strong>Play something with English subtitles</strong> on <span id="siteList"></span>. The first time, click the green button on the video so Chrome can download your language.</li>
+      <li><strong>Play something with English subtitles</strong> on <span id="siteList"></span>. The first time, click the blue button on the video so Chrome can download your language.</li>
     </ol>
-    <button id="welcomeDone" type="button" class="secondary">Got it</button>
   </section>
 
   <section aria-labelledby="translatorHeading">
     <h2 id="translatorHeading">Translation</h2>
+    <div class="split">
     <div class="item"><label for="target">Translate into</label><select id="target" class="inline"></select></div>
-    <div class="item"><label for="concurrency"><span>Requests at once</span><span class="sub">For ChatGPT and API keys. Lower it if a provider says you are sending too many.</span></label><select id="concurrency" class="inline"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4 (default)</option><option value="6">6</option><option value="8">8</option></select></div>
+    <div class="item"><label for="concurrency"><span>Requests at once</span><span class="sub">Lower it if a provider objects.</span></label><select id="concurrency" class="inline"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4 (default)</option><option value="6">6</option><option value="8">8</option></select></div>
+    </div>
     <p id="targetResult" class="feedback" role="status" aria-live="polite"></p>
+    <div id="kinds" class="split"></div>
+    <div id="apiKinds"></div>
     <div id="benchmark" class="benchmark" hidden>
       <h3 class="verdict"><strong></strong> <span></span></h3>
       <div class="chart"><div class="tip" hidden></div></div>
       <details><summary>All scores</summary><table><thead><tr><th>Model</th><th>Score</th><th>Episode</th></tr></thead><tbody></tbody></table><p class="method"></p></details>
     </div>
-    <div id="kinds"></div>
 
     <!-- The open provider's setup; settings.js places it under that provider's row. -->
     <div id="detail" class="detail" hidden>
       <p id="detailBlurb" class="blurb"></p>
+      <p id="spendNote" class="blurb"></p>
       <p id="attention" class="attention" hidden></p>
 
       <div class="panel" id="chatgpt" hidden>
@@ -45,22 +48,21 @@
           <div class="actions"><button id="signin" type="button" class="primary">Continue with ChatGPT</button><button id="returnLogin" type="button" class="primary" hidden>Return to sign-in</button><button id="cancelLogin" type="button" class="link" hidden>Cancel</button><button id="otherAccount" type="button" class="link" hidden>Use a different account</button></div>
         </div>
         <div id="chatgptReady" class="fields" hidden>
-          <div class="field"><label for="account">Account</label><select id="account"></select></div>
+          <div class="field"><label for="account">Account</label><select id="account"></select><span class="hint"><button id="addAccount" type="button" class="link">Add another account</button></span></div>
           <div class="field"><label for="chatgptModel">Model</label><select id="chatgptModel"></select></div>
           <div class="field" id="effortRow"><label for="chatgptEffort">Thinking</label><select id="chatgptEffort" aria-describedby="chatgptEffortHint"></select><span class="hint" id="chatgptEffortHint">More thinking is slower and uses more of your plan.</span></div>
-          <div class="actions" id="chatgptActions"><button id="testChatgpt" type="button" class="secondary">Test</button><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Usage&nbsp;↗</a><button id="addAccount" type="button" class="link">Add another account</button><button id="signout" type="button" class="link push">Sign out</button></div>
+          <div class="actions" id="chatgptActions"><button id="testChatgpt" type="button" class="secondary">Test</button><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Usage&nbsp;↗</a><button id="signout" type="button" class="link">Sign out</button></div>
         </div>
       </div>
 
       <form class="panel" id="cloud" hidden novalidate>
         <div class="fields" id="cloudFields">
-          <div class="field" id="keyRow"><label for="key">API key</label><div class="stack"><p id="keySaved" class="saved" hidden><span id="keyMask"></span><span class="key-actions"><button id="changeKey" type="button" class="link">Change</button><button id="remove" type="button" class="link">Remove</button></span></p><input id="key" type="password" autocomplete="new-password" spellcheck="false"><span class="hint" id="keyHint"><a id="guide" target="_blank" rel="noopener">Get a key&nbsp;↗</a><button id="cancelKey" type="button" class="link" hidden>Cancel</button></span></div></div>
+          <div class="field" id="keyRow"><label for="key">API key</label><div class="stack"><p id="keySaved" class="saved" hidden><span id="keyMask"></span><span class="key-actions"><button id="changeKey" type="button" class="link">Change</button><button id="remove" type="button" class="link">Remove</button></span></p><input id="key" type="password" autocomplete="new-password" spellcheck="false"><span class="hint" id="keyHint"><a id="guide" target="_blank" rel="noopener">Get a key&nbsp;↗</a><button id="cancelKey" type="button" class="link" hidden>Cancel</button></span><p class="secure" id="secure"><span><span id="secureText"></span> <a href="legal.html#api-keys" target="_blank">How&nbsp;↗</a></span></p></div></div>
           <div class="field" id="modelRow"><label for="modelChoice">Model</label><div class="stack"><select id="modelChoice"></select><input id="model" autocomplete="off" spellcheck="false" placeholder="Model name from your provider" aria-label="Model name"><span class="hint" id="modelHint"></span></div></div>
-          <div class="field" id="cloudEffortRow"><label for="cloudEffort">Thinking</label><select id="cloudEffort" aria-describedby="cloudEffortHint"></select><span class="hint" id="cloudEffortHint">More thinking is slower and costs more than the episode price shown.</span></div>
+          <div class="field" id="cloudEffortRow"><label for="cloudEffort">Thinking</label><select id="cloudEffort" aria-describedby="cloudEffortHint"></select><span class="hint" id="cloudEffortHint">Thinking costs extra, on top of the episode price, and is slower.</span></div>
           <div class="field" id="regionRow"><label for="region">Region</label><select id="region"></select></div>
           <div class="field" id="endpointRow"><label for="baseUrl">Server</label><div class="stack"><input id="baseUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://your-provider.example/v1"><span id="endpointHelp" class="hint"></span></div></div>
         </div>
-        <p class="secure" id="secure"><span><span id="secureText"></span> <a href="legal.html#api-keys" target="_blank">How&nbsp;↗</a></span></p>
         <div class="actions"><button id="connect" class="primary" type="submit">Connect</button><button id="removeSetup" type="button" class="link push" hidden>Remove</button></div>
       </form>
 
@@ -72,19 +74,24 @@
 
   <section aria-labelledby="subtitlesHeading">
     <h2 id="subtitlesHeading">Subtitles</h2>
-    <figure class="preview" aria-label="Preview of the subtitles on a video">
-      <div class="screen" id="preview"></div>
-      <figcaption>Drag the lines up or down, here or on a video, to move them. <button id="resetPosition" type="button" class="link">Move back to the bottom</button></figcaption>
-    </figure>
+    <div class="split"><figure class="preview" aria-label="Preview of the subtitles on a video">
+      <div class="sheet"><div class="screen" id="preview"></div></div>
+      <figcaption>You can also drag the lines, here or on a video.</figcaption>
+    </figure><div>
     <div class="item"><label for="fontSize">Size</label><div class="range"><button id="fontSizeDown" class="step" type="button" aria-label="Smaller subtitles">−</button><input id="fontSize" type="range" min="18" max="100" step="2"><button id="fontSizeUp" class="step" type="button" aria-label="Larger subtitles">+</button><output id="fontSizeValue" for="fontSize" aria-hidden="true"></output></div></div>
+    <div class="item"><label for="subtitleOffset">Position</label><div class="range"><button id="subtitleOffsetDown" class="step" type="button" aria-label="Lower subtitles">−</button><input id="subtitleOffset" type="range" min="0" max="0.85" step="0.05"><button id="subtitleOffsetUp" class="step" type="button" aria-label="Higher subtitles">+</button><output id="subtitleOffsetValue" for="subtitleOffset" aria-hidden="true"></output></div></div>
     <div class="item"><label for="display"><span>Show</span><span class="sub" id="displayHint"></span></label><select id="display" class="inline"><option value="both">Translation and original</option><option value="translation">Translation only</option><option value="original">Original only</option></select></div>
-    <div class="item looks">
-      <div class="cell"><label for="translationColor">Translation color</label><select id="translationColor"></select></div>
-      <div class="cell"><label for="originalColor">Original color</label><select id="originalColor"></select></div>
-      <div class="cell"><label for="background">Background</label><select id="background"></select></div>
-    </div>
-    <div class="item check" id="blurRow"><input id="blurTranslation" type="checkbox"><label for="blurTranslation"><span>Hide the translation until I point at it</span><span class="sub">For listening practice.</span></label></div>
-    <p id="subtitlesResult" class="feedback" role="status" aria-live="polite"></p>
+    <div class="item"><label for="fontFamily">Font</label><select id="fontFamily" class="inline"></select></div>
+    <div class="item"><label for="fontWeight">Weight</label><select id="fontWeight" class="inline"></select></div>
+    <div class="item"><p class="label" id="translationColorName">Translation color</p><div id="translationColor" class="dots" role="radiogroup" aria-labelledby="translationColorName"></div><button id="translationColorMore" type="button" class="more" title="More colors" aria-label="Translation color: more colors" aria-expanded="false" aria-controls="translationColorPalette"></button></div>
+    <div id="translationColorPalette" class="palette" role="group" aria-label="Translation color: more colors" hidden><div class="swatches"></div><div class="any"><span id="translationColorAnyName">Any other color</span><input id="translationColorAny" type="color" aria-labelledby="translationColorAnyName"></div></div>
+    <div class="item"><p class="label" id="originalColorName">Original color</p><div id="originalColor" class="dots" role="radiogroup" aria-labelledby="originalColorName"></div><button id="originalColorMore" type="button" class="more" title="More colors" aria-label="Original color: more colors" aria-expanded="false" aria-controls="originalColorPalette"></button></div>
+    <div id="originalColorPalette" class="palette" role="group" aria-label="Original color: more colors" hidden><div class="swatches"></div><div class="any"><span id="originalColorAnyName">Any other color</span><input id="originalColorAny" type="color" aria-labelledby="originalColorAnyName"></div></div>
+    <div class="item"><label for="textEdge">Text edge</label><select id="textEdge" class="inline"></select></div>
+    <div class="item"><label for="background">Background</label><select id="background" class="inline"></select></div>
+    <div class="item check" id="blurRow"><input id="blurTranslation" type="checkbox" role="switch"><label for="blurTranslation"><span>Hide the translation until I point at it</span><span class="sub">For listening practice. On a video, H shows or hides it too.</span></label></div>
+    <div class="answer"><p id="subtitlesResult" class="feedback" role="status" aria-live="polite"></p><button id="resetLook" type="button" class="link" hidden>Reset look</button></div>
+    </div></div>
   </section>
 
   <section aria-labelledby="sitesHeading">
@@ -94,23 +101,25 @@
     <p id="sitesResult" class="feedback" role="status" aria-live="polite"></p>
   </section>
 
+  <div class="split pair">
   <section aria-labelledby="exportHeading">
     <h2 id="exportHeading">Text download</h2>
-    <p class="intro">What the <svg class="glyph" viewBox="0 0 20 20" role="img" aria-label="download"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg> button in the popup saves. With neither ticked, you get the original as plain paragraphs.</p>
-    <div class="item check"><input id="exportTimestamps" type="checkbox"><label for="exportTimestamps">Start and end time of each line</label></div>
-    <div class="item check"><input id="exportTranslation" type="checkbox"><label for="exportTranslation">Translation under each original line</label></div>
+    <p class="intro">What the <svg class="glyph" viewBox="0 0 20 20" role="img" aria-label="download"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg> button in the popup saves. With both off, you get the original as plain paragraphs.</p>
+    <div class="item check"><input id="exportTimestamps" type="checkbox" role="switch"><label for="exportTimestamps">Start and end time of each line</label></div>
+    <div class="item check"><input id="exportTranslation" type="checkbox" role="switch"><label for="exportTranslation">Translation under each original line</label></div>
     <p id="exportResult" class="feedback" role="status" aria-live="polite"></p>
   </section>
 
   <section aria-labelledby="databaseHeading">
     <h2 id="databaseHeading">Saved translations</h2>
-    <p class="intro">A video you open again with the same translator and language is not translated, or charged for, a second time. This browser keeps up to 100,000 lines, then drops Shorts and finished videos first. A folder has no limit and survives clearing the browser; its files are named by a code, not by the video’s title.</p>
+    <p class="intro">A video you open again is not translated, or charged for, twice. A folder of your own has no limit and stays when you clear the browser.</p>
     <div class="item"><p class="label"><span>Saved in</span><span class="sub" id="cacheFolderStatus">Checking…</span></p><span class="item-actions"><button id="browserStorage" type="button" class="link" hidden>Save in this browser instead</button><button id="reconnectFolder" type="button" class="primary" hidden>Reconnect</button><button id="chooseFolder" type="button" class="secondary">Choose folder…</button></span></div>
     <div class="item"><p class="label"><span>Saved so far</span><span class="sub" id="cacheBytes">Checking…</span></p><button id="clear" type="button" class="secondary" aria-haspopup="dialog">Clear…</button></div>
     <p id="databaseResult" class="feedback" role="status" aria-live="polite"></p>
   </section>
-  <footer><a href="https://github.com/jinzhou5042x/smart-subtitles#readme" target="_blank" rel="noopener">User guide</a><a href="legal.html" target="_blank">Terms &amp; privacy</a><a href="https://github.com/jinzhou5042x/smart-subtitles/issues" target="_blank" rel="noopener">Report an issue</a><span id="version" class="version"></span></footer>
+  </div>
 </main>
+<footer><a href="https://github.com/jinzhou5042x/smart-subtitles#readme" target="_blank" rel="noopener">User guide</a><a href="legal.html" target="_blank">Terms &amp; privacy</a><a href="https://github.com/jinzhou5042x/smart-subtitles/issues" target="_blank" rel="noopener">Report an issue</a><span id="version" class="version"></span></footer>
 </div>
 <dialog id="clearDialog" aria-labelledby="clearTitle" aria-describedby="clearText"><h2 id="clearTitle">Clear saved translations?</h2><p id="clearText"></p><div class="actions"><button id="cancelClear" type="button" class="secondary">Keep</button><button id="confirmClear" type="button" class="primary destructive">Clear</button></div></dialog>
 <script src="overlay.js"></script>

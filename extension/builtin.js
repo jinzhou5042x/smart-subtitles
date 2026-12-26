@@ -32,7 +32,7 @@
         if (availability === 'available') this.onDisk(target);
         if (this.pending || (availability !== 'available' && !navigator.userActivation?.isActive)) {
           this.offer(options);
-          throw Object.assign(new Error('Click the green button on the video: Chrome downloads this language once.'), { needsUser: true, awaiting: 'download' });
+          throw Object.assign(new Error('Click the blue button on the video: Chrome downloads this language once.'), { needsUser: true, awaiting: 'download' });
         }
         const instance = await createTranslator(options, signal, 120000);
         try { check(); } catch (e) { instance.destroy(); throw e; }
@@ -132,7 +132,7 @@
       const language = scope.SubtitleLanguages?.match?.(this.target.split('>').at(-1))?.name || 'your language';
       const ready = `Start ${language} subtitles`;
       button.textContent = ready; button.title = 'Chrome downloads this language once (it needs a click from you), then subtitles start.';
-      button.style.cssText = 'font:600 15px system-ui;padding:12px 20px;border:0;border-radius:8px;background:#0b7a4a;color:white;cursor:pointer;box-shadow:0 2px 12px #0008'; shadow.append(button);
+      button.style.cssText = 'font:500 15px system-ui;padding:12px 22px;border:0;border-radius:999px;background:#3446a8;color:white;cursor:pointer;box-shadow:0 2px 12px #0008'; shadow.append(button);
       // On the video, where the subtitles will be, inside what keeps them visible (full screen, a
       // player dialog): `anchor()` gives { parent, rect } (content.js). Followed four times a second.
       const place = () => {

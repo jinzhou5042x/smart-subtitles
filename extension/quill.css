@@ -1,0 +1,74 @@
+/* Quill's design, shared by every page of the extension: the colours and type of Quill Vocabulary
+   (its frontend/src/styles/tokens.css, value for value). Warm paper, ink, one blue; a serif for what is
+   a heading or an aside, the system's sans for controls. A main action is a pill in ink; fields are lines
+   to write on; rows are ruled as an index, never boxed. */
+@font-face{font-family:Newsreader;font-style:normal;font-weight:200 800;font-display:block;src:url(fonts/newsreader.woff2) format("woff2")}
+@font-face{font-family:Newsreader;font-style:italic;font-weight:400;font-display:block;src:url(fonts/newsreader-italic.woff2) format("woff2")}
+:root{
+  color-scheme:light;
+  --bg:#f6f5f1;--surface:#fffefb;--elevated:#fffefb;--subtle:#f1eee6;--hover:rgba(40,36,28,.045);--pressed:rgba(40,36,28,.08);
+  --fg:#1d1c19;--muted:#57544d;--faint:#6d695f;--mark:#8b8679;
+  --line:#e6e3dc;--rule:#d6d2c9;
+  --accent:#3446a8;--accent-text:#2f3f98;--accent-fg:#fff;
+  --success:#2e7550;--warn:#93600a;--danger:#b2382e;--danger-soft:#fbece9;--danger-fill:#b2382e;
+  --pencil:color-mix(in srgb,#c8643b 74%,var(--fg));
+  --paper-shadow:0 0 0 1px rgba(29,28,25,.07),0 3px 6px -2px rgba(29,28,25,.05),0 14px 28px -12px rgba(29,28,25,.14);
+  --popover:0 12px 32px -8px rgba(29,28,25,.18),0 2px 6px rgba(29,28,25,.06);
+  --backdrop:rgba(29,28,25,.36);--knob:#fff;--knob-on:#fff;--switch:#6d695f;
+  --ui:"Inter Variable","Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --read:"Newsreader","Iowan Old Style","Palatino Linotype",Georgia,serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  font:15px/1.4 var(--ui);color:var(--fg);background:var(--bg)
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    color-scheme:dark;
+    --bg:#161513;--surface:#1e1d1a;--elevated:#262521;--subtle:#1a1916;--hover:rgba(236,233,226,.06);--pressed:rgba(236,233,226,.1);
+    --fg:#ece9e2;--muted:#bab5ac;--faint:#9a958f;--mark:#817b74;
+    --line:#33312c;--rule:#44413a;
+    --accent:#8f9cf0;--accent-text:#a5b0f5;--accent-fg:#15161f;
+    --success:#6cc195;--warn:#e0b062;--danger:#f08a7e;--danger-soft:#3a211d;--danger-fill:#a8443a;
+    --pencil:color-mix(in srgb,#c8643b 70%,#f3e6da);
+    --paper-shadow:0 0 0 1px rgba(255,240,220,.07),0 -1px 0 rgba(255,240,220,.1),0 18px 36px -14px rgba(0,0,0,.65);
+    --popover:0 12px 32px -8px rgba(0,0,0,.6),0 2px 6px rgba(0,0,0,.35);
+    --backdrop:rgba(0,0,0,.6);--knob:#ece9e2;--knob-on:#15161f;--switch:#6b665d
+  }
+}
+
+/* Lists: Chrome 135 and later draw the open list in the page, so it can be a sheet of Quill's paper; it stays a real
+   select for the keyboard and screen readers. An older Chrome shows the system's list. */
+@supports (appearance:base-select){
+  select,::picker(select){appearance:base-select!important}
+  /* Doubled to come before the pages' own rules for the closed list. */
+  select:not(#_){display:flex;align-items:center;gap:8px;padding-right:4px;background-image:none}
+  select[hidden]:not(#_){display:none}
+  select::picker-icon{content:"";flex:none;width:10px;height:6px;margin-left:auto;background:url(chevron.svg) no-repeat center/contain;transition:rotate .18s var(--ease)}
+  select:open::picker-icon{rotate:180deg}
+  /* Below its field, or above where it does not fit. */
+  ::picker(select){
+    text-align-last:auto;
+    position-area:block-end span-inline-end;position-try-fallbacks:block-start span-inline-end,block-end span-inline-start,block-start span-inline-start;
+    min-width:max(anchor-size(self-inline),180px);max-width:min(420px,100vw - 16px);max-height:min(392px,42vh);margin:6px 0;padding:6px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--rule) transparent;
+    border:0;border-radius:4px;background:var(--elevated);color:var(--fg);box-shadow:0 0 0 1px var(--line),var(--popover);
+    opacity:0;transition:opacity .12s var(--ease),display .12s allow-discrete,overlay .12s allow-discrete
+  }
+  select:open::picker(select){opacity:1}
+  @starting-style{select:open::picker(select){opacity:0}}
+  option{display:flex;align-items:baseline;gap:8px;min-height:32px;padding:6px 10px;border-radius:3px;font:400 14px/20px var(--ui);text-align:left;cursor:pointer}
+  option:is(:hover,:focus-visible){background:var(--hover);outline:0}
+  /* Where the keyboard is: a mark at the row's start, also on the choice in use as the list opens. */
+  option:focus-visible{box-shadow:inset 2px 0 0 var(--accent)}
+  option:active{background:var(--pressed)}
+  option:checked{color:var(--accent-text);font-weight:500}
+  /* The tick stands at the row's end, so every name starts on one line. */
+  option::checkmark{order:1;content:"";flex:none;align-self:center;width:10px;height:5px;margin:-3px 0 0 6px;border:solid currentColor;border-width:0 0 1.5px 1.5px;rotate:-45deg}
+  option:not(:has(.aside))::checkmark{margin-left:auto}
+  option:not(:checked)::checkmark{display:block;visibility:hidden}
+  /* What is said beside a name (its own name for itself, a price, "default") stands apart from it, at the right. */
+  option .joint{display:none}
+  option .aside{margin-left:auto;padding-left:20px;font-weight:400;font-size:13px;color:var(--faint);white-space:nowrap}
+  /* Groups are named in the serif, as sections are. */
+  optgroup{text-align:left;font:500 15px/20px var(--read);color:var(--fg)}
+  optgroup::before{display:block;padding:8px 10px 4px}
+  optgroup+optgroup{margin-top:6px;padding-top:4px;border-top:1px solid var(--line)}
+}

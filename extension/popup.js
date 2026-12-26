@@ -1,5 +1,5 @@
-import { $, call as request, fillLanguages, bindRange, showRange } from './ui.js';
-import { PROVIDERS, KINDS, billing, money } from './translators.js';
+import { $, call as request, fillLanguages, bindRange, showRange, onChoose, choice } from './ui.js';
+import { PROVIDERS, KINDS, billing, money, aboutMoney } from './translators.js';
 import { playerMessage, playerState, siteOff } from './popup-player.js';
 import { bilingualText } from './subtitle-export.js';
 const call = message => request(message, 'Extension unavailable');
@@ -11,14 +11,14 @@ for (const { name } of Object.values(KINDS)) $('provider').append(Object.assign(
 // The keys list opens below the fold of a full popup: bring it into view.
 $('keys').addEventListener('toggle', () => { if ($('keys').open) $('keys').scrollIntoView({ block: 'nearest' }); });
 for (const [id, p] of Object.entries(PROVIDERS)) $('provider').children[Object.keys(KINDS).indexOf(p.kind)].append(new Option(p.short, id));
-let current, providerReady = true, ready = {}, exporting = false, clearing = false, info = null;
+let current, providerReady = true, ready = {}, exporting = false, clearing = false, info = null, wanted = '';   // wanted: a translator chosen here that is not set up yet
 chrome.storage?.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.profiles || changes.apiKeys || changes.chatgptMetadata) void checkProviders();
   if (!current || !changes.preferences?.newValue) return;
   const next = changes.preferences.newValue;
-  Object.assign(current, { playbackRate: next.playbackRate, exportTimestamps: !!next.exportTimestamps, exportTranslation: !!next.exportTranslation, pauseAfterLine: !!next.pauseAfterLine });
-  showExport(); showRange('playbackRate', current.playbackRate); $('pauseAfterLine').checked = current.pauseAfterLine;
+  const { offSites, ...changed } = next;   // the sites come from the background, with those added since
+  Object.assign(current, changed); providerReady = ready[current.provider] !== false; show();
 });
 
 // The answer to a change, in one line under the card: it stays until the next change (or for a few
@@ -38,10 +38,10 @@ function draw(state) {
   const progress = state.total && !state.complete && !state.ahead && state.tone === 'working' ? state.translated / state.total : null;
   $('track').hidden = progress === null;
   if (progress !== null) { $('fill').style.width = `${Math.round(progress * 100)}%`; $('track').setAttribute('aria-valuemax', state.total); $('track').setAttribute('aria-valuenow', state.translated); }
-  const signIn = current.provider === 'chatgpt' && (state.signIn || !providerReady);
-  const label = { retry: 'Retry', database: 'Open folder settings', settings: signIn ? 'Open settings to sign in' : 'Open settings', turnOn: 'Turn on', turnOnSite: 'Turn on for this site' }[state.action];
+  const signIn = current?.provider === 'chatgpt' && (state.signIn || !providerReady);
+  const label = state.label || { retry: 'Retry', database: 'Open folder settings', settings: signIn ? 'Open settings to sign in' : 'Open settings', turnOn: 'Turn on', turnOnSite: 'Turn on for this site' }[state.action];
   $('action').hidden = !label; if (label && !$('action').disabled) $('action').textContent = label;
-  $('action').dataset.action = state.action || ''; $('action').dataset.site = state.site || '';
+  $('action').dataset.action = state.action || ''; $('action').dataset.site = state.site || ''; $('action').dataset.provider = state.provider || '';
   $('usage').hidden = state.action !== 'usage';
 }
 // A translator that cannot work yet comes first: nothing translates without it. Setting it up is
@@ -52,12 +52,15 @@ function setupState() {
   if (current.provider === 'custom') return { tone: 'waiting', status: 'Set up your server', detail: 'Add its address and model in Settings.', action: 'settings' };
   return { tone: 'waiting', status: `Add your ${p.short} key`, detail: 'The saved key could not be read. Enter it again in Settings.', action: 'settings' };
 }
+// One chosen with the keyboard that is not set up: offered, not opened, so the arrow keys can go on past it.
+const wantedState = () => ({ tone: 'waiting', status: `${PROVIDERS[wanted].short} is not set up yet`, detail: `${PROVIDERS[current.provider].short} keeps translating until it is.`, action: 'settings', provider: wanted, label: `Set up ${PROVIDERS[wanted].short}` });
 // Which translators can be used now, for the list: one that is not set up says so.
 async function checkProviders() {
   const ids = Object.keys(PROVIDERS);
   const answers = await Promise.all(ids.map(provider => call({ type: 'providerReady', provider }).catch(() => true)));
   ready = Object.fromEntries(ids.map((id, i) => [id, answers[i]]));
-  for (const option of $('provider').querySelectorAll('option')) option.textContent = PROVIDERS[option.value].short + (ready[option.value] ? '' : ' (not set up)');
+  for (const option of $('provider').querySelectorAll('option')) option.replaceChildren(...choice(PROVIDERS[option.value].short + (ready[option.value] ? '' : ' (not set up)'), option.value).childNodes);
+  if (wanted && ready[wanted]) wanted = '';
   if (current) providerReady = ready[current.provider] !== false;
 }
 async function refresh() {
@@ -78,6 +81,8 @@ async function refresh() {
       $(`${id}Why`).textContent = why; $(id).title = $(id).getAttribute('aria-label') + (why ? ` · ${why}` : '');
     }
     void showSpend(info?.spent || 0);
+    // Only while nothing else needs the viewer: subtitles off, or the translator in use in trouble, come first.
+    if (wanted && current.enabled && providerReady && !siteOff(tab, current.offSites) && current.display !== 'original' && info?.tone !== 'error') return draw(wantedState());
     if (current.enabled && !siteOff(tab, current.offSites) && !providerReady && !info?.complete && current.display !== 'original') return draw(setupState());
     draw(playerState(tab, info, current.enabled, current.offSites));
   } catch { $('export').disabled = true; $('retranslate').disabled = true; draw(playerState(null, null, true)); }
@@ -89,7 +94,7 @@ async function showSpend(video) {
   try { const s = await call({ type: 'spending' }); month = s.byProvider[current.provider]?.usd || 0; monthName = new Date(`${s.month}-15`).toLocaleString('en', { month: 'long' }); } catch {}
   const shown = p.kind === 'api' && (video > 0 || month > 0);
   $('spend').hidden = !shown; if (!shown) return;
-  $('spend').textContent = video > 0 ? `${money(video)} this video` : `${money(month)} in ${monthName}`;
+  $('spend').textContent = video > 0 ? `${aboutMoney(video)} this video` : `${aboutMoney(month)} in ${monthName}`;
   $('spend').title = `About what ${p.short} charged${video > 0 ? `: this video ${money(video)}` : ''}${month > 0 ? `${video > 0 ? ',' : ':'} ${monthName} ${money(month)}` : ''}. An estimate from the tokens each reply reported; your ${p.company || p.short} bill is exact.`;
 }
 async function save(changes, done) {
@@ -99,7 +104,8 @@ async function save(changes, done) {
   show(); await refresh();
 }
 function show() {
-  $('enabled').checked = current.enabled; $('target').value = current.target; $('provider').value = current.provider;
+  $('enabled').checked = current.enabled; if (!$('target').dataset.pending) $('target').value = current.target;
+  if (!$('provider').dataset.pending) $('provider').value = wanted || current.provider;
   showRange('fontSize', current.fontSize); showRange('playbackRate', current.playbackRate);
   $('pauseAfterLine').checked = current.pauseAfterLine; $('repeatLine').value = String(current.repeatLine);
   showExport();
@@ -121,16 +127,18 @@ try {
   current = await call({ type: 'settings' }); show();
   await checkProviders();
   $('enabled').onchange = () => save({ enabled: $('enabled').checked });
-  $('target').onchange = () => save({ target: $('target').value }, () => `Translating into ${$('target').selectedOptions[0].text.split(' — ')[0]}.`);
-  $('provider').onchange = async () => {
-    const provider = $('provider').value;
+  onChoose($('target'), () => save({ target: $('target').value }, () => `Translating into ${$('target').selectedOptions[0].text.split(' — ')[0]}.`));
+  onChoose($('provider'), async byKey => {
+    const provider = $('provider').value; wanted = '';
+    if (provider === current.provider) { await refresh(); return; }
     try {
       // A translator that is not set up yet opens its setup (the popup closes); the choice stays as
       // it was until it is ready.
       if (await call({ type: 'providerReady', provider })) await save({ provider }, () => `Now translating with ${PROVIDERS[provider].short}.`);
+      else if (byKey) { wanted = provider; await refresh(); }
       else { $('provider').value = current.provider; await openSettings(provider); }
     } catch (error) { $('provider').value = current.provider; toast(error.message, 'error'); }
-  };
+  });
   $('pauseAfterLine').onchange = () => save({ pauseAfterLine: $('pauseAfterLine').checked }, s => s.pauseAfterLine ? 'The video pauses after each line. Space or Enter plays the next one.' : 'The video plays on after each line.');
   $('repeatLine').onchange = () => save({ repeatLine: Number($('repeatLine').value) }, s => ({ 0: 'Each line plays again until you press D (next line) or A (previous line).', 1: 'Each line plays once.' })[s.repeatLine] || `Each line plays ${s.repeatLine} times.`);
   for (const name of ['fontSize', 'playbackRate']) {
@@ -141,7 +149,7 @@ try {
   $('action').onclick = async () => {
     const action = $('action').dataset.action;
     if (action === 'database') { await openSettings('database'); return; }
-    if (action === 'settings') { await openSettings(current.provider); return; }
+    if (action === 'settings') { await openSettings($('action').dataset.provider || current.provider); return; }
     if (action === 'turnOn') { const site = $('action').dataset.site; await save({ enabled: true, ...(site ? { offSites: (current.offSites || []).filter(id => id !== site) } : {}) }); return; }
     if (action === 'turnOnSite') { const site = $('action').dataset.site; await save({ offSites: (current.offSites || []).filter(id => id !== site) }, () => 'On for this site. Reload the video if subtitles do not start.'); return; }
     $('action').disabled = true; $('action').textContent = 'Retrying…';
