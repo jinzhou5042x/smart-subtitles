@@ -1,5 +1,5 @@
 // Renders the Chrome Web Store images into dist/store/assets (run `npm run build` first):
-// five 1280x800 screenshots, the 1280x800 marquee and the 440x280 small promo tile. The popup and
+// five 1280x800 screenshots, the 1400x560 marquee and the 440x280 small promo tile. The popup and
 // the settings page are the real ones, from the built extension in Playwright's Chromium, with sample
 // settings; only the popup's question to the video tab is answered here. The video picture is an
 // illustration: no content or logos of any streaming service, and no site named anywhere (a list of
@@ -111,10 +111,10 @@ ${center(150, hero(112, `Practise one line<br><span style="color:${ACCENT}">at a
 <div class="abs keys" style="left:0;right:0;top:428px;justify-content:center"><div><b>A</b>Previous</div><div><b class="on">S</b>Again</div><div><b>D</b>Next</div></div>
 <div class="abs" style="left:0;right:0;top:704px;text-align:center;font-size:32px;color:${BODY}">Pause after each line, then <b style="color:${INK}">Space</b> for the next.</div>`],
   // The marquee: the headline and the real popup.
-  'promo-1280x800.png': [1280, 800, pair(hero(116, `Everything<br><span style="color:${ACCENT}">in one click.</span>`), 'Chrome for free, your ChatGPT plan or your own API key.', popup, 420)],
-  // Small in the store's grid: the mark, very large and cropped by the corner, and the name beside it.
-  'promo-440x280.png': [440, 280, `<img class="abs" src="${icon}" alt="" style="right:-48px;bottom:-54px;width:240px;height:240px">
-<div class="abs" style="left:30px;top:32px;font-family:Newsreader,Georgia,serif;font-weight:600;font-size:60px;letter-spacing:-.04em;line-height:.92">Quill<br>Subtitles</div>`],
+  'promo-1400x560.png': [1400, 560, pair(hero(84, `Everything<br><span style="color:${ACCENT}">in one click.</span>`), 'Chrome for free, your ChatGPT plan or your own API key.', popup, 336)],
+  // Small in the store's grid: the name, and the whole mark beside it.
+  'promo-440x280.png': [440, 280, `<img class="abs" src="${icon}" alt="" style="right:30px;top:75px;width:130px;height:130px">
+<div class="abs" style="left:30px;top:80px;font-family:Newsreader,Georgia,serif;font-weight:600;font-size:60px;letter-spacing:-.04em;line-height:.92">Quill<br>Subtitles</div>`],
 };
 const page = await context.newPage();
 for (const [file, [width, height, body]] of Object.entries(images)) {
