@@ -1,6 +1,6 @@
 // Shared by the background worker, settings UI and tests. No Node or page globals.
 import { PRIVATE_REQUEST, readJSON } from './network.js';
-import { PROVIDERS, endpoint, effortFor } from './translators.js';
+import { PROVIDERS, endpoint, savedEffort } from './translators.js';
 // The languages subtitles may be in: English everywhere, Chinese on Bilibili (owner, 2026-12-16: viewers from abroad
 // watching Chinese videos). A request without `source` is English.
 export const SOURCES = ['en', 'zh'];
@@ -38,7 +38,7 @@ export async function legacyCacheKeys(request, settings, profile = {}) {
 // it keeps the identity (and the saved translations) it had: ''.
 function effortIdentity(provider, profile) {
   if (!PROVIDERS[provider]?.models) return profile.effort || '';
-  const effort = effortFor(provider, profile.model || PROVIDERS[provider].model, profile.effort);
+  const effort = savedEffort(provider, profile);
   return effort === PROVIDERS[provider].effort ? '' : effort;
 }
 export const cacheIdentity = (sourceHash, settings, profile = {}) => ({ v: 3, sourceHash, target: settings.target, provider: settings.provider,
@@ -109,7 +109,7 @@ function requestFor(provider, base, profile, request, target) {
   if (!model) throw fail('Choose a model in Settings.', true);
   const prompt = subtitlePrompt(request, target), instructions = instructionsFor(request.source);
   // The chosen level for a listed model; '' for one entered by name.
-  const effort = effortFor(provider, model, profile.effort);
+  const effort = savedEffort(provider, profile);
   if (provider === 'claude') {
     // Current Claude models think by default; low effort and room for the reply keep a batch quick and whole.
     Object.assign(headers, { 'x-api-key': profile.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
@@ -131,7 +131,7 @@ function requestFor(provider, base, profile, request, target) {
   }
   if (profile.key) headers.Authorization = `Bearer ${profile.key}`;
   const body = { model, messages: [{ role: 'system', content: instructions }, { role: 'user', content: prompt }], stream: false };
-  // Both default to thinking, which is slower and billed, so it is off unless an effort is chosen.
+  // Both think unless told not to.
   // JSON mode needs "JSON" in the prompt, which it has. With thinking, DeepSeek's default
   // max_tokens (64K, 128K at max) leaves room for the reasoning; 8K does not.
   const thinking = effort && effort !== 'none';

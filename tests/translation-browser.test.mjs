@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { endpoint, PROVIDERS, effortFor, effortsOf, effortLabels } from '../extension/translators.js';
+import { endpoint, PROVIDERS, effortFor, savedEffort, recommendedEffort, patience, effortsOf, effortLabels } from '../extension/translators.js';
 import { validateWindow, validateSegments, cacheKeys, translateRemote, parseModelSegments } from '../extension/translation.js';
 const cues = [{ id: 'a', text: 'Hello\nthere & you.', start: 1, end: 3 }, { id: 'b', text: 'Fine.', start: 3, end: 4 }];
 const request = { cues, session: 'video1', epoch: 'one', context: [], title: 'Test' };
@@ -87,9 +87,13 @@ test('each API provider lists its models with the effort levels they accept; the
   for (const id of ['openai', 'claude', 'gemini', 'deepseek', 'qwen', 'openrouter']) {
     const preset = PROVIDERS[id];
     assert.ok(preset.models.some(([model]) => model === preset.model), `${id}: the default model is listed`);
-    for (const [model, , levels] of preset.models) assert.ok(levels.length && levels.includes(effortFor(id, model)), `${id} ${model}: a valid default effort`);
+    for (const [model, , levels, recommended] of preset.models) { assert.ok(levels.includes(recommended), `${id} ${model}: a recommended level it accepts`); assert.equal(effortFor(id, model), recommended); }
   }
-  assert.equal(effortFor('openai', 'gpt-6.2-sol', 'none'), 'low', 'a level the model rejects falls back to the default');
+  assert.equal(effortFor('openai', 'gpt-6.2-sol', 'none'), 'low', 'a level the model rejects falls back to the recommended one');
+  // Small models get more thinking than strong ones; a setup saved without a level keeps what it used.
+  assert.deepEqual([recommendedEffort('claude', 'claude-haiku-5-5'), recommendedEffort('claude', 'claude-opus-5-6'), recommendedEffort('deepseek', 'deepseek-flash')], ['medium', 'low', 'high']);
+  assert.deepEqual([savedEffort('claude', { model: 'claude-haiku-5-5' }), savedEffort('deepseek', {}), savedEffort('claude', { model: 'claude-haiku-5-5', effort: 'medium' }), savedEffort('custom', { model: 'llama' })], ['low', 'none', 'medium', '']);
+  assert.deepEqual(['', 'none', 'low', 'medium', 'max'].map(patience), [25000, 25000, 25000, 100000, 100000], 'thinking gets time to finish');
   assert.equal(effortFor('openai', 'gpt-6-luna', 'high'), 'high');
   assert.equal(effortFor('claude', 'claude-next-model', 'high'), '', 'a model entered by name gets no effort');
   assert.deepEqual(effortsOf('google', ''), []); assert.deepEqual(effortsOf('custom', 'llama'), []);
@@ -111,14 +115,14 @@ test('Gemini: its own API, a JSON schema, and thinking by level (3 and later) or
   assert.equal(body.generationConfig.responseMimeType, 'application/json'); assert.deepEqual(body.generationConfig.responseJsonSchema.required, ['segments']); assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'MINIMAL' });
   assert.match(body.systemInstruction.parts[0].text, /subtitle/);
   assert.deepEqual((await sent('gemini', { model: 'gemini-2.5-flash-lite' })).generationConfig.thinkingConfig, { thinkingBudget: 0 });
-  assert.deepEqual((await sent('gemini', { model: 'gemini-3.8-flash' })).generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
+  assert.deepEqual((await sent('gemini', { model: 'gemini-3.8-flash' })).generationConfig.thinkingConfig, { thinkingLevel: 'MEDIUM' });
   const named = await sent('gemini', { model: 'models/gemini-next' }); assert.match(named.url, /\/models\/gemini-next:generateContent$/); assert.equal(named.generationConfig.thinkingConfig, undefined);
 });
 test('OpenRouter: chat completions with a JSON schema, thinking off where the model allows it', async () => {
   const body = await sent('openrouter');
   assert.equal(body.url, 'https://openrouter.ai/api/v1/chat/completions'); assert.equal(body.headers.Authorization, 'Bearer k'); assert.equal(body.model, 'deepseek/deepseek-v4.1-flash');
   assert.deepEqual(body.reasoning, { effort: 'none' }); assert.equal(body.response_format.json_schema.strict, true);
-  assert.deepEqual((await sent('openrouter', { model: 'mistralai/mistral-5-flash' })).reasoning, { effort: 'low' }, 'a model that always thinks');
+  assert.deepEqual((await sent('openrouter', { model: 'mistralai/mistral-5-flash' })).reasoning, { effort: 'high' }, 'a model that always thinks');
   assert.equal((await sent('openrouter', { model: 'some/other' })).reasoning, undefined);
   const answer = body => translateRemote({ provider: 'openrouter', target: 'es' }, profileFor('openrouter'), request, undefined, async () => Response.json(body)).then(r => r, e => e);
   const busy = await answer({ error: { code: 503, message: 'x' }, usage: { cost: 0.01 } }); assert.equal(busy.code, 'rate_limited'); assert.equal(busy.usage.cost, 0.01);

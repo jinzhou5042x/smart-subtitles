@@ -15,7 +15,7 @@ import '../extension/core.js';
 import '../extension/session.js';
 import '../extension/languages.js';
 import { translateRemote, instructionsFor, hash } from '../extension/translation.js';
-import { PROVIDERS, costOf, modelInfo } from '../extension/translators.js';
+import { PROVIDERS, costOf, modelInfo, recommendedEffort } from '../extension/translators.js';
 
 const { values: options } = parseArgs({ options: { dry: { type: 'boolean' }, publish: { type: 'boolean' }, fresh: { type: 'boolean' }, target: { type: 'string', default: 'zh-CN' }, only: { type: 'string' }, budget: { type: 'string', default: '15' } } });
 if (options.dry && options.publish) throw new Error('A dry run has invented scores: it is never published');
@@ -24,7 +24,7 @@ const KEYS = { claude: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', deepseek: 
 const JUDGES = [['claude', 'claude-opus-5-6'], ['openai', 'gpt-6.2-sol']];
 const language = globalThis.SubtitleLanguages.get(target)?.name || target;
 const keyOf = provider => options.dry ? 'dry' : process.env[KEYS[provider]] || '';
-const profileOf = (provider, model) => ({ key: keyOf(provider), model, ...(provider === 'qwen' ? { baseUrl: process.env.DASHSCOPE_BASE_URL || PROVIDERS.qwen.regions[0][1] } : {}) });
+const profileOf = (provider, model) => ({ key: keyOf(provider), model, effort: recommendedEffort(provider, model), ...(provider === 'qwen' ? { baseUrl: process.env.DASHSCOPE_BASE_URL || PROVIDERS.qwen.regions[0][1] } : {}) });
 const out = path.join(root, 'data/benchmark', options.dry ? 'dry' : target);
 let spent = 0;
 const spend = usd => { spent += usd || 0; if (spent > budget) throw Object.assign(new Error(`Stopped: over the budget of $${budget}`), { budget: true }); };

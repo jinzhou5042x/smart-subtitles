@@ -1,5 +1,5 @@
 import { $, call, settingsWrites, fillLanguages, bindRange, showRange, onChoose, choice } from './ui.js';
-import { DEFAULTS, CHATGPT_PERMISSIONS, PROVIDERS, KINDS, COLOR_NAMES, isColor, BACKING_NAMES, FONT_NAMES, WEIGHT_NAMES, EDGE_NAMES, endpoint, effortsOf, effortFor, effortLabels, EFFORT_NAMES, modelInfo, money, aboutMoney, episodeCost, PRICES_CHECKED } from './translators.js';
+import { DEFAULTS, CHATGPT_PERMISSIONS, PROVIDERS, KINDS, COLOR_NAMES, isColor, BACKING_NAMES, FONT_NAMES, WEIGHT_NAMES, EDGE_NAMES, endpoint, effortsOf, effortFor, savedEffort, recommendedEffort, effortLabels, EFFORT_NAMES, modelInfo, money, aboutMoney, episodeCost, PRICES_CHECKED } from './translators.js';
 import './sites.js';
 import RESULTS from './benchmark-results.js';
 import { renderBenchmark } from './benchmark.js';
@@ -117,7 +117,7 @@ function subOf(id) {
   if (kindOf(id) === 'api' && !p?.configured) return PROVIDERS[id].row || '';
   if (kindOf(id) !== 'api') return PROVIDERS[id].blurb;
   if (id === 'google') return 'Cloud Translation';
-  const model = p.model || PROVIDERS[id].model || '', effort = effortFor(id, model, p.effort);
+  const model = p.model || PROVIDERS[id].model || '', effort = savedEffort(id, p);
   let server = ''; try { if (id === 'custom') server = new URL(p.baseUrl).host; } catch {}
   // The row says the provider already: "Opus 5.6", not "Claude Opus 5.6".
   return [(modelInfo(id, model)?.[1] || model).replace(`${PROVIDERS[id].short} `, ''), effort && EFFORT_NAMES[effort], server].filter(Boolean).join(' · ');
@@ -249,13 +249,13 @@ function renderModel() {
   fillSelect($('modelChoice'), [...models.map(([id, name]) => { const usd = RESULTS?.models.find(m => m.provider === provider && m.model === id)?.usd ?? episodeCost(provider, id); return [id, usd === null ? name : `${name} · ${aboutMoney(usd)}`]; }), ['', 'Other model…']]);
   $('modelChoice').value = models.some(([id]) => id === saved) ? saved : '';
   $('model').value = saved;
-  showModel(p.effort || '');   // '' is this provider's default, never the level left in the list by another one
+  showModel(p.model ? savedEffort(provider, p) : '');   // '' is the recommended one, never the level left in the list by another provider
 }
 function showModel(effort = $('cloudEffort').value) {
   $('model').hidden = listed().length > 0 && !!$('modelChoice').value;
   const levels = effortsOf(opened, chosenModel());
   $('cloudEffortRow').hidden = !levels.length;
-  fillSelect($('cloudEffort'), effortLabels(levels, PROVIDERS[opened].effort));
+  fillSelect($('cloudEffort'), effortLabels(levels, recommendedEffort(opened, chosenModel())));
   if (levels.length) $('cloudEffort').value = effortFor(opened, chosenModel(), effort);
 }
 // Tests the key with one short line, then saves and uses it; a failing setup never replaces a working one.
@@ -286,7 +286,8 @@ function connect({ button = $('connect'), done } = {}) {
 $('cloud').onsubmit = e => { e.preventDefault(); connect(); };
 // With a working setup, a new model or effort is tested and saved at once; before it, Connect saves it.
 const configured = () => !!profiles[opened]?.configured;
-$('modelChoice').addEventListener('change', () => showModel());
+// Another model starts at its own recommended level: what suits a strong one is too little for a small one.
+$('modelChoice').addEventListener('change', () => showModel(''));
 onChoose($('modelChoice'), () => {
   // Other: a name of the viewer's own, saved with Connect (or Save); the model in use stays until then.
   if (!$('modelChoice').value) { say(configured() ? `Type the model’s name, then ${$('connect').textContent}. Until then ${profiles[opened]?.model || 'the saved model'} stays in use.` : 'Type the model’s name.'); $('model').select(); $('model').focus(); return; }

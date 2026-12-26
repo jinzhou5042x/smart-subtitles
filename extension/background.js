@@ -1,7 +1,7 @@
 import './languages.js';
 import './sites.js';
 import { readSubtitleResource } from './network.js';
-import { DEFAULTS, sitesOf, PROVIDERS, isColor, BACKING_NAMES, FONT_NAMES, WEIGHT_NAMES, EDGE_NAMES, endpoint, effortFor, costOf } from './translators.js';
+import { DEFAULTS, sitesOf, PROVIDERS, isColor, BACKING_NAMES, FONT_NAMES, WEIGHT_NAMES, EDGE_NAMES, endpoint, effortFor, savedEffort, patience, costOf } from './translators.js';
 import { validateWindow, validateSegments, cacheKeys, translateRemote } from './translation.js';
 import { readCache, cacheStats, restoreTrack, saveTrackLines, clearTrack, clearTrackCache, checkTrackStorage, trackWatched } from './cache.js';
 import { chatgpt, beginLogin, finishLogin, clearLoginRule, loginStatus, cancelLogin, focusLogin } from './chatgpt-connection.js';
@@ -162,7 +162,7 @@ const setups = new Map(), newSetup = provider => { setups.set(provider, (setups.
 async function connectProfile({ provider, profile: input }) {
   const pick = ++choice, mine = newSetup(provider), overtaken = () => { if (setups.get(provider) !== mine) throw Object.assign(new Error('A newer change replaced this one.'), { code: 'cancelled' }); };
   const p = await candidateProfile(provider, input);
-  const result = await translateRemote({ ...await settings(), provider }, p, testRequest, AbortSignal.timeout(25000)).catch(error => { if (error.usage) void countSpend(provider, p, error.usage); overtaken(); throw error; });
+  const result = await translateRemote({ ...await settings(), provider }, p, testRequest, AbortSignal.timeout(patience(p.effort))).catch(error => { if (error.usage) void countSpend(provider, p, error.usage); overtaken(); throw error; });
   void countSpend(provider, p, result.usage); overtaken();
   await profileStore.set(provider, p);
   return pick === choice ? switchTo(provider) : settings();
@@ -177,7 +177,7 @@ async function removeProfile({ provider }) {
 async function testProfile({ provider }) {
   const s = { ...await settings(), provider };
   const p = await profile(provider);
-  const result = await translateWith(s, p, testRequest, AbortSignal.timeout(provider === 'chatgpt' ? 90000 : 25000));
+  const result = await translateWith(s, p, testRequest, AbortSignal.timeout(provider === 'chatgpt' ? 90000 : patience(savedEffort(provider, p))));
   void countSpend(provider, p, result.usage);
   return { text: result.segments[0].text, usage: result.usage };
 }
@@ -263,7 +263,7 @@ function translateWindow(message, sender) {
     if (s.provider !== 'chatgpt' && !p.key && s.provider !== 'custom') throw Object.assign(new Error('Add your API key in Settings.'), { needsUser: true });
     // Each line gets its own translation. Only the translator's call has a time limit: a reply that
     // came in time is saved however long the save waits behind other writes (it was paid for).
-    const timeout = AbortSignal.any([cancel, AbortSignal.timeout(s.provider === 'chatgpt' ? 100000 : 25000)]);
+    const timeout = AbortSignal.any([cancel, AbortSignal.timeout(s.provider === 'chatgpt' ? 100000 : patience(savedEffort(s.provider, p)))]);
     // Paid for once the reply came, whether or not its lines can be used (a wrong shape is billed too).
     let result;
     try { result = await translateWith(s, p, { ...request, cues: missing }, timeout); }

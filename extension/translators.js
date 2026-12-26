@@ -8,9 +8,12 @@ export const KINDS = {
   subscription: { name: 'With your ChatGPT plan', blurb: 'Sign in with a plan you already pay for.' },
   api: { name: 'With an API key', blurb: 'The provider bills you. Price of a 45-minute episode, by model.' },
 };
-// Each API provider's models, from its documentation (checked 2026-11-30): [id, name, effort levels].
-// `effort` is the provider's default level for subtitles; 'none' means thinking off. A model not
-// listed is entered by name ("Other model…") and sent without an effort.
+// Each API provider's models, from its documentation (checked 2026-11-30): [id, name, effort levels, recommended level].
+// 'none' means thinking off. The recommended level is what a new setup starts with:
+// strong models translate as well at their lowest level; small ones were measured to lose quality, or the line a
+// translation belongs to, with little or no thinking, so theirs is a middle one, GPT-6 Luna apart (measured good at low).
+// `effort` is what a setup saved without a level uses, and has the plain cache identity (translation.js): never change it.
+// A model not listed is entered by name ("Other model…") and sent without an effort.
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const QWEN38_EFFORTS = ['none', 'low', 'medium', 'xhigh'];
 export const PROVIDERS = {
@@ -18,35 +21,34 @@ export const PROVIDERS = {
   chatgpt: { kind: 'subscription', name: 'ChatGPT subscription', short: 'ChatGPT', blurb: 'Natural translation with your ChatGPT plan.', model: 'gpt-6-luna' },
   google: { kind: 'api', name: 'Google Cloud', short: 'Google Cloud', blurb: 'Machine translation.', baseUrl: 'https://translation.googleapis.com/language/translate/v2', guide: 'https://docs.cloud.google.com/translate/docs/setup' },
   openai: { kind: 'api', name: 'OpenAI API', short: 'OpenAI', company: 'OpenAI', blurb: 'Billed by OpenAI, separately from ChatGPT.', baseUrl: 'https://api.openai.com/v1', model: 'gpt-6-luna', guide: 'https://platform.openai.com/api-keys', effort: 'low', models: [
-    ['gpt-6-luna', 'GPT-6 Luna', ['none', 'low', 'medium', 'high', 'xhigh', 'max']], ['gpt-6.1-terra', 'GPT-6.1 Terra', ['none', 'low', 'medium', 'high', 'xhigh', 'max']],
-    ['gpt-6.2-sol', 'GPT-6.2 Sol', ['low', 'medium', 'high', 'xhigh', 'max']], ['gpt-6.2-astra', 'GPT-6.2 Astra', ['low', 'medium', 'high', 'xhigh', 'max']]] },
+    ['gpt-6-luna', 'GPT-6 Luna', ['none', 'low', 'medium', 'high', 'xhigh', 'max'], 'low'], ['gpt-6.1-terra', 'GPT-6.1 Terra', ['none', 'low', 'medium', 'high', 'xhigh', 'max'], 'low'],
+    ['gpt-6.2-sol', 'GPT-6.2 Sol', ['low', 'medium', 'high', 'xhigh', 'max'], 'low'], ['gpt-6.2-astra', 'GPT-6.2 Astra', ['low', 'medium', 'high', 'xhigh', 'max'], 'low']] },
   claude: { kind: 'api', name: 'Claude API', short: 'Claude', company: 'Anthropic', blurb: 'Billed by Anthropic.', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-haiku-5-5', guide: 'https://platform.claude.com/settings/keys', effort: 'low', models: [
-    ['claude-haiku-5-5', 'Claude Haiku 5.5', CLAUDE_EFFORTS], ['claude-sonnet-5-6', 'Claude Sonnet 5.6', CLAUDE_EFFORTS],
-    ['claude-opus-5-6', 'Claude Opus 5.6', CLAUDE_EFFORTS], ['claude-fable-5-2', 'Claude Fable 5.2', CLAUDE_EFFORTS],
+    ['claude-haiku-5-5', 'Claude Haiku 5.5', CLAUDE_EFFORTS, 'medium'], ['claude-sonnet-5-6', 'Claude Sonnet 5.6', CLAUDE_EFFORTS, 'low'],
+    ['claude-opus-5-6', 'Claude Opus 5.6', CLAUDE_EFFORTS, 'low'], ['claude-fable-5-2', 'Claude Fable 5.2', CLAUDE_EFFORTS, 'low'],
     // Still served; kept so that a viewer who chose one keeps it.
-    ['claude-sonnet-5-5', 'Claude Sonnet 5.5', CLAUDE_EFFORTS], ['claude-opus-5-5', 'Claude Opus 5.5', CLAUDE_EFFORTS]] },
+    ['claude-sonnet-5-5', 'Claude Sonnet 5.5', CLAUDE_EFFORTS, 'low'], ['claude-opus-5-5', 'Claude Opus 5.5', CLAUDE_EFFORTS, 'low']] },
   // The Gemini API with a key from Google AI Studio (not Google Cloud Translation). Its free tier may use what is
   // sent to improve Google's products, so the row says so. 2.5 Flash-Lite: thinking off; the others cannot turn it off.
   gemini: { kind: 'api', name: 'Google Gemini', short: 'Gemini', company: 'Google', blurb: 'Billed by Google. On its free tier, Google may use what you send.', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.1-flash-lite', guide: 'https://aistudio.google.com/apikey', effort: 'minimal', models: [
-    ['gemini-2.5-flash-lite', 'Gemini 2.5 Flash-Lite', ['none']], ['gemini-3.1-flash-lite', 'Gemini 3.1 Flash-Lite', ['minimal', 'low', 'medium', 'high']],
-    ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', ['minimal', 'low', 'medium', 'high']], ['gemini-3.8-flash', 'Gemini 3.8 Flash', ['low', 'medium', 'high']],
-    ['gemini-helium', 'Gemini Helium', ['minimal', 'low', 'medium', 'high', 'xhigh']]] },
-  // Thinking is off ('none') by default: faster and cheaper for subtitles.
+    ['gemini-2.5-flash-lite', 'Gemini 2.5 Flash-Lite', ['none'], 'none'], ['gemini-3.1-flash-lite', 'Gemini 3.1 Flash-Lite', ['minimal', 'low', 'medium', 'high'], 'medium'],
+    ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', ['minimal', 'low', 'medium', 'high'], 'medium'], ['gemini-3.8-flash', 'Gemini 3.8 Flash', ['low', 'medium', 'high'], 'medium'],
+    ['gemini-helium', 'Gemini Helium', ['minimal', 'low', 'medium', 'high', 'xhigh'], 'low']] },
   deepseek: { kind: 'api', name: 'DeepSeek', short: 'DeepSeek', blurb: 'Billed by DeepSeek.', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', guide: 'https://platform.deepseek.com/api_keys', effort: 'none', models: [
-    ['deepseek-flash', 'DeepSeek Flash', ['none', 'low', 'high', 'max']], ['deepseek-v4-pro', 'DeepSeek V4 Pro', ['none', 'low', 'high', 'max']]] },
+    ['deepseek-flash', 'DeepSeek Flash', ['none', 'low', 'high', 'max'], 'high'], ['deepseek-v4-pro', 'DeepSeek V4 Pro', ['none', 'low', 'high', 'max'], 'none']] },
   // Model Studio serves each key from its own region; a workspace URL (Tokyo, Frankfurt) is entered as Other.
   qwen: { kind: 'api', name: 'Qwen', short: 'Qwen', company: 'Alibaba Cloud', blurb: 'Billed by Alibaba Cloud.', model: 'qwen3.8-flash', hosts: ['aliyuncs.com'], regions: [
     ['Singapore', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1'], ['US (Virginia)', 'https://dashscope-us.aliyuncs.com/compatible-mode/v1'],
     ['China (Beijing)', 'https://dashscope.aliyuncs.com/compatible-mode/v1'], ['Hong Kong', 'https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1']], guide: 'https://www.alibabacloud.com/help/en/model-studio/get-api-key', effort: 'none', models: [
-    ['qwen3.8-flash', 'Qwen3.8 Flash', QWEN38_EFFORTS], ['qwen3.8-max', 'Qwen3.8 Max', QWEN38_EFFORTS],
-    ['qwen4-max', 'Qwen4 Max', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']]] },
+    ['qwen3.8-flash', 'Qwen3.8 Flash', QWEN38_EFFORTS, 'medium'], ['qwen3.8-max', 'Qwen3.8 Max', QWEN38_EFFORTS, 'none'],
+    ['qwen4-max', 'Qwen4 Max', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], 'none']] },
   // One key for many companies' models; levels from its public model list (checked 2026-12-25). Any other model of
   // its list is entered by name (Other model…).
   openrouter: { kind: 'api', name: 'OpenRouter', short: 'OpenRouter', blurb: 'One key for models from many companies. Billed by OpenRouter.', baseUrl: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-v4.1-flash', guide: 'https://openrouter.ai/settings/keys', effort: 'none', models: [
-    ['deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash', ['none', 'low', 'high', 'max']], ['mistralai/mistral-5-flash', 'Mistral 5 Flash', ['low', 'high', 'max']],
-    ['z-ai/glm-5.3-flash', 'GLM 5.3 Flash', ['low', 'high', 'max']], ['openai/gpt-6-luna', 'GPT-6 Luna', ['none', 'low', 'medium', 'high', 'xhigh', 'max']],
-    ['anthropic/claude-haiku-5.5', 'Claude Haiku 5.5', ['none', ...CLAUDE_EFFORTS]], ['google/gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', ['minimal', 'low', 'medium', 'high']],
-    ['qwen/qwen4-max', 'Qwen4 Max', ['none', 'low', 'high', 'xhigh']], ['anthropic/claude-sonnet-5.6', 'Claude Sonnet 5.6', CLAUDE_EFFORTS]] },
+    ['deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash', ['none', 'low', 'high', 'max'], 'high'], ['mistralai/mistral-5-flash', 'Mistral 5 Flash', ['low', 'high', 'max'], 'high'],
+    ['z-ai/glm-5.3-flash', 'GLM 5.3 Flash', ['low', 'high', 'max'], 'high'], ['openai/gpt-6-luna', 'GPT-6 Luna', ['none', 'low', 'medium', 'high', 'xhigh', 'max'], 'low'],
+    ['anthropic/claude-haiku-5.5', 'Claude Haiku 5.5', ['none', ...CLAUDE_EFFORTS], 'medium'], ['google/gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', ['minimal', 'low', 'medium', 'high'], 'medium'],
+    ['qwen/qwen4-max', 'Qwen4 Max', ['none', 'low', 'high', 'xhigh'], 'none'], ['anthropic/claude-sonnet-5.6', 'Claude Sonnet 5.6', CLAUDE_EFFORTS, 'low']] },
   custom: { kind: 'api', name: 'Other or local server', short: 'Other or local server', row: 'OpenAI-compatible', blurb: 'Any OpenAI-compatible server, or a model on this computer.' },
 };
 // What translating a whole video again costs with a translator, in a sentence ('' when free).
@@ -115,14 +117,16 @@ export function episodeCost(provider, model) {
 export const modelInfo = (provider, model) => PROVIDERS[provider]?.models?.find(([id]) => id === model);
 // The effort levels a model accepts, empty when it is not a listed model.
 export const effortsOf = (provider, model) => modelInfo(provider, model)?.[2] || [];
-// The level used for a model: the saved one when the model accepts it, else the provider's default
-// (or the nearest level the model has), '' for a model that is not listed.
-export function effortFor(provider, model, saved = '') {
-  const levels = effortsOf(provider, model); if (!levels.length) return '';
-  if (levels.includes(saved)) return saved;
-  const preferred = PROVIDERS[provider].effort;
-  return levels.includes(preferred) ? preferred : levels[0];
+export const recommendedEffort = (provider, model) => modelInfo(provider, model)?.[3] || '';
+// The level used for a model: the one chosen when the model accepts it, else the recommended one, '' for a model
+// that is not listed.
+export function effortFor(provider, model, chosen = '') {
+  return effortsOf(provider, model).includes(chosen) ? chosen : recommendedEffort(provider, model);
 }
+// A saved setup's level: one saved without a level keeps what it always used, whatever is recommended now.
+export const savedEffort = (provider, profile = {}) => effortFor(provider, profile.model || PROVIDERS[provider].model, profile.effort || PROVIDERS[provider].effort);
+// How long one request may take: thinking above the lowest levels needs more time.
+export const patience = effort => ['medium', 'high', 'xhigh', 'max'].includes(effort) ? 100000 : 25000;
 export const EFFORT_NAMES = { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
 // Labels for a list of levels: the first is the fastest, the last the slowest and costliest, and
 // the provider's default for subtitles is marked.

@@ -125,7 +125,6 @@ function askRetranslate(open) {
 }
 try {
   current = await call({ type: 'settings' }); show();
-  await checkProviders();
   $('enabled').onchange = () => save({ enabled: $('enabled').checked });
   onChoose($('target'), () => save({ target: $('target').value }, () => `Translating into ${$('target').selectedOptions[0].text.split(' — ')[0]}.`));
   onChoose($('provider'), async byKey => {
@@ -206,7 +205,10 @@ try {
   // The issue form opens with the version and what to include.
   $('report').href += '?' + new URLSearchParams({ body: `Version: ${chrome.runtime.getManifest().version}\nSite:\n\nWhat happened:\n\nWhat you expected:\n\nDiagnostics (Copy diagnostics in the popup; they contain no subtitles, keys or addresses):\n` });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('confirm').hidden) { e.preventDefault(); askRetranslate(false); $('retranslate').focus(); } });
+  // Everything listens now: until here the page takes no input (inert), so a quick choice is never lost.
+  document.body.inert = false;
+  await checkProviders();
   await refresh(); setInterval(refresh, 1000);
   // Which translators are ready changes rarely; checked again now and then, not on every refresh.
   setInterval(checkProviders, 10000);
-} catch (e) { draw({ tone: 'error', status: e.message }); }
+} catch (e) { document.body.inert = false; draw({ tone: 'error', status: e.message }); }

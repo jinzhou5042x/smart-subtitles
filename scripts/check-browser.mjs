@@ -579,7 +579,7 @@ try {
     const { ok, code } = await testing; return { ok, code, left: !!(await ask({ type: 'profiles' })).data.custom, provider: (await ask({ type: 'settings' })).data.provider };
   });
   assert.deepEqual(raced, { ok: false, code: 'cancelled', left: false, provider: 'builtin' });
-  await popup.reload(); await popup.locator('#provider').waitFor();
+  await popup.reload(); await popup.locator('body:not([inert]) #provider').waitFor();
   assert.equal(await popup.locator('#provider').inputValue(), 'builtin');
   // A choice made with the arrow keys counts once the viewer rests on it: passing over a translator that is not set
   // up opens nothing and saves nothing, and is offered instead.
