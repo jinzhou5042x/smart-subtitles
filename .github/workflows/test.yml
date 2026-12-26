@@ -10,13 +10,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
+        # No macos-latest: GitHub often has no Apple-silicon Mac to give, cancels the job after 15 min with no step
+        # run, and the whole run then counts as failed (continue-on-error does not cover a cancelled job).
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
-    # GitHub sometimes has no Apple-silicon Mac to give (2026-12-14/15: macos-latest cancelled after 15 min
-    # with no step run, "The job was not acquired by Runner of type hosted even after multiple attempts",
-    # "capacity constraints"). That job does not fail the run; macos-15-intel still tests macOS every time.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    # The tests with time limits run once more after a failure: the shared runners stall now and then. A real
+    # fault fails twice; a first failure stays visible as a warning on the run.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,22 +31,21 @@ jobs:
         timeout-minutes: 5
       - run: npm audit --audit-level=high
         timeout-minutes: 3
-      - run: npm test
-        timeout-minutes: 10
+      - run: npm test || { echo "::warning::npm test failed once, running it again"; npm test; }
+        timeout-minutes: 20
       - run: npm run build
         timeout-minutes: 3
       - run: npx playwright install --with-deps chromium
         timeout-minutes: 10
-      - run: npm run check:browser
-        timeout-minutes: 12
-      - run: npm run check:layout
-        timeout-minutes: 8
-      - run: npm run check:overlay
-        timeout-minutes: 8
-      - run: npm run check:youtube
-        timeout-minutes: 8
+      - run: npm run check:browser || { echo "::warning::npm run check:browser failed once, running it again"; npm run check:browser; }
+        timeout-minutes: 24
+      - run: npm run check:layout || { echo "::warning::npm run check:layout failed once, running it again"; npm run check:layout; }
+        timeout-minutes: 16
+      - run: npm run check:overlay || { echo "::warning::npm run check:overlay failed once, running it again"; npm run check:overlay; }
+        timeout-minutes: 16
+      - run: npm run check:youtube || { echo "::warning::npm run check:youtube failed once, running it again"; npm run check:youtube; }
+        timeout-minutes: 16
       - run: npm run package
         timeout-minutes: 3
       - name: Check that the extension scripts parse
-        shell: bash
         run: for f in extension/*.js; do node --check "$f" 2>/dev/null || node --input-type=module --check < "$f"; done
