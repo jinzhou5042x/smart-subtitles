@@ -228,7 +228,7 @@ export class ChatGPTClient {
     const effort = effortFor(listed, account.effort);
     let response;
     try {
-      response = await this.fetcher(`${RESOURCE}/responses`, { ...PRIVATE_REQUEST, method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.access}` }, body: JSON.stringify({ model: account.model, instructions: instructionsFor(request.source), input: [{ role: 'user', content: subtitlePrompt(request, target) }], store: false, stream: true, ...(effort ? { reasoning: { effort } } : {}) }) });
+      response = await this.fetcher(`${RESOURCE}/responses`, { ...PRIVATE_REQUEST, method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.access}` }, body: JSON.stringify({ model: account.model, instructions: instructionsFor(request.source, target), input: [{ role: 'user', content: subtitlePrompt(request) }], store: false, stream: true, ...(effort ? { reasoning: { effort } } : {}) }) });
     } catch (e) { if (signal?.aborted) throw e; throw transient('Could not reach OpenAI. Retry when your connection is ready.'); }
     if (!response.ok) { let data; try { data = await readJSON(response); } catch {} throw this.denied(id, apiError(response.status, data, 'ChatGPT translation failed')); }
     return readResponsesStream(response, request.cues, signal, target, request.source);

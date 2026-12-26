@@ -101,7 +101,7 @@ const models = Object.keys(KEYS).filter(p => keyOf(p) && (!only || only.includes
 const judges = JUDGES.filter(([p]) => keyOf(p));
 if (!models.length || !judges.length) { console.error(`Set at least ANTHROPIC_API_KEY or OPENAI_API_KEY (it judges too); found keys for: ${Object.keys(KEYS).filter(keyOf).join(', ') || 'none'}`); process.exit(1); }
 await mkdir(out, { recursive: true });
-const identity = await hash([excerpts, instructionsFor(), target]);
+const identity = await hash([excerpts, instructionsFor('en', target)]);
 console.log(`${lines.length} lines, ${models.length} models, judges: ${judges.map(j => j[1]).join(', ')}`);
 const done = [];
 for (const [provider, model] of models) {

@@ -212,13 +212,24 @@ test('lyrics left in English are not taken for an untranslated line', async () =
 
 
 test('a line of only names stays as written without counting as untranslated; the prompt says which names stay', async () => {
-  const { parseModelSegments, subtitleInstructions } = await import('../extension/translation.js');
+  const { parseModelSegments, instructionsFor } = await import('../extension/translation.js');
   const lines = [{ id: 'a', text: 'Instagram, TikTok, YouTube, Snapchat.' }, { id: 'b', text: 'Where are you going tonight?' }, { id: 'c', text: 'Ask Dr. Patel and Jace Chen tomorrow.' }];
   const reply = JSON.stringify({ segments: [{ id: 'a', text: 'Instagram, TikTok, YouTube, Snapchat.' }, { id: 'b', text: '你今晚要去哪儿？' }, { id: 'c', text: '明天问问 Patel 医生和 Jace Chen。' }] });
   assert.equal(parseModelSegments(reply, lines, 'zh-CN').length, 3);
   // A sentence with ordinary words copied is still caught.
   const copied = JSON.stringify({ segments: [{ id: 'a', text: 'Instagram, TikTok, YouTube, Snapchat.' }, { id: 'b', text: 'Where are you going tonight?' }, { id: 'c', text: '明天问问 Patel 医生。' }] });
   assert.throws(() => parseModelSegments(copied, lines, 'zh-CN'), e => e.diagnostic.copied === 1);
-  for (const rule of ["people's names", 'brands', 'apps', '@handles', 'acronyms', 'katakana', 'countries, well-known cities', 'very famous people', 'titles before a name'])
-    assert.ok(subtitleInstructions.includes(rule), rule);
+  for (const rule of ['into Spanish', 'people, brands', 'apps', 'usernames', 'acronyms', 'countries, well-known places', 'very famous people', 'Nothing else stays in English', '10 miles (16 km)']) assert.ok(instructionsFor('en', 'es').includes(rule), rule);
+  assert.match(instructionsFor('en', 'ja'), /Leave as written: brands.*people in katakana/s);
+});
+test('the prompt tells the lines before the cues from the ones after', async () => {
+  const { subtitlePrompt } = await import('../extension/translation.js'), line = (id, start, more) => ({ id, start, end: start + 1, text: id, ...more });
+  const sent = JSON.parse(subtitlePrompt({ title: 'T', cues: [line('c', 3), line('d', 4)], context: [line('a', 1, { translation: 'A' }), line('b', 2), line('e', 5), line('f', 6, { translation: 'F' })] }));
+  assert.deepEqual(sent, { title: 'T', before: [{ text: 'a', translation: 'A' }, { text: 'b' }], cues: [{ id: 'c', text: 'c' }, { id: 'd', text: 'd' }], after: [{ text: 'e' }, { text: 'f', translation: 'F' }] });
+});
+// The owner fixed this wording as final (2026-12-26): change it, and these, only when the owner asks.
+test('the translation prompt is the agreed one, word for word', async () => {
+  const { instructionsFor, hash } = await import('../extension/translation.js');
+  const agreed = { 'en>zh-CN': '0dd0c176576bd626', 'en>es': '90fbd57fda9daca8', 'en>ja': 'ae224e689cc773b0', 'zh>en': '95589eff6d83fb06', 'zh>ja': 'c274074c4bfc6a6c' };
+  for (const [pair, expected] of Object.entries(agreed)) assert.equal((await hash(instructionsFor(...pair.split('>')))).slice(0, 16), expected, `${pair}: the wording changed`);
 });

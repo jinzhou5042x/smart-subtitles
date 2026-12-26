@@ -6,7 +6,7 @@ import '../extension/sites.js';
 import '../extension/core.js';
 import '../extension/ttml.js';
 import '../extension/tracks.js';
-import { validateWindow, instructionsFor, subtitleInstructions, parseModelSegments } from '../extension/translation.js';
+import { validateWindow, instructionsFor, parseModelSegments } from '../extension/translation.js';
 
 // Shapes measured on Bilibili on 2026-12-16 (capture/bilibili.js): the player's data (x/player/wbi/v2) lists the
 // part's subtitles; the files are JSON ({ body: [{ from, to, content }] }). Ids, keys and paths are made up.
@@ -118,8 +118,8 @@ test('a request from Chinese subtitles says so, gets Chinese instructions, and a
   assert.equal(validateWindow({ session: 's', epoch: 'e', cues, source: 'zh' }).source, 'zh');
   assert.equal(validateWindow({ session: 's', epoch: 'e', cues, source: 'en' }).source, undefined, 'English is the default, left out');
   assert.equal(validateWindow({ session: 's', epoch: 'e', cues, source: 'xx' }).source, undefined);
-  assert.equal(instructionsFor('en'), subtitleInstructions);
-  assert.match(instructionsFor('zh'), /Chinese/); assert.match(instructionsFor('zh'), /never return the Chinese unchanged/);
+  assert.match(instructionsFor('zh'), /Chinese/); assert.match(instructionsFor('zh', 'es'), /misheard/); assert.match(instructionsFor('zh', 'es'), /into Spanish.*pinyin/s);
+  assert.doesNotMatch(instructionsFor('zh', 'ja'), /pinyin/, 'Japanese writes Chinese names in characters'); assert.doesNotMatch(instructionsFor('en', 'es'), /Chinese|misheard|katakana|undefined/);
   const reply = texts => JSON.stringify({ segments: cues.map((c, i) => ({ id: c.id, text: texts[i] })) });
   assert.throws(() => parseModelSegments(reply(['金陵地区有天子气', 'that is, today\'s Nanjing']), cues, 'en', 'zh'), /left some lines in Chinese/);
   assert.equal(parseModelSegments(reply(['An imperial aura over Jinling', 'that is, today\'s Nanjing']), cues, 'en', 'zh').length, 2);

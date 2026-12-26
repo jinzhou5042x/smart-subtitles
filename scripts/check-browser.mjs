@@ -224,10 +224,10 @@ try {
   assert.ok(calls.every(p => p.cues.length <= 12), 'requests stay bounded');
   // Context carries the translations accepted by the time a batch goes out (with 4 at once, a
   // neighbour still out has its English only), always the right ones, and no times.
-  const carried = calls.flatMap(p => p.contextOnly.filter(c => c.translation !== undefined));
+  const carried = calls.flatMap(p => [...p.before, ...p.after].filter(c => c.translation !== undefined));
   assert.ok(carried.length > 0, 'carry accepted earlier translations into later batches');
   assert.ok(carried.every(c => c.translation === `Translated ${c.text}`), 'context translations belong to their lines');
-  assert.ok(calls.every(p => p.contextOnly.every(c => c.start === undefined)), 'context lines are sent without times');
+  assert.ok(calls.every(p => [...p.before, ...p.after].every(c => c.start === undefined)), 'context lines are sent without times');
   let before = calls.length; await page.reload(); await setPlayback(900);
   await page.waitForFunction(() => Number(document.querySelector('#smart-subtitles')?.dataset.translated) === 600, null, { timeout: 60000 });
   assert.equal(calls.length, before, 'reloading reuses IndexedDB translations');
